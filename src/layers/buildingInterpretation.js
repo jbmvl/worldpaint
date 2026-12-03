@@ -66,3 +66,26 @@ export function facadeThickness(footprint, a, b, share = 0.5) {
   }
   return nearest;
 }
+
+/** Emprise au-dessous de laquelle, dans un pays à raccards, un bâti est un grenier sur pilotis, en mètres carrés. */
+export const RACCARD_MAX_AREA_M2 = 40;
+/** Emprise d'une grange hors du bourg, en mètres carrés : en deçà un abri, au-delà une exploitation. */
+export const GRANGE_AREA_M2 = Object.freeze([20, 320]);
+
+/**
+ * Dépendance de montagne que devient un bâti sans fonction connue, d'après le
+ * pays (`region.barns`) et l'emprise seule : la couche `building` ne dit pas
+ * qu'un bâtiment est une grange. Le raccard est un petit volume compact, au
+ * village comme au pré ; la grange, un volume moyen hors du bourg.
+ *
+ * @param {{area:number, fill:number, builtUp:boolean}} candidate Aire, remplissage du rectangle orienté, dans le bourg.
+ * @param {Object|null} region
+ * @returns {'grange'|'raccard'|null}
+ */
+export function barnFor({ area, fill, builtUp }, region) {
+  const word = region?.barns;
+  if (!word) return null;
+  if (word === 'raccard' && area <= RACCARD_MAX_AREA_M2 && fill >= 0.75) return 'raccard';
+  if (!builtUp && area >= GRANGE_AREA_M2[0] && area <= GRANGE_AREA_M2[1]) return 'grange';
+  return null;
+}

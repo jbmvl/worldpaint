@@ -57,6 +57,7 @@ import { edgeClearance } from './roadEdges.js';
 import { LEVEL_GROUND } from './roadWorks.js';
 import { collectBuiltUpAreas, collectPlaceNames } from './settlement.js';
 import { installSightlineClearing, sightlineCrosses } from '../materials/sightlineClearing.js';
+import { advanceFoliageWind, setFoliageWind } from '../materials/foliageMaterial.js';
 import { LabelAtlas, pushLabelQuad, labelFontPxForCellHeight, LABEL_PX_PER_M } from '../materials/labelAtlas.js';
 import {
   clipOutsideCorridor,
@@ -75,7 +76,8 @@ import {
   createFurnitureMaterial,
   createFurnitureRotorMaterial,
   createFurnitureGreenhouseMaterial,
-  createFurnitureGroundedMaterial,
+  setGroundGrain,
+  setWindSway,
   advanceFurnitureRotor,
   createGlowMaterial,
   createGlowGeometry,
@@ -99,6 +101,7 @@ import {
   LINEAR_KINDS,
   POINT_ITEMS,
   GROUND_GRAIN_ITEMS,
+  WIND_SWAY_ITEMS,
   ON_DEMAND_ITEMS,
   PLANTED_TREE,
 } from './furniture/catalog.js';
@@ -240,7 +243,6 @@ export class FurnitureLayer {
     // Matériau à part pour la seule pièce qui doit se voir au travers —
     // même raison, voir `createFurnitureGreenhouseMaterial`.
     this.greenhouseMaterial = createFurnitureGreenhouseMaterial(THREE);
-    this.groundedMaterial = createFurnitureGroundedMaterial(THREE, this.theme.surfaces.farmland);
     this.trees = [];
     /** Arbres de verger, éclaircis au loin par la végétation (`setPlants(…, { thinned })`). */
     this.orchardTrees = [];
@@ -1198,9 +1200,7 @@ export class FurnitureLayer {
           ? this.rotorMaterial
           : item === 'greenhouse'
             ? this.greenhouseMaterial
-            : GROUND_GRAIN_ITEMS.has(item)
-              ? this.groundedMaterial
-              : this.material;
+            : this.material;
       this.geometries[item] ??= createFurnitureGeometries(THREE, this.theme.furniture.colors, [item])[item];
       mesh = new THREE.InstancedMesh(this.geometries[item], material, capacity);
       mesh.name = `furniture-${item}`;
@@ -1210,6 +1210,9 @@ export class FurnitureLayer {
       this.group.add(mesh);
       this.instanced.set(item, mesh);
     }
+
+    if (GROUND_GRAIN_ITEMS.has(item)) setGroundGrain(THREE, mesh.geometry, this.theme.surfaces.farmland);
+    if (WIND_SWAY_ITEMS.has(item)) setWindSway(THREE, mesh.geometry, WIND_SWAY_ITEMS.get(item));
 
     list.forEach((p, index) => {
       this._position.set(p.x, p.y, p.z);
@@ -1225,7 +1228,8 @@ export class FurnitureLayer {
     mesh.count = list.length;
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
-    if (this.lampGlassGeometries[item]) this._applyLampGlass(item, mesh);
+    // Le verre allumé ne naît qu'à la première nuit : de jour, son programme se compilerait pour rien.
+    if (this.lampGlassGeometries[item] && (this.lampGlassMeshes.has(item) || this.lampGlassMaterial.opacity > 0)) this._applyLampGlass(item, mesh);
   }
 
   /** Recopie les matrices d'un lampadaire sur la surcouche de son verre allumé. */
@@ -1524,6 +1528,25 @@ export class FurnitureLayer {
   }
 
   /**
+   * Fait avancer le vent des plantes du mobilier (`WIND_SWAY_ITEMS`). À appeler une fois par image.
+   * @param {number} delta Secondes écoulées.
+   */
+  advanceWind(delta) {
+    if (this.disposed) return;
+    advanceFoliageWind(this.material, delta);
+    advanceFoliageWind(this.clearingMaterial, delta);
+  }
+
+  /**
+   * Accorde le vent des plantes du mobilier sur la météo, comme le feuillage.
+   * @param {{amplitude:number, speed:number}} field Voir `windField`.
+   */
+  setWind(field) {
+    setFoliageWind(this.material, field);
+    setFoliageWind(this.clearingMaterial, field);
+  }
+
+  /**
    * Fait tourner le feu des phares. À appeler une fois par image.
    * @param {number} delta Secondes écoulées.
    */
@@ -1549,6 +1572,12 @@ export class FurnitureLayer {
     this.glowMaterial.uniforms.uOpacity.value = value * 0.95;
     this.poolMaterial.uniforms.uOpacity.value = value * 0.5;
     this.lampGlassMaterial.opacity = value;
+    if (value > 0) {
+      for (const item of Object.keys(this.lampGlassGeometries)) {
+        const lamps = this.instanced.get(item);
+        if (lamps && !this.lampGlassMeshes.has(item)) this._applyLampGlass(item, lamps);
+      }
+    }
     for (const mesh of this.lampGlassMeshes.values()) mesh.visible = value > 0.01;
     this.signalGlowMaterial.uniforms.uOpacity.value = 0.55 + value * 0.35;
     if (this.glowMesh) this.glowMesh.visible = value > 0.01;
@@ -1646,7 +1675,6 @@ export class FurnitureLayer {
     this._sightWarm?.geometry.dispose();
     this.rotorMaterial.dispose();
     this.greenhouseMaterial.dispose();
-    this.groundedMaterial.dispose();
     this._turbines = [];
     this._mastsForLights = [];
     this.scene.remove(this.group);

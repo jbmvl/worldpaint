@@ -77,18 +77,25 @@ aiguilles là où plusieurs se suivent.
 
 Au-delà de la bulle (1,3 km), `terrain/farRelief` pose une nappe de quinze
 tuiles de côté — 6,5 km de rayon — lue dans un MNT seize fois plus grossier,
-à 54 m de maille. Elle n'a **qu'une couleur** : celle de la matière que le
-pays met là où la carte se tait, telle que le matériau du terrain l'a lavée.
-Ni bois, ni roche, ni route, ni arbre : c'est une silhouette, que la
-perspective aérienne bleuit. Seule la **mer** y a sa teinte : là où le MNT est
-à zéro ou dessous, la nappe prend l'eau du sol de la bulle (albédo et reflet
-du ciel, sans rides ni éclat), et la côte se coupe au milieu des mailles.
+à 54 m de maille. Chaque sommet y porte une **matière** (`terrain/farCover`) :
+celle de l'occupation du sol des tuiles vectorielles au zoom du MNT lointain
+(`landuse`, `landcover`, l'eau), sinon celle que le pays met là où la carte se
+tait, par les règles de la bulle — bois planté sous 2 000 m pour une matrice
+boisée, matière de pente d'un versant raide. Un triangle prend en aplat la
+matière d'un de ses sommets, dans la couleur que le matériau du terrain lui
+donne vue de loin, couvert compris ; une facette plus raide que le seuil de
+roche de la bulle vire à la roche. Ni route ni arbre : la perspective
+aérienne bleuit le tout. La **mer** et les lacs y prennent l'eau du sol de la
+bulle (albédo et reflet du ciel, sans rides ni éclat) : la mer là où le MNT
+est à zéro ou dessous, la côte coupée au milieu des mailles.
 
 Elle ne se monte que **là où il y a du relief à voir** : l'amplitude des
 altitudes lues sous la nappe doit dépasser 200 m (`FAR_RELIEF_MIN_M`). Entre
 200 et 500 m, le brouillard s'écarte en proportion, du bord de la bulle au
 bord de la nappe ; en plaine il ne bouge pas, et rien n'est maillé. Une
-application qui fixe `sky.fogRadius` garde son brouillard.
+application qui fixe `sky.fogRadius` garde son brouillard. Les tuiles
+vectorielles du lointain (une à quatre) ne se chargent que si la nappe se
+monte.
 
 La nappe est trouée sous les tuiles maillées de la bulle. À son bord elle
 prend la cote du terrain affiché, trois mètres dessous, puis plonge d'une
@@ -108,6 +115,32 @@ sommet relevé. De là : une lueur qui palpite, des gerbes de lave par salves,
 deux à quatre coulées qui suivent la plus forte pente jusqu'au replat, et un
 panache que le vent du volcan couche. `activity` dose le tout. Le feu passe le
 brouillard et ne s'éteint qu'au bord de la nappe ; il n'éclaire rien.
+
+### Barrages
+
+Les tuiles ne relèvent pas le barrage linéaire : il se déduit de la marche que
+le relief de l'eau dresse au bord d'un lac (`terrain/waterLips.js`), et
+seulement pour un lac qui porte un indice d'ouvrage — point `poi` `reservoir`
+ou `basin` dans la nappe, emprise `landuse=dam` à 30 m. Le contour est sondé
+tous les 3 m ; la marche court là où, juste dehors, l'eau est plus basse de
+3 m ou le sol (24 m dehors) de 6 m, dès 8 m de long, et deux sondes de plus à
+chaque bout l'encastrent dans le versant. Le mur (`layers/waterSteps.js`,
+une coupe tous les 6 m) a un couronnement 1,2 m au-dessus de l'eau, bordé de
+deux garde-corps, et un parement aval en gradins de 2 m jusqu'au pied ; une
+nuance par plot de 12 m. Chaque gradin recule jusqu'où le sol passe sous son
+niveau, au fruit de 1,5 au plus : le MNT porte souvent le barrage, lissé, et
+son parement percerait sinon les marches. Cotes et teintes :
+`theme.water.steps.dam`.
+
+Une grande retenue n'en reçoit pas : son contour sort de la fenêtre de
+tuiles, elle n'a pas de cote, et c'est le MNT qui dresse le barrage, peint par
+son emprise `landuse=dam` (Verzasca, Grande Dixence, Mattmark, Serre-Ponçon,
+Tseuzier). Le mur ne vient que sur une retenue entière dans la fenêtre
+(Oberalp, Lucendro).
+
+Un lac sans indice garde sa marche telle que le relief la donne : à son
+exutoire, la face du terrain entre le lac et l'eau d'en bas reste peinte en
+eau, et c'est la cascade.
 
 ## Les chaussées parallèles
 
@@ -447,6 +480,15 @@ rosée, grisée, pâlie), toutes tirées de la couleur du pays, une par bâtimen
 une vraie couleur est admise. Une « maison » est une empreinte de moins de
 320 m² et moins de 11,5 m de haut.
 
+### Granges et raccards
+
+**Déduits de l'emprise**, dans un pays qui déclare ses dépendances de montagne
+(`region.barns`, voir `docs/regions.md`) : hors du bourg, un bâti de 20 à
+320 m² devient une grange — fenil de bois sombre sans baies sur une étable
+de pierre de 2,3 m ; en Valais et à Aoste (`raccard`), un bâti compact de
+40 m² au plus, même au village, devient un grenier posé sur des pilotis
+coiffés de dalles rondes (`stiltsKit`). Ni cheminée, ni balcon, ni jardin.
+
 ### Cheminée de toit et balcon
 
 **Inventés**, sous conditions, sur une maison ordinaire — jamais une église,
@@ -520,6 +562,9 @@ après un changement de nom d'icône dans le thème.
 
 Château, monument, tour, moulin et grande roue restent du mobilier posé à part :
 ce sont de grandes structures qu'une empreinte ordinaire ne recouvre pas.
+Le stade du catalogue (terrain de 68 × 105 m, tribunes, pylônes) ne se pose
+sur une emprise `stadium` que si elle tient le terrain et qu'aucun bâtiment
+relevé ne l'occupe : une arène ou un vélodrome sont alors leur propre bâtiment.
 
 ### Le jardin (`gardenLayer`)
 
@@ -604,6 +649,15 @@ espacées de 18 m, chacune avec le halo des lampadaires et aucune vraie lumière
 (`theme.tunnelLights`) : une lumière allumée à l'approche recompilait tout le décor.
 Les entrées publiées par `bridgeLayer` découpent le matériau du relief sous la
 voûte (24 entrées simultanées au maximum). Une limite de tuile ne crée pas de portail.
+Seuls les portails situent une galerie, jamais la cote du relief à la limite de
+la scène : sans portail visible, ni voûte ni chaussée ; avec un seul, la galerie
+file de niveau depuis lui et s'arrête où le relief cesse de la couvrir
+(`tunnelHidden`, les lignes non dessinées). Une voûte ne se voit pas de
+l'extérieur : là où le relief naturel la laisse à nu, le terrain la couvre d'une
+butte d'un mètre au-dessus de l'extrados (`structure.cover`, appliquée par
+`transportEarthworks`), arrêtée au plan des portails ; sur les 24 premiers
+mètres derrière une tête, le déblai d'un accès ne creuse pas plus bas. Le radier
+qui ferme le dégagement devant un seuil ne remonte jamais au-dessus du sol affiché.
 
 ### Le trottoir (`streetLayer`)
 

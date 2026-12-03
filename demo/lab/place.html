@@ -30,6 +30,7 @@
  *   placeLab.set({ x: 120, z: -40, ... })   // en mètres locaux
  *   await placeLab.walk({ toX: 2000, step: 50 })  // ce qui se repeint sous 500 m
  *   await placeLab.set({ word: ['matrix', 'conifer_forest'] })  // un mot imposé (afficheur), `null` pour le retirer
+ *   await placeLab.set({ region: 'foret_noire' })  // une région entière imposée au même terrain, `null` pour la retirer
  *
  * `yawDeg` est le cap du regard (0 = vers le nord), `pitchDeg` la plongée,
  * `distance` le recul de la caméra sur le point visé, `hour` l'heure solaire,
@@ -233,13 +234,14 @@ async function walk({ fromX = 0, fromZ = 0, toX = 2000, toZ = 0, step = 50, radi
 }
 
 window.placeLab = {
-  set({ word, ...options } = {}) {
+  set({ word, region, ...options } = {}) {
     Object.assign(state, options);
     if (Number.isFinite(options.lng) && Number.isFinite(options.lat)) {
       const p = world.frame.toLocal(options.lng, options.lat);
       state.x = p.x;
       state.z = p.z;
     }
+    if (region !== undefined && world.setRegion(region)) return settle().then(render);
     if (word !== undefined && world.setRegionWord(...(word ?? [null]))) return settle().then(render);
     return render();
   },

@@ -1,0 +1,18 @@
+{
+  "name": "source-rhone",
+  "label": "Source du Rhône",
+  "lng": 8.38346,
+  "lat": 46.57804,
+  "zoom": 14,
+  "tiles": 9,
+  "elevation": {
+    "zoom": 13,
+    "encoding": "terrarium",
+    "extension": "webp",
+    "source": "tiles.mapterhorn.com"
+  },
+  "vector": {
+    "maxZoom": 14,
+    "source": "tiles.openfreemap.org"
+  }
+}

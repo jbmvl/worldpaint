@@ -1,0 +1,18 @@
+{
+  "name": "stein-am-rhein",
+  "label": "Stein am Rhein",
+  "lng": 8.859,
+  "lat": 47.659,
+  "zoom": 14,
+  "tiles": 9,
+  "elevation": {
+    "zoom": 13,
+    "encoding": "terrarium",
+    "extension": "webp",
+    "source": "tiles.mapterhorn.com"
+  },
+  "vector": {
+    "maxZoom": 14,
+    "source": "tiles.openfreemap.org"
+  }
+}

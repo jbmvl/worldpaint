@@ -19,7 +19,7 @@ import { appendProfile, resamplePath } from '../ribbonGeometry.js';
 import { HEDGE_SAMPLE_M, hedgeFacets } from '../hedgeGeometry.js';
 import { pointInAreas, ringsOf } from '../settlement.js';
 import { clipOutsideCorridor, inCorridor, pushOutsideCorridor } from '../roadCorridor.js';
-import { BARBED_WIRE_HEIGHTS, GREENHOUSE_BASE_LENGTH_M } from '../furnitureKit.js';
+import { BARBED_WIRE_HEIGHTS, GREENHOUSE_BASE_LENGTH_M, STADIUM_PITCH_M } from '../furnitureKit.js';
 import { WOOD_EDGE_REACH_M } from '../../terrain/groundClassMap.js';
 import {
   spacedAlongPath,
@@ -160,7 +160,7 @@ export function* buildParcelsSteps(layer, context, builtUp) {
       if (urbanKind && urbanPlaced < FURNITURE_LIMITS.urbanLandmarks && !layer._onRoad(centre.x, centre.z)) {
         const hectares = ringAreaMeters(local) / 10000;
         const minHectares = urbanKind === 'cemeteryCross' ? 0.15 : urbanKind === 'stadium' ? 0.3 : 0.4;
-        if (hectares >= minHectares) {
+        if (hectares >= minHectares && (urbanKind !== 'stadium' || holdsPitch(local, centre, layer._fabric))) {
           const placed = layer._place(placements, urbanKind, {
             x: centre.x,
             z: centre.z,
@@ -197,7 +197,7 @@ export function* buildParcelsSteps(layer, context, builtUp) {
       let crop = statedCrop(properties) ?? layer.groundClass?.cropAt?.(probe.x, probe.z) ?? null;
       const look = layer.groundClass?.cropLookAt?.(probe.x, probe.z) ?? null;
 
-      // La serre n'a pas de case dans `CROP_KINDS` (déjà pleine) : un champ
+      // La serre n'a pas de case dans `CROP_KINDS` : un champ
       // qui y retombe en labour est retiré du tirage de l'assolement pour
       // savoir s'il s'agissait en réalité d'un maraîchage sous serre — seul
       // cas où le mobilier lit l'assolement au lieu de la seule carte des
@@ -318,6 +318,48 @@ function ringDistance(ring, point) {
   for (const p of ring) best = Math.min(best, Math.hypot(p.x - point.x, p.z - point.z));
   return best;
 }
+
+/**
+ * Une emprise de stade où le terrain du catalogue tient, à 10 % près, et où
+ * aucun bâtiment relevé ne l'occupe. Une arène, un vélodrome ou un fronton
+ * sont classés `stadium` comme lui : quand leur bâtiment est dans la donnée,
+ * c'est lui le stade, comme l'église habille son empreinte au lieu d'en
+ * recevoir une seconde (`buildingPersonalityFor`).
+ *
+ * @param {Array<{x:number,z:number}>} ring Emprise, en mètres locaux.
+ * @param {{x:number,z:number}} centre Où le terrain se pose.
+ * @param {Object|null} [fabric] Instance `FabricIndex` ; sans elle, seule la taille compte.
+ */
+export function holdsPitch(ring, centre, fabric = null) {
+  const angle = principalAngle(ring);
+  const dirX = Math.cos(angle);
+  const dirZ = Math.sin(angle);
+  let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+  for (const p of ring) {
+    const u = p.x * dirX + p.z * dirZ;
+    const v = p.z * dirX - p.x * dirZ;
+    minU = Math.min(minU, u); maxU = Math.max(maxU, u);
+    minV = Math.min(minV, v); maxV = Math.max(maxV, v);
+  }
+  const alongU = maxU - minU >= maxV - minV;
+  const long = Math.max(maxU - minU, maxV - minV);
+  const short = Math.min(maxU - minU, maxV - minV);
+  if (long < STADIUM_PITCH_M.length * 0.9 || short < STADIUM_PITCH_M.width * 0.9) return false;
+  if (!fabric) return true;
+
+  const [lx, lz] = alongU ? [dirX, dirZ] : [-dirZ, dirX];
+  const halfL = STADIUM_PITCH_M.length / 2;
+  const halfW = STADIUM_PITCH_M.width / 2;
+  for (let a = -halfL; a <= halfL; a += STADIUM_PROBE_M) {
+    for (let b = -halfW; b <= halfW; b += STADIUM_PROBE_M) {
+      if (fabric.covers(centre.x + lx * a - lz * b, centre.z + lz * a + lx * b)) return false;
+    }
+  }
+  return true;
+}
+
+/** Pas de sondage du terrain contre le bâti, en mètres : moins que la largeur d'une tribune. */
+const STADIUM_PROBE_M = 7;
 
 /**
  * Forme urbaine correspondant à une classe `landuse`, ou `null`.

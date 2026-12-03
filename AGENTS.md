@@ -1,20 +1,71 @@
 # AGENTS.md — règles de travail sur WorldPaint
 
+`CLAUDE.md` est un lien symbolique vers ce fichier : modifier uniquement `AGENTS.md`.
+
 Ce fichier complète `CONTRIBUTING.md`, qui reste la référence sur la structure
 du projet, la frontière thème/moteur et les invariants d'architecture. Ce qui
 suit est ce qu'un assistant doit savoir **en plus**.
+
+## Règle absolue : les trois coûts, avant et après
+
+Toute modification du moteur se mesure, **avant et après**, sur trois critères
+qui pèsent autant l'un que l'autre. Gagner sur l'un en perdant sur un autre
+n'est pas une optimisation : c'est un échange, et il se signale avant d'être
+livré.
+
+Un seul banc mesure les trois, dans les conditions de la démo (bulle
+complète, `mountAt`, recentrage toutes les 400 ms) :
+
+```
+node scripts/costs-bench.mjs --court --avant <copie d'avant> --lng -0.145 --lat 47.131   # une minute
+node scripts/costs-bench.mjs --avant <copie d'avant> --lng -0.145 --lat 47.131          # trois passes
+```
+
+`--avant` mesure les deux versions dans la même commande, passes alternées, et
+rend le tableau avant/après. On mesure au banc **court** (une passe, trajet
+de 400 m, une minute). Une seule passe varie de 20 % sur la génération : un
+écart qu'il montre se dit tel quel, avec cette réserve, et se re-mesure au
+court. Le banc **long** (trois passes, 1,5 km) ne se lance que si l'auteur le
+demande.
+
+| Critère | Ce que le banc rend |
+| --- | --- |
+| RAM | tas JS retenu après GC forcé (CDP), pic du tas pendant le travail, PSS des processus Chromium (pic et après montage), octets de géométrie |
+| génération initiale | création → `mountAt` → files → première image, médiane des passes, couches les plus lentes |
+| fluidité au mouvement | temps du fil principal par image (p50, p95, p99, max, images > 16 ms et > 50 ms) pendant un tour sur place puis un trajet de 1,5 km |
+
+Le banc tourne sous SwiftShader : le temps GPU n'y est pas, et le rendu n'est
+chronométré qu'une image sur soixante, file GPU vidée avant (`--render-every`
+pour changer ce pas, le même avant et après). Une passe dure une quarantaine de
+secondes ; `--move 0` saute le trajet (génération et RAM seules, une dizaine de
+secondes par passe) ; `--latence`,
+`--debit` simulent le réseau. Les tuiles de `station-montreuil-bellay`
+couvrent le départ de la démo. Sans Playwright, le banc pilote Chrome par son
+protocole de débogage (`scripts/cdpBrowser.mjs`) ; la PSS n'est lue que sous
+Linux.
+
+- Un lieu de **campagne** fait partie de chaque mesure (`station-montreuil-bellay`),
+  pas seulement une ville : c'est là que la génération doit tendre vers 2 s,
+  faute de contenu qui justifie davantage.
+- Même machine, même lieu, mêmes réglages avant et après ; chiffres bruts,
+  sans arrondi flatteur.
+- Une régression sur un critère, même pour un gain ailleurs, se dit en tête du
+  compte rendu et la décision revient à l'auteur.
+- Si un critère n'a pas pu être mesuré, dire lequel et pourquoi — jamais le
+  passer sous silence. S'il manque un banc pour le mesurer, l'écrire.
 
 ## Vérification visuelle
 
 Un changement qui touche l'image se regarde, et c'est à toi de le faire —
 mais pas dans `demo/index.html` : c'est la démo de l'auteur, faite pour un
 humain, et elle tire tuiles et `three` du réseau. Tu passes par les bancs de
-`demo/lab/`, sans réseau, pilotables depuis la console ou par script :
+`demo/lab/`, sans réseau, pilotables depuis la console ou par script, décrits
+un à un dans `demo/lab/README.md` (réglages, scripts de capture, audits).
 
-- `demo/lab/sky.html` — ciel, soleil et brouillard seuls sur un sol plat semé
-  de blocs ; `skyLab.set({ sunDeg, lookDeg, pitchDeg, weather })` dans la
-  console, ou `node scripts/sky-shot.mjs <dossier> '<réglages JSON>'` pour une
-  image par réglage.
+Délégation (`.claude/agents/`) : les captures et leur lecture vont à
+`lab-shot`, qui rend une description et jamais d'image ; les trois coûts à
+`costs-bench`, `npm test` à `test-runner`, la relecture du diff à `reviewer`.
+Les images et les journaux restent ainsi hors de la conversation principale.
 
 Si le chantier touche une partie du rendu qu'aucun banc ne montre, écris le
 banc plutôt que d'ouvrir la démo.
@@ -110,7 +161,7 @@ Cette règle vaut pour ce que tu écris **et** pour ce que tu déplaces : du cod
 déplacé n'emporte pas avec lui ses commentaires historiques. Ne
 transforme pas un chantier en réécriture de tous les commentaires, réduit-les seulement au passage si nécessaire en n'en ajoute pas nouveaux.
 
-Un `CLAUDE.md`, un en-tête de module ou une page de `docs/` ne racontent jamais
+Un `AGENTS.md`, un en-tête de module ou une page de `docs/` ne racontent jamais
 un chantier en cours ni ne se datent (« dans ce chantier », « désormais ») :
 ils décrivent l'état actuel, pour quelqu'un qui arrive dans six mois.
 
@@ -145,5 +196,7 @@ ils décrivent l'état actuel, pour quelqu'un qui arrive dans six mois.
 ## Ce qu'on attend en fin de tâche
 
 Reste sobre. On évite de consommer des token inutilement.
-1. ce qui a été délibérément laissé hors périmètre, et pourquoi ;
-2. ce qui a été regardé sur un banc, et ce qui reste à contrôler dans la démo.
+1. le tableau avant/après des trois coûts (RAM, génération initiale, fluidité),
+   lieu de campagne compris ;
+2. ce qui a été délibérément laissé hors périmètre, et pourquoi ;
+3. ce qui a été regardé sur un banc, et ce qui reste à contrôler dans la démo.

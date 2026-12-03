@@ -1,6 +1,10 @@
 /* Section commune aux voûtes, à leur gabarit de couverture et aux portails. */
 export const PORTAL_ARC_STEPS = 7;
 export const PORTAL_CLEARANCE_M = 0.7;
+/** Terre au-dessus de l'extrados d'une voûte que le relief laisse à nu. */
+export const TUNNEL_COVER_M = 1;
+/** Longueur de voûte, derrière un portail, que le déblai d'un accès ne creuse pas. */
+export const PORTAL_COVER_ZONE_M = 24;
 
 /**
  * Section ouverte d'une voûte : piédroits et arc, sans radier ni bouchon.

@@ -161,16 +161,19 @@ export const BUILDING_KINDS = Object.freeze({
   red_brick_flat_tile: {},
   red_brick_slate: {},
   red_brick_thatch: {},
+  red_brick_curved_tile: {},
   pale_brick_flat_tile: {},
   pale_brick_curved_tile: {},
   half_timber_flat_tile: {},
   half_timber_curved_tile: {},
+  half_timber_slate: {},
   whitewash_curved_tile: {},
   whitewash_slate: {},
   whitewash_terrace: {},
   rendered_curved_tile: {},
   rendered_flat_tile: {},
   rendered_thatch: {},
+  rendered_slate: {},
   timber_stone_slab: {},
   adobe_curved_tile: {},
   concrete_terrace: {},
@@ -228,13 +231,26 @@ export const TOWN_FORM_KINDS = Object.freeze({
  * Le clocher du pays : `spire`, la flèche ; `campanile`, la tour carrée sous
  * un toit bas ; `dome`, le campanile coiffé d'une coupole ; `crenellated`, la
  * tour carrée sans toit, couronnée de mâchicoulis et de merlons comme un
- * château. Le thème en dessine chaque mot (`theme.belfries`).
+ * château ; `bulb`, la tour coiffée d'un bulbe à lanterne (Bavière, Souabe).
+ * Le thème en dessine chaque mot (`theme.belfries`).
  */
 export const BELFRY_KINDS = Object.freeze({
   spire: {},
   campanile: {},
   dome: {},
   crenellated: {},
+  bulb: {},
+});
+
+/**
+ * Les dépendances de montagne du pays : `grange`, l'emprise moyenne hors du
+ * bourg devient une grange de bois sur étable de pierre ; `raccard`, de même,
+ * et la petite emprise devient un grenier sur pilotis coiffés de dalles
+ * (Valais, Aoste). Le thème en dessine chaque mot (`theme.barns`).
+ */
+export const BARN_KINDS = Object.freeze({
+  grange: {},
+  raccard: {},
 });
 
 /**
@@ -283,6 +299,7 @@ export const FARMING_KINDS = Object.freeze({
   citrus: { crop: 'orchard', plantation: 'treeCitrus' },
   lavender: { crop: 'lavender' },
   fallow: { crop: 'plough' },
+  root_crop: { crop: 'rootCrop' },
   rice: { crop: 'rice' },
   greenhouse: { crop: 'plough' }, // le maraîchage lui-même est un mobilier de parcelle, voir furniture/parcels.js
   cotton: { crop: 'plough', unsupported: 'aucun motif de coton : rend un labour' },
@@ -354,6 +371,7 @@ export const OPTIONAL_VOCABULARIES = Object.freeze({
   walls: WALL_KINDS,
   townForm: TOWN_FORM_KINDS,
   belfry: BELFRY_KINDS,
+  barns: BARN_KINDS,
   fortress: FORTRESS_KINDS,
   // Les essences plantées en ville (rues, places, cours) quand ce ne sont
   // pas celles des bois du pays : palmier et pin parasol d'un front de mer.

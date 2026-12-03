@@ -90,11 +90,37 @@ test('le regroupement ne dépend pas de l’ordre des chaussées',()=>{
   assert.deepEqual(make(false),make(true));
 });
 
-test('une limite de tuile ne devient pas un portail et ne rapproche pas deux galeries',()=>{
+test('une galerie sans portail visible n’est pas bâtie, et ne rapproche pas sa voisine',()=>{
   const segments=[tunnel(),tunnel(7,{width:1})];segments[1].works.fill(2);
+  const edges=segments[1].platform;edges[0]=90;edges[100]=10;
   resolveTunnelProfiles(segments,[],ground,{frame:testFrame});
-  assert.equal(roofs(segments).length,2);
+  assert.equal(roofs(segments).length,1);
+  assert.equal(roofs(segments)[0].members,1);
+  assert.ok(segments[1].tunnelHidden.every(code=>code===2),'ni voûte ni chaussée');
   const layer=render(segments);assert.equal(layer.tunnelMouths.length,2);layer.dispose();
+});
+
+test('une galerie dont un seul portail est visible file de niveau depuis lui',()=>{
+  const segment=tunnel();
+  for(let r=0;r<=50;r++) segment.works[r]=2;
+  segment.platform[0]=90;
+  resolveTunnelProfiles([segment],[],()=>70,{frame:testFrame});
+  const [structure]=roofs([segment]);
+  assert.deepEqual(structure.tunnelPortals,[false,true]);
+  assert.ok([...structure.platform].every(h=>h===50),'la limite de la scène ne donne pas sa cote');
+});
+
+test('une galerie de niveau s’arrête où le relief cesse de la couvrir',()=>{
+  const segment=tunnel();
+  for(let r=0;r<=50;r++) segment.works[r]=2;
+  // Colline au-dessus du portail, vallée vers la limite de la scène.
+  const relief=(x)=>x>-60?70:40;
+  resolveTunnelProfiles([segment],[],relief,{frame:testFrame});
+  const [structure]=roofs([segment]);
+  assert.ok(structure.path[0].x>=-60,'la voûte ne traverse pas la vallée');
+  assert.equal(structure.path.at(-1).x,28,'elle garde son portail');
+  assert.equal(segment.tunnelHidden[0],2);
+  assert.equal(segment.tunnelHidden[50],0);
 });
 
 test('l’entaille ordinaire de la route s’arrête elle aussi au portail',async()=>{
@@ -195,4 +221,27 @@ test('tunnelAt choisit l’étage par l’altitude du sujet', async () => {
   assert.equal(tunnelAt([road], 50, 0.4, 31).floor, 30, 'le sujet roule dans la galerie du haut');
   assert.equal(tunnelAt([road], 50, 0.4, 10.5).floor, 10, 'puis dans celle du bas');
   assert.equal(tunnelAt([road], 50, 0.4).floor, 30, 'sans altitude, la plus proche en plan');
+});
+
+test('une voûte à nu est couverte d’une butte, sans rien devant ses portails',()=>{
+  const segment=tunnel(0,{length:40});
+  resolveTunnelProfiles([segment],[],ground,{frame:testFrame});
+  const [structure]=roofs([segment]);
+  assert.ok(structure.cover,'le relief plat laisse la voûte à nu');
+  const earth=new TransportEarthworks([segment],{vaults:[structure]});
+  const roof=structure.platform[0]+structure.roofHeight;
+  assert.ok(earth.sample(0,0,50).elevation>roof,'le sol passe au-dessus de l’extrados');
+  assert.ok(earth.sample(0,8,50).elevation>roof,'sur toute la largeur de l’ouvrage');
+  assert.equal(earth.sample(0,60,50).elevation,50,'le talus rejoint le relief');
+  const bare=new TransportEarthworks([segment]);
+  assert.equal(earth.sample(-30,0,50).elevation,bare.sample(-30,0,50).elevation,'rien devant le portail');
+  const buried=tunnel(0,{length:120});
+  resolveTunnelProfiles([buried],[],()=>80,{frame:testFrame});
+  const cover=roofs([buried])[0].cover;
+  assert.ok(cover[0]===cover[0],'le seuil borne le déblai des accès');
+  assert.ok(Number.isNaN(cover[15]),'sous la colline, rien à couvrir');
+  const hill=new TransportEarthworks([buried],{vaults:roofs([buried])});
+  assert.equal(hill.floorAt(-50,0,80),80,'derrière la tête, le relief naturel');
+  assert.equal(hill.floorAt(0,0,80),-Infinity,'au cœur de la colline, aucun plancher');
+  assert.equal(hill.floorAt(-70,0,80),-Infinity,'devant la tête, aucun plancher');
 });

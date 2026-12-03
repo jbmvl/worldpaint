@@ -11,11 +11,13 @@
  * Open Data s'il refuse. Ce qui n'a pu être lu est dit, et le lieu reste
  * utilisable avec ce qu'on a : un relief nu vaut mieux que rien.
  *
- *   node scripts/capture-place.mjs lyon --mnt-seul   // refait le seul MNT d'un lieu enregistré
+ *   node scripts/capture-place.mjs lyon --mnt-seul        // refait le seul MNT d'un lieu enregistré
+ *   node scripts/capture-place.mjs lyon --lointain-seul   // ajoute les seules tuiles vectorielles du lointain
  *
  * Couvre `--tuiles` tuiles de zoom 14 autour du point (défaut 1, soit 3×3) :
  * au moins ce que la bulle de la démo charge autour du point de départ. Le MNT
- * du relief lointain est enregistré avec, à son zoom, sur toute la nappe.
+ * du relief lointain est enregistré avec, à son zoom, sur toute la nappe, et
+ * les tuiles vectorielles de ce même zoom, dont il lit l'occupation du sol.
  */
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -31,7 +33,9 @@ const flag = (name, fallback) => {
 };
 const demOnly = args.includes('--mnt-seul');
 if (demOnly) args.splice(args.indexOf('--mnt-seul'), 1);
-const saved = demOnly ? JSON.parse(readFileSync(join('demo', 'lab', 'places', args[0], 'place.json'), 'utf8')) : null;
+const farOnly = args.includes('--lointain-seul');
+if (farOnly) args.splice(args.indexOf('--lointain-seul'), 1);
+const saved = demOnly || farOnly ? JSON.parse(readFileSync(join('demo', 'lab', 'places', args[0], 'place.json'), 'utf8')) : null;
 if (saved) args.splice(1, 0, String(saved.lng), String(saved.lat), saved.label);
 const ring = Number(flag('tuiles', saved ? (Math.sqrt(saved.tiles) - 1) / 2 : 1));
 const [name, lngText, latText, label = name] = args;
@@ -122,11 +126,13 @@ const DEM_SOURCES = [
     extension: 'png',
   },
 ];
-if (demOnly) {
+if (farOnly) {
+  // Rien d'autre : le MNT et les tuiles de la bulle restent ceux enregistrés.
+} else if (demOnly) {
   delete manifest.elevation;
   rmSync(join(root, 'dem'), { recursive: true, force: true });
 }
-for (const source of DEM_SOURCES) {
+for (const source of farOnly ? [] : DEM_SOURCES) {
   const demTiles = [...new Map(tiles.map(({ x, y }) => {
     const k = 2 ** (ZOOM - DEM_ZOOM);
     return [`${Math.floor(x / k)}/${Math.floor(y / k)}`, { x: Math.floor(x / k), y: Math.floor(y / k) }];
@@ -146,7 +152,9 @@ if (!demOnly) try {
   const res = await fetch('https://tiles.openfreemap.org/planet');
   if (!res.ok) throw new Error(`TileJSON : HTTP ${res.status}`);
   const tilejson = await res.json();
-  const written = await capture('vector', tilejson.tiles[0], 'pbf');
+  const written = farOnly ? 0 : await capture('vector', tilejson.tiles[0], 'pbf');
+  const far = await capture('vector', tilejson.tiles[0], 'pbf', farTiles, FAR_ZOOM);
+  console.log(`Tuiles vectorielles du lointain : ${far}/${farTiles.length} de zoom ${FAR_ZOOM}`);
   if (written > 0) {
     manifest.vector = { maxZoom: tilejson.maxzoom ?? ZOOM, source: new URL(tilejson.tiles[0]).host };
     console.log(`Tuiles vectorielles : ${written}/${tiles.length} (${manifest.vector.source})`);

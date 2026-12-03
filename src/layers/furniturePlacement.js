@@ -412,6 +412,7 @@ export const CROP_KINDS = [
   'wheatSprouts',
   'sunflowerResidue',
   'coverCrop',
+  'rootCrop',
 ];
 
 /**
@@ -427,11 +428,11 @@ export const CROP_STAGE_OF = {
 };
 
 /**
- * Pas entre deux identifiants dans le canal vert : treize cultures tiennent à
- * 19 (13 × 19 = 247), avec huit de marge à l'arrondi de la texture. Un
- * quatorzième identifiant exige de baisser le pas.
+ * Pas entre deux identifiants dans le canal vert : quatorze cultures tiennent
+ * à 17 (14 × 17 = 238), avec dix-sept de marge à l'arrondi de la texture. Un
+ * quinzième identifiant exige de baisser le pas.
  */
-export const CROP_ID_STEP = 19;
+export const CROP_ID_STEP = 17;
 
 /** Identifiant d'une culture dans la carte, ou 0. Fonction pure. */
 export function cropId(crop) {

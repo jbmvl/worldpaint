@@ -34,6 +34,7 @@ import { finishGeneration } from '../core/generationSteps.js';
  */
 
 import { meshSupport } from './meshSupport.js';
+import { markRockFill } from './rockFill.js';
 import {
   createLocalFrame,
   tilesAround,
@@ -158,6 +159,7 @@ export class TerrainBubble {
     /** Vrai dès qu'une maille a changé de finesse, tant que la file n'est pas vide. */
     this._surfaceDirty = false;
 
+    this._rockLook = theme.terrain;
     this.materials = new TerrainMaterialFactory({
       THREE,
       groundClass,
@@ -439,6 +441,19 @@ export class TerrainBubble {
    */
   get _gradientStep() {
     return 1 / ((this.elevation.tilePixels || DEM_TILE_PIXELS) * this._demScale);
+  }
+
+  /**
+   * Pas de la pente d'un sommet, en unités de tuile : la maille la plus fine,
+   * à tous les anneaux. La pente décide la roche (`vSteep`, `rockFill`) ;
+   * prise sur les voisins de maille, elle se moyennait sur 9 m près de
+   * l'observateur et sur 36 m au loin, et une paroi changeait de dessin au
+   * passage d'un anneau à l'autre. Jamais plus large qu'un pixel du MNT, que
+   * la marge chargée autour du bloc couvre.
+   */
+  get _slopeStep() {
+    const finest = this.segmentsByRing?.length ? Math.max(...this.segmentsByRing) : 0;
+    return finest > 0 ? Math.min(1 / finest, this._gradientStep) : this._gradientStep;
   }
 
   /** Tuiles du MNT couvrant `span` tuiles de bulle à partir de (x, y). */
@@ -788,6 +803,8 @@ export class TerrainBubble {
       mask = Math.max(mask, roadCutMaskAt(slab.distance, 0, bench));
     }
     if (supported) elevation = Math.max(elevation, propped);
+    const floor = this._earthworks?.floorAt?.(x, z, natural);
+    if (floor > elevation) elevation = floor;
     out.elevation = elevation;
     out.mask = mask;
     return out;
@@ -905,7 +922,7 @@ export class TerrainBubble {
 
     const edge = this._edgeSegmentsFor(tile, n);
     const revision = this.elevation?.revision;
-    const signature = `${n}:${edge.north}:${edge.south}:${edge.west}:${edge.east}:${revision}:${this._gradientStep}`;
+    const signature = `${n}:${edge.north}:${edge.south}:${edge.west}:${edge.east}:${revision}:${this._slopeStep}`;
     const cached = revision != null && tile.demCache?.signature === signature && tile.demCache.source === this.elevation;
     // Simple précision, comme le MNT lu : la première construction relit ce qu'elle a rangé, et le cache rend la même maille.
     const samples = cached ? tile.demCache.samples : new Float32Array(count * 5);
@@ -921,7 +938,12 @@ export class TerrainBubble {
     const roadMask = new Float32Array(count);
 
     const scale = this.frame.scale;
-    const stepMeters = this._gradientStep * scale;
+    const slopeStep = this._slopeStep;
+    const stepMeters = slopeStep * scale;
+    // Sur la maille la plus fine, les voisins de maille sont au pas de la
+    // pente : leur différence centrée suffit. Ailleurs, chaque sommet lit le
+    // MNT à ce pas, comme un sommet de bord.
+    const meshSlope = Math.abs(1 / n - slopeStep) < 1e-9;
     // Le déblai ne s'applique qu'aux tuiles proches (au-delà, la requête
     // d'index ne rendrait rien).
     const carving = !!this._roadCut && tile.ring <= ROAD_CUT_MAX_RING;
@@ -963,9 +985,10 @@ export class TerrainBubble {
       normals[idx * 3 + 1] = 1 / len;
       normals[idx * 3 + 2] = nz / len;
     };
-    // Pente d'un sommet intérieur : différence centrée entre ses voisins de
-    // maille, déjà creusés. Un sommet de bord garde le pas fixe d'un pixel du
-    // MNT, seul à s'accorder avec la tuile voisine quelle que soit sa finesse.
+    // Pente d'un sommet intérieur de la maille la plus fine : différence
+    // centrée entre ses voisins de maille, déjà creusés. Tout autre sommet lit
+    // le relief au même pas fixe (`_slopeStep`) : un bord s'accorde ainsi avec
+    // la tuile voisine, et une paroi garde sa pente à tous les anneaux.
     const interiorNormals = (j) => {
       for (let i = 1; i < n; i++) {
         const idx = j * (n + 1) + i;
@@ -997,11 +1020,11 @@ export class TerrainBubble {
           else if (i === n) raw = this._edgeElevation(v, edge.east, (a) => this._sample(tile.x + 1, tile.y + a));
           else raw = this._sample(tx, ty);
           samples[idx * 5] = raw;
-          if (border) {
-            samples[idx * 5 + 1] = this._sample(tx + this._gradientStep, ty);
-            samples[idx * 5 + 2] = this._sample(tx - this._gradientStep, ty);
-            samples[idx * 5 + 3] = this._sample(tx, ty + this._gradientStep);
-            samples[idx * 5 + 4] = this._sample(tx, ty - this._gradientStep);
+          if (border || !meshSlope) {
+            samples[idx * 5 + 1] = this._sample(tx + slopeStep, ty);
+            samples[idx * 5 + 2] = this._sample(tx - slopeStep, ty);
+            samples[idx * 5 + 3] = this._sample(tx, ty + slopeStep);
+            samples[idx * 5 + 4] = this._sample(tx, ty - slopeStep);
           }
         }
         const raw = samples[idx * 5];
@@ -1014,7 +1037,7 @@ export class TerrainBubble {
         positions[idx * 3 + 2] = localZ;
         roadMask[idx] = atVertex.mask;
 
-        if (border) {
+        if (border || !meshSlope) {
           const hE = cut(localX + stepMeters, localZ, samples[idx * 5 + 1]) * this.verticalScale;
           const hW = cut(localX - stepMeters, localZ, samples[idx * 5 + 2]) * this.verticalScale;
           const hS = cut(localX, localZ + stepMeters, samples[idx * 5 + 3]) * this.verticalScale;
@@ -1022,10 +1045,11 @@ export class TerrainBubble {
           normalAt(idx, hE, hW, hS, hN, 2 * stepMeters, 2 * stepMeters);
         }
       }
-      if (j >= 2) interiorNormals(j - 1);
+      if (meshSlope && j >= 2) interiorNormals(j - 1);
       yield;
     }
 
+    markRockFill(positions, normals, n, this._rockLook ?? defaultTheme.terrain, roadMask);
     if (!cached && revision != null) tile.demCache = { signature, samples, source: this.elevation };
     const previousGeometry = tile.mesh?.geometry;
     const reuse = previousGeometry?.getAttribute('position').count === count;

@@ -23,6 +23,7 @@ import { defaultTheme } from '../themes/default.js';
 import { inCorridor } from './roadCorridor.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
 import { createFacetBuffer, facetGeometry } from './facetBuffers.js';
+import { createFurnitureMaterial } from './furnitureKit.js';
 
 /** Portée des jardins autour du point de reconstruction, en mètres. */
 export const GARDEN_RADIUS_M = DECOR_STABLE_RADIUS_M;
@@ -290,11 +291,9 @@ export class GardenLayer {
     this.count = 0;
     this.trees = [];
 
-    // `DoubleSide` : une planche n'a pas d'épaisseur, et une facette de buisson mal orientée doit rester visible.
-    this.material = new THREE.MeshLambertMaterial({
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    });
+    // Le matériau du mobilier (`DoubleSide` compris : une planche n'a pas
+    // d'épaisseur) : les deux couches partagent un seul programme GPU.
+    this.material = createFurnitureMaterial(THREE);
     this.material.name = 'gardens';
   }
 

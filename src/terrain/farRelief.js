@@ -1,9 +1,19 @@
 /*
  * farRelief — le relief lointain : la silhouette des versants au-delà de la
  * bulle, là où le pays en a. Une seule nappe, lue dans un MNT plus grossier
- * que celui de la bulle, d'une seule couleur — celle que le pays met là où la
- * carte se tait. Ni matière, ni entaille, ni décor : à cette distance, seule
- * la forme se lit, et la perspective aérienne fait le reste.
+ * que celui de la bulle. Ni entaille ni décor : à cette distance se lisent la
+ * forme et ce qui couvre le sol — bois, prés, roche, glace —, et la
+ * perspective aérienne fait le reste.
+ *
+ * Chaque sommet porte une matière (`farCover.js`) : l'occupation du sol des
+ * tuiles vectorielles au zoom du MNT lointain, sinon le trou du pays, par les
+ * mêmes règles que la carte du sol de la bulle. La matière ne s'interpole pas
+ * (`flat`) : un triangle prend celle d'un de ses sommets, en aplat, comme ses
+ * facettes. Sa couleur est celle que la bulle donne à la matière vue de loin,
+ * couvert compris (`TerrainMaterials.farAlbedos`) ; une facette assez raide
+ * vire à la roche, au même seuil que dans la bulle (`slopeStart`, `slopeEnd`).
+ * Les tuiles vectorielles ne se chargent que si la nappe se monte : en plaine,
+ * rien de plus n'est lu.
  *
  * La nappe est calée sur les tuiles de la bulle et trouée là où la bulle a une
  * tuile maillée. Les deux reliefs ne sortent pas du même MNT : au bord de la
@@ -25,6 +35,12 @@
  */
 
 import { tilesCovering } from '../core/tileMath.js';
+import { SURFACE_KINDS, surfaceId } from './groundClassMap.js';
+import { paintFarCoverSteps, fillFarGap } from './farCover.js';
+import { GenerationBudget } from '../core/generationBudget.js';
+
+const ROCK_ID = surfaceId('rock');
+const WATER_ID = surfaceId('water');
 
 /** Écart entre le zoom de la bulle et celui du MNT lointain : une tuile de MNT en couvre trente-deux de côté. */
 export const FAR_DEM_ZOOM_DROP = 5;
@@ -117,6 +133,17 @@ export class FarRelief {
     this.disposed = false;
 
     this.material = new THREE.MeshLambertMaterial({ flatShading: true });
+    /** Albédo linéaire par matière (`SURFACE_KINDS`), et la roche des facettes raides. */
+    this._palette = {
+      uFarAlbedo: { value: SURFACE_KINDS.map(() => new THREE.Vector3(0.1, 0.1, 0.1)) },
+      uFarSlope: { value: new THREE.Vector3(1, 1, 0) },
+    };
+    /** Tuiles vectorielles au zoom du MNT lointain (`setCoverSource`), et règles du trou (`setGapRules`). */
+    this._cover = null;
+    this._rules = null;
+    /** Matière lue dans les tuiles par sommet (0 : la carte se tait), puis comblée du trou du pays. */
+    this._coverKinds = null;
+    this._kinds = null;
     /** Uniformes de l'eau du sol de la bulle (`setWater`) ; repli tant qu'ils manquent. */
     this._water = {
       uWaterAlbedo: { value: new THREE.Vector3(0.021, 0.045, 0.06) },
@@ -156,9 +183,41 @@ export class FarRelief {
     return this.bubble.frame ? (this.blockSize / 2) * this.bubble.frame.scale : 0;
   }
 
-  /** @param {{x:number, y:number, z:number}|null} albedo Couleur linéaire du sol du pays. */
-  setColor(albedo) {
-    if (albedo) this.material.color.setRGB(albedo.x, albedo.y, albedo.z);
+  /**
+   * @param {Object|null} palette
+   * @param {Array<{x:number, y:number, z:number}>} palette.albedos Couleur linéaire par matière, vue de loin.
+   * @param {number[]} palette.slope `[slopeStart, slopeEnd]` du thème, en pente relative.
+   * @param {number} palette.rockStrength
+   */
+  setPalette(palette) {
+    if (!palette) return;
+    palette.albedos.forEach((a, i) => this._palette.uFarAlbedo.value[i].set(a.x, a.y, a.z));
+    const [start, end] = palette.slope;
+    this._palette.uFarSlope.value.set(start, end, palette.rockStrength);
+  }
+
+  /** Source des tuiles vectorielles du lointain ; la nappe en devient propriétaire. */
+  setCoverSource(source) {
+    if (this.disposed || this._cover || !source) return;
+    this._cover = source;
+    this._heightsKey = null;
+    this._signature = null;
+  }
+
+  /** Règles du trou (`farGapRules`) : la matière change avec le pays, la grille non. */
+  setGapRules(rules) {
+    const key = JSON.stringify(rules);
+    if (key === this._rulesKey) return;
+    this._rules = rules;
+    this._rulesKey = key;
+    if (this._coverKinds) {
+      this._fillGap();
+      const attribute = this.mesh.geometry.getAttribute('aKind');
+      if (attribute) {
+        attribute.array.set(this._kinds);
+        attribute.needsUpdate = true;
+      }
+    }
   }
 
   /** @param {Object|null} uniforms `TerrainMaterials.waterUniforms` : la mer lointaine suit l'eau de la bulle. */
@@ -168,20 +227,30 @@ export class FarRelief {
 
   /** La mer : l'albédo de l'eau, puis le reflet du ciel au poids de Fresnel, sur une normale verticale. */
   _patchSea(shader) {
-    Object.assign(shader.uniforms, this._water);
+    Object.assign(shader.uniforms, this._water, this._palette);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aSea;\nvarying float vSea;\nvarying vec3 vFarPos;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSea = aSea;\nvFarPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\nattribute float aSea;\nattribute float aKind;\nvarying float vSea;\nflat varying float vKind;\nvarying vec3 vFarPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSea = aSea;\nvKind = aKind;\nvFarPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying float vSea;
+        flat varying float vKind;
         varying vec3 vFarPos;
+        uniform vec3 uFarAlbedo[${SURFACE_KINDS.length}];
+        uniform vec3 uFarSlope;
         uniform vec3 uWaterAlbedo;
         uniform vec3 uWaterSheenColor;
         uniform vec3 uWaterZenith;
         uniform float uWaterSheen;
         float farSea;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+        int farKind = int(vKind + 0.5);
+        if (farKind > 0) diffuseColor.rgb = uFarAlbedo[farKind - 1];
+        // La pente de la facette, au seuil de la bulle : mi-chemin du fondu.
+        vec3 farFacet = normalize(cross(dFdx(vFarPos), dFdy(vFarPos)));
+        float farSteep = 1.0 - abs(farFacet.y);
+        if (farKind != ${WATER_ID} && farSteep > 0.5 * (uFarSlope.x + uFarSlope.y))
+          diffuseColor.rgb = mix(diffuseColor.rgb, uFarAlbedo[${ROCK_ID - 1}], uFarSlope.z);
         farSea = smoothstep(0.45, 0.55, vSea);
         diffuseColor.rgb = mix(diffuseColor.rgb, uWaterAlbedo, farSea);`)
       .replace('#include <colorspace_fragment>', `
@@ -227,6 +296,31 @@ export class FarRelief {
       await Promise.all(wanted.map((t) => this.elevation.load(t.x, t.y, this._abort.signal)));
       if (this.disposed || this._pending !== signature) return;
       this._readHeights(x0, y0);
+      this._grid = null;
+      this._coverKinds = null;
+      this._kinds = null;
+      if (this.farness > 0) {
+        const side = this.blockSize * FAR_CELLS_PER_TILE + 1;
+        const coverKinds = new Uint8Array(side * side);
+        if (this._cover) {
+          const wanted = tilesCovering(x0, y0, this.blockSize, bubble.zoom, this._cover.zoom);
+          const tiles = (await Promise.all(wanted.map((t) => this._cover.load(t.x, t.y, this._abort.signal)))).filter(Boolean);
+          if (this.disposed || this._pending !== signature) return;
+          const grid = { x0, y0, zoom: bubble.zoom, cells: FAR_CELLS_PER_TILE, side };
+          const budget = new GenerationBudget({ gate: bubble.generation });
+          const steps = paintFarCoverSteps(coverKinds, tiles, grid);
+          while (!steps.next().done) {
+            const pause = budget.checkpoint();
+            if (pause) {
+              await pause;
+              if (this.disposed || this._pending !== signature) return;
+            }
+          }
+        }
+        this._grid = { frame, x0, y0 };
+        this._coverKinds = coverKinds;
+        this._fillGap();
+      }
       this._heightsKey = key;
     }
 
@@ -256,6 +350,18 @@ export class FarRelief {
     this.farness = farnessOf(this.amplitude);
   }
 
+  /** Matière de chaque sommet : la carte lointaine, comblée du trou du pays. */
+  _fillGap() {
+    const cells = FAR_CELLS_PER_TILE;
+    const side = this.blockSize * cells + 1;
+    const { frame, x0, y0 } = this._grid;
+    const kinds = this._coverKinds.slice();
+    if (this._rules) {
+      fillFarGap(kinds, this._heights, this._rules, { side, step: frame.scale / cells, origin: frame.tileToLocal(x0, y0), frame });
+    }
+    this._kinds = kinds;
+  }
+
   _build(frame, x0, y0, meshed) {
     const { THREE, mesh } = this;
     mesh.visible = this.farness > 0;
@@ -273,14 +379,15 @@ export class FarRelief {
     const vertical = this.bubble.verticalScale || 1;
     const positions = new Float32Array(side * side * 3);
     const sea = new Uint8Array(side * side);
+    const kinds = this._kinds;
     for (let j = 0, v = 0, p = 0; j < side; j++) {
       for (let i = 0; i < side; i++, v++) {
         const x = origin.x + i * step;
         const z = origin.z + j * step;
         let h = heights[v];
-        if (h <= FAR_SEA_LEVEL_M) {
+        if (h <= FAR_SEA_LEVEL_M || kinds[v] === WATER_ID) {
           sea[v] = 255;
-          h = FAR_SEA_LEVEL_M;
+          if (h <= FAR_SEA_LEVEL_M) h = FAR_SEA_LEVEL_M;
         }
         if (role[v] === FAR_SUNK) h -= FAR_SKIRT_DROP_M;
         else if (role[v] === FAR_EDGE) h = this.bubble.surfaceElevationAtLocal(x, z, h) - FAR_EDGE_DROP_M;
@@ -299,6 +406,7 @@ export class FarRelief {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute('aSea', new THREE.BufferAttribute(sea, 1, true));
+    geometry.setAttribute('aKind', new THREE.BufferAttribute(kinds, 1));
     geometry.setIndex(new THREE.BufferAttribute(index, 1));
     geometry.computeBoundingSphere();
     mesh.geometry.dispose();
@@ -331,5 +439,6 @@ export class FarRelief {
     this.mesh.geometry.dispose();
     this.material.dispose();
     this.elevation.dispose();
+    this._cover?.dispose();
   }
 }

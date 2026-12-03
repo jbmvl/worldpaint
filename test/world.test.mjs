@@ -2253,7 +2253,7 @@ test('hors de toute région, le décor s’éteint et rien n’est chargé', asy
   assert.equal(demandees, 0, 'aucune tuile demandée');
 
   // Et la sortie est prise avant tout chargement, à chaque passage.
-  await refresh(13.4, 52.5);
+  await refresh(21.01, 52.23);
   assert.equal(composer.root.visible, false);
   assert.equal(demandees, 0);
 
@@ -10872,6 +10872,26 @@ test('une maison à cheval sur la route est rabotée, pas rejetée', () => {
   assert.deepEqual(clipPolygonOutsideCorridor(maison, null), maison);
 });
 
+test('une allée qui s’arrête dans la cour d’une arène ne tranche pas son aile', () => {
+  // Les arènes des Saintes-Maries : un anneau ouvert au nord, où entre une
+  // allée de service qui finit dans la cour.
+  const anneau = [];
+  for (let i = 0; i <= 32; i++) {
+    const t = -Math.PI / 2 + 0.1 + (i / 32) * (2 * Math.PI - 0.2);
+    anneau.push({ x: 33 * Math.cos(t), z: 33 * Math.sin(t) });
+  }
+  for (let i = 32; i >= 0; i--) {
+    const t = -Math.PI / 2 + 0.1 + (i / 32) * (2 * Math.PI - 0.2);
+    anneau.push({ x: 23 * Math.cos(t), z: 23 * Math.sin(t) });
+  }
+  const allee = [];
+  for (let z = -60; z <= -26; z += 2) allee.push({ x: -1, z });
+  const index = new RoadIndex([fakeSegment(allee, 1.8)], { margin: ROAD_CUT_M + ROAD_CUT_BLEND_M });
+  const aire = (r) => Math.abs(r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p.x * q.z - q.x * p.z; }, 0) / 2);
+  const gardee = clipPolygonOutsideCorridor(anneau, index);
+  assert.ok(gardee && aire(gardee) > aire(anneau) * 0.95, `aire gardée ${gardee ? aire(gardee).toFixed(0) : 0} sur ${aire(anneau).toFixed(0)} m²`);
+});
+
 test('un abribus posé sur la chaussée en sort, avec de quoi loger son dos', () => {
   // La donnée porte très souvent l'arrêt de bus sur le tracé de la route
   // lui-même (`stop_position`), et l'abribus se posait alors au milieu du
@@ -13057,7 +13077,7 @@ test('les limites de surfaces : la frange, les matières interpolées et la rive
   // reste interdit, c'est d'inventer une normale depuis une texture sans
   // relevé d'altitude — d'où la garde : la dérivée ne vaut que là où le grain
   // a bougé la géométrie, sinon elle ne rendrait que le facettage de la maille.
-  assert.match(source, /float facet = max\(max\(grainFade, vSteep\), vShell\);/, 'la facette est gardée par le grain, la paroi ou le couvert relevé');
+  assert.match(source, /float facet = max\(max\(grainFade, max\(vSteep, vRockFill\)\), vShell\);/, 'la facette est gardée par le grain, la paroi, la facette comblée ou le couvert relevé');
   assert.equal(
     (source.match(/dFdx\(|dFdy\(/g) || []).length,
     2,
@@ -13205,7 +13225,7 @@ test('le sol ne lit plus qu’un grain : ni motif, ni relevé anti-répétition'
   // Seule survit la dérivée de la facette, gardée par le grain : elle lit une
   // bosse réellement portée par la géométrie, pas une normale tirée d'une
   // texture — c'est cette seconde-là qui faisait fourmiller le sol.
-  assert.match(source, /float facet = max\(max\(grainFade, vSteep\), vShell\);/, 'la facette est gardée par le grain, la paroi ou le couvert relevé');
+  assert.match(source, /float facet = max\(max\(grainFade, max\(vSteep, vRockFill\)\), vShell\);/, 'la facette est gardée par le grain, la paroi, la facette comblée ou le couvert relevé');
   assert.ok(!/uGrainContrast|grainHeight/.test(source), 'aucun relief tiré d’une texture');
   for (const key of ['grainScaleM', 'grainPixels', 'grainContrast', 'grainRelief']) {
     assert.equal(defaultTheme.terrain[key], undefined, `${key} n'a plus d'objet`);
@@ -14840,7 +14860,7 @@ test('les décalages d’atlas suivent la taille de la grille', () => {
 test('le vent se mesure sur la hauteur de la plante, pas sur la largeur du panneau', () => {
   const source = readFileSync('src/materials/foliageMaterial.js', 'utf8');
   assert.match(source, /float slim = length\(instanceMatrix\[1\]\.xyz\) \/ max\(length\(instanceMatrix\[0\]\.xyz\), 1e-4\);/);
-  assert.match(source, /float bend = transformed\.y \* transformed\.y \* uWindStrength \* slim;/);
+  assert.match(source, /float bend = transformed\.y \* transformed\.y \* uWindStrength \* slim\$\{weightAttribute/);
   assert.match(source, /float slim = 1\.0;/);
   assert.match(readFileSync('src/layers/vegetationLayer.js', 'utf8'), /windStrength: 0\.05 \* TREE_ASPECT,/);
   assert.match(readFileSync('src/layers/cropLayer.js', 'utf8'), /windStrength: CROP_WIND_STRENGTH,/);

@@ -158,3 +158,31 @@ export function appendRetailSign(walls, labels, atlas, a, b, nx, nz, floor, name
     {x:cx + ux*halfWidth + nx*0.02,y:cz + uz*halfWidth + nz*0.02},
     bottom+(height-textHeight)/2,bottom+(height+textHeight)/2,uv);
 }
+
+/**
+ * Pilotis d'un raccard : un pied de pierre à chaque angle du rectangle
+ * orienté (et au milieu des grands côtés passé six mètres), du sol à
+ * `floor`, coiffé d'une dalle ronde plus large que lui — c'est elle qui se lit.
+ * Coordonnées absolues : le kit se pousse à l'origine.
+ */
+export function stiltsKit(box, floor, groundAt, barn) {
+  const kit = new Kit();
+  const ux = Math.cos(box.angle);
+  const uz = Math.sin(box.angle);
+  const along = Math.max(0, box.long - 0.35);
+  const across = Math.max(0, box.short - 0.35);
+  const steps = box.long * 2 > 6 ? [-1, 0, 1] : [-1, 1];
+  const slabM = 0.12;
+  for (const s of steps) {
+    for (const t of [-1, 1]) {
+      const x = box.cx + ux * along * s - uz * across * t;
+      const z = box.cz + uz * along * s + ux * across * t;
+      const foot = groundAt(x, z) - 0.3;
+      const height = floor - slabM - foot;
+      if (height <= 0) continue;
+      kit.box({ width: 0.34, height, depth: 0.34, x, y: foot, z, yaw: -box.angle, color: barn.stilt });
+      kit.cylinder({ radiusBottom: 0.42, radiusTop: 0.38, height: slabM, radial: 8, x, y: floor - slabM, z, color: barn.slab });
+    }
+  }
+  return kit;
+}

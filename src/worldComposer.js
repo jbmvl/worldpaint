@@ -69,9 +69,12 @@ import { GenerationMetrics } from './inspect/generationMetrics.js';
 
 import { TerrainBubble } from './terrain/terrainBubble.js';
 import { WaterRelief } from './terrain/waterRelief.js';
+import { findWaterLips, readLipHints } from './terrain/waterLips.js';
+import { WaterSteps } from './layers/waterSteps.js';
 import { RoofCut } from './terrain/roofCut.js';
 import { GroundClassMap, SURFACE_KINDS } from './terrain/groundClassMap.js';
-import { FarRelief } from './terrain/farRelief.js';
+import { FarRelief, FAR_DEM_ZOOM_DROP } from './terrain/farRelief.js';
+import { farGapRules } from './terrain/farCover.js';
 import { VolcanoFire } from './layers/volcanoFire.js';
 import { RoadNetwork, createRoadMaterials, ROAD_RADIUS_M } from './layers/roadNetwork.js';
 import { RailwayLayer } from './layers/railwayLayer.js';
@@ -123,6 +126,17 @@ export { FAUNA_CROSS_AHEAD_M } from './layers/faunaCrossing.js';
  */
 const MOUNT_BUDGET_MS = 8;
 
+
+/** L'occupation du sol du relief lointain : les mêmes tuiles, au zoom de son MNT. */
+function plugFarCover(far, bubble, vectorConfig) {
+  if (!far || !vectorConfig) return;
+  far.setCoverSource(new VectorTileSource({
+    tiles: vectorConfig.tiles,
+    zoom: Math.max(0, Math.min(bubble.zoom - FAR_DEM_ZOOM_DROP, vectorConfig.maxZoom)),
+    fetchTile: vectorConfig.fetchTile,
+    maxTiles: 4,
+  }));
+}
 
 export class WorldComposer {
   /**
@@ -226,7 +240,8 @@ export class WorldComposer {
     this.bubble.setMaxAnisotropy(maxAnisotropy);
     this.bubble.setDetailRadius(detail.radius);
     this.far = far ? new FarRelief({ THREE, scene, bubble: this.bubble, ...far }) : null;
-    this.far?.setColor(this.bubble.materials.gapAlbedo);
+    this.far?.setPalette(this.bubble.materials.farPalette);
+    this.far?.setGapRules(farGapRules(null, theme.terrain));
     this.far?.setWater(this.bubble.materials.waterUniforms);
     // Les volcans actifs s'appuient sur la nappe lointaine : sans elle, rien à faire couler.
     this.volcanoes = this.far ? new VolcanoFire({ THREE, scene, theme }) : null;
@@ -254,6 +269,7 @@ export class WorldComposer {
     // Les ouvrages d'art ne lisent aucune tuile : uniquement les tronçons
     // publiés par les chaussées, dont la plate-forme porte déjà les travées.
     this.bridges = new BridgeLayer({ THREE, scene, bubble, theme });
+    this.waterSteps = new WaterSteps({ THREE, scene, theme });
 
     // La voie ferrée ne lit que les tuiles, comme l'eau, et ne dépend
     // d'aucune autre couche — voir `railwayLayer.js`.
@@ -356,6 +372,7 @@ export class WorldComposer {
           fetchTile: vectorConfig.fetchTile,
         })
       : null;
+    plugFarCover(this.far, this.bubble, vectorConfig);
     this.metrics = new GenerationMetrics();
     for (const [object,method,label] of [
       [this.bubble,'processRebuildQueue','terrain'],
@@ -450,6 +467,7 @@ export class WorldComposer {
       zoom: Math.min(VECTOR_ZOOM, vectorConfig.maxZoom),
       fetchTile: vectorConfig.fetchTile,
     });
+    plugFarCover(this.far, this.bubble, vectorConfig);
     return true;
   }
 
@@ -728,6 +746,13 @@ export class WorldComposer {
           frame.origin.x + x / frame.scale, frame.origin.y + z / frame.scale, NaN),
       });
       this.bubble.setWaterRelief(waterRelief.count ? waterRelief : null);
+      // Les bords de lac qui tombent : barrages et cascades, sur la cote qui vient d'être publiée.
+      const steps = this.waterSteps;
+      const lips = steps && waterRelief.lakes.length ? findWaterLips(waterRelief, readLipHints(this.vectorTiles, wanted, frame)) : [];
+      if (lips.length || steps?.lips.length) steps.rebuild(lips, {
+        groundAt: (x, z) => this.bubble.surfaceElevationAtLocal(x, z, NaN) * this.bubble.verticalScale,
+        verticalScale: this.bubble.verticalScale, frame,
+      });
       this.metrics?.record('preparationEau', performance.now() - waterStart);
 
       // 1. Occupation du sol — tout le reste la lit.
@@ -913,7 +938,8 @@ export class WorldComposer {
     // Le couvert vu de loin imite le bois du pays : sa couleur, sa hauteur, sa densité.
     const forest = forestComposition(region?.trees, this.theme);
     this.bubble.materials.setCanopyStand({ turned: turnedShare(forest, this.theme.trees), ...forestStand(forest) });
-    this.far?.setColor(this.bubble.materials.gapAlbedo);
+    this.far?.setPalette(this.bubble.materials.farPalette);
+    this.far?.setGapRules(farGapRules(region?.matrix, this.theme.terrain));
     this.crops.setRegion(region);
   }
 
@@ -1093,6 +1119,7 @@ export class WorldComposer {
     this.trains.advance(delta, at);
     this.furniture.advanceSignals(delta);
     this.furniture.advanceRotor(delta);
+    this.furniture.advanceWind(delta);
     this.furniture.advanceLighthouses(delta);
     this.furniture.advanceObstacleLights(delta);
     this.furniture.advanceGhosts(delta);
@@ -1161,6 +1188,7 @@ export class WorldComposer {
     this._wind = { amplitude: field.amplitude, speed: field.speed, direction, force };
     this.vegetation.setWind(field);
     this.crops.setWind(field);
+    this.furniture.setWind(field);
     this.furniture.setWindDirection(direction, force);
     this.life.setWindDirection(direction);
     this.tractors.setWindDirection(direction);
@@ -1208,6 +1236,7 @@ export class WorldComposer {
     this.buildings.dispose();
     this.railways.dispose();
     this.bridges.dispose();
+    this.waterSteps?.dispose();
     this.roads.dispose(); // avant la bulle : retire son déblai en partant
     this.roadMaterials.dispose();
     this.vectorTiles?.dispose();

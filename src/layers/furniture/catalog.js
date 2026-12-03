@@ -150,8 +150,13 @@ export const FURNITURE_LIMITS = {
  */
 export const ON_DEMAND_ITEMS = new Set(['pricklyPear', 'treeSpurge', 'agave', 'agaveFlowering']);
 
-/** Formes posées à même un champ, qui suivent le grain low poly du sol (`createFurnitureGroundedMaterial`). */
+/** Formes posées à même un champ, qui suivent le grain low poly du sol (`setGroundGrain`). */
 export const GROUND_GRAIN_ITEMS = new Set(['pumpkin', 'pricklyPear', 'treeSpurge', 'agave', 'agaveFlowering']);
+/**
+ * Plantes du mobilier qui ondulent au vent (`setWindSway`) : déplacement de la
+ * pointe par mètre² de hauteur au vent ordinaire. Canne : ~25 cm en tête à 3,5 m.
+ */
+export const WIND_SWAY_ITEMS = new Map([['caneClump', 0.02]]);
 
 /** Formes ponctuelles du catalogue, dans l'ordre où on les instancie. */
 export const POINT_ITEMS = [

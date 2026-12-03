@@ -110,7 +110,10 @@ image. Sur le banc `demo/lab/far.html`, la lecture des 58 081 altitudes prend
 4 à 7 ms et le maillage (111 000 triangles, un seul appel de dessin) 2 à 8 ms.
 Il charge une à quatre tuiles de MNT au zoom 11, et la bulle une marge de MNT
 autour de son bloc — jusqu'à cinq tuiles de plus au zoom 14 — pour que les
-normales de son bord, que le brouillard ne cache plus, soient justes.
+normales de son bord, que le brouillard ne cache plus, soient justes. Monté, il
+lit aussi une à quatre tuiles vectorielles au zoom 10 (100 à 150 Ko chacune) ;
+leur relevé aux sommets (`farCover.js`, une vingtaine de millisecondes à
+Disentis) passe par le budget de génération, par étapes d'une entité.
 
 Le banc `demo/lab/performance.html?lieu=lyon` détaille les étapes des routes,
 du bâti et des familles de mobilier sur les tuiles enregistrées du lieu.
@@ -194,7 +197,7 @@ tiers de son opacité : elle ne s'éteint qu'au-delà de
 
 `node scripts/costs-bench.mjs` mesure ensemble la RAM, la génération initiale
 et la fluidité au mouvement, sur un lieu enregistré et dans les conditions de
-la démo (`demo/lab/costs.html`). La règle d'emploi est dans `CLAUDE.md`. La
+la démo (`demo/lab/costs.html`). La règle d'emploi est dans `AGENTS.md`. La
 RAM y est lue par le protocole DevTools (`HeapProfiler.collectGarbage` puis
 `Runtime.getHeapUsage`) et dans `/proc` pour la PSS des processus ; la
 fluidité est le temps du fil principal par image, sur un trajet cadencé par le

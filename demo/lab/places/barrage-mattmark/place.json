@@ -1,0 +1,18 @@
+{
+  "name": "barrage-mattmark",
+  "label": "barrage remblai",
+  "lng": 7.9636,
+  "lat": 46.0462,
+  "zoom": 14,
+  "tiles": 9,
+  "elevation": {
+    "zoom": 13,
+    "encoding": "terrarium",
+    "extension": "webp",
+    "source": "tiles.mapterhorn.com"
+  },
+  "vector": {
+    "maxZoom": 14,
+    "source": "tiles.openfreemap.org"
+  }
+}

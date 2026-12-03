@@ -44,6 +44,7 @@ import { RoadIndex, ROAD_INDEX_MARGIN_M, knownCoverage, mergeRoadLines } from '.
 import { defaultTheme } from '../themes/default.js';
 import { reachedRadius } from '../core/decorReach.js';
 import { Kit } from '../models/kit.js';
+import { createFurnitureMaterial } from './furnitureKit.js';
 
 /** Couche source des tuiles vectorielles — celle des chaussées aussi. */
 export const RAILWAY_SOURCE_LAYER = 'transportation';
@@ -264,7 +265,8 @@ export class RailwayLayer {
     });
     this.ballastMaterial.name = 'railway-ballast';
 
-    this.railMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    // Celle du mobilier : un programme GPU partagé.
+    this.railMaterial = createFurnitureMaterial(THREE);
     this.railMaterial.name = 'railway-rail';
 
     this.group = new THREE.Group();

@@ -1,0 +1,18 @@
+{
+  "name": "goms-munster",
+  "label": "Münster (Goms)",
+  "lng": 8.264,
+  "lat": 46.489,
+  "zoom": 14,
+  "tiles": 9,
+  "elevation": {
+    "zoom": 13,
+    "encoding": "terrarium",
+    "extension": "webp",
+    "source": "tiles.mapterhorn.com"
+  },
+  "vector": {
+    "maxZoom": 14,
+    "source": "tiles.openfreemap.org"
+  }
+}

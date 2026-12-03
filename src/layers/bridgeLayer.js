@@ -61,12 +61,16 @@ import { worksStyleAt } from './townStyle.js';
 import { facetJitter } from './facetJitter.js';
 import { defaultTheme } from '../themes/default.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
+import { createFurnitureMaterial } from './furnitureKit.js';
 
 /** Portée des ouvrages autour du point de reconstruction, en mètres (celle de la voirie). */
 export const BRIDGE_RADIUS_M = DECOR_STABLE_RADIUS_M;
 
 /** Hauteur en deçà de laquelle une travée ne mérite ni pile ni culée (un simple ponceau). */
 export const BRIDGE_MIN_RISE_M = 1.1;
+
+/** Enfoncement du radier sous le sol affiché, là où celui-ci le recouvre. */
+const FLOOR_SINK_M = 0.3;
 
 /** Profondeur de la voûte enfoncée derrière une tête de tunnel, en mètres. */
 export const PORTAL_DEPTH_M = 18;
@@ -125,12 +129,10 @@ export class BridgeLayer {
     this.tunnelMouths = [];
     this.tunnelFixtures = [];
 
-    // Une seule matière : tout est coloré au sommet. `DoubleSide` parce qu'on
-    // regarde une voûte de tunnel par l'intérieur.
-    this.material = new THREE.MeshLambertMaterial({
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    });
+    // Une seule matière, celle du mobilier (un programme GPU partagé) : tout
+    // est coloré au sommet, en `DoubleSide` parce qu'on regarde une voûte de
+    // tunnel par l'intérieur.
+    this.material = createFurnitureMaterial(THREE);
     this.material.name = 'bridge-works';
 
     // Les tests montent la couche sur un THREE réduit, sans maillage instancié.
@@ -464,6 +466,10 @@ export class BridgeLayer {
       const h=surface[i]-ROAD_LIFT_M+(surface[i]-surface[j])*apron/length;
       if(end){floorPath.push(p);floorHeights.push(h);}else{floorPath.unshift(p);floorHeights.unshift(h);}
     }
+    // Le radier ne ferme que ce que le masque a creusé : là où le sol affiché
+    // est plus bas que lui (accès qui tourne ou change de pente), il passerait
+    // au jour en tache sombre.
+    for(let i=0;i<floorPath.length;i++) floorHeights[i]=Math.min(floorHeights[i],sampleElevation(floorPath[i].x,floorPath[i].z)-FLOOR_SINK_M);
     appendProfile(buffer, { path:floorPath, profile: [
       { across: -halfWidth-PORTAL_CLEARANCE_M, up: 0, color: style.portal.arch },
       { across: halfWidth+PORTAL_CLEARANCE_M, up: 0, color: style.portal.arch },

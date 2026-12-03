@@ -16,16 +16,16 @@ import { cellRandomAt, randomAt, worldCellsAround } from '../core/groundSeed.js'
 export const FIREFLY_REACH_M = 45;
 export const FIREFLY_CELL_M = 4;
 /** Part des mailles boisées qui portent une luciole. */
-export const FIREFLY_ODDS = 0.4;
+export const FIREFLY_ODDS = 0.08;
 /** Part de bois sous laquelle une maille n'en porte pas : une haie, une lisière lâche. */
 export const FIREFLY_WOOD_MIN = 0.5;
-export const FIREFLY_MAX = 180;
+export const FIREFLY_MAX = 36;
 export const FIREFLY_RESOW_M = 4;
 export const FIREFLY_HEIGHT_MIN = 0.3;
 export const FIREFLY_HEIGHT_MAX = 2.2;
 export const FIREFLY_SIZE_M = 0.22;
 /** Errance autour du point de semis, en mètres. */
-export const FIREFLY_WANDER_M = 0.9;
+export const FIREFLY_WANDER_M = 1.2;
 const SALT = 8209;
 
 /**
@@ -76,7 +76,7 @@ export function fireflyAt(fly, time) {
   const { slow, quick, drift } = fly;
   return {
     x: fly.x + FIREFLY_WANDER_M * (0.65 * Math.sin(time * slow + drift) + 0.35 * Math.sin(time * quick * 1.13 + drift * 5)),
-    y: fly.y + 0.3 * Math.sin(time * quick * 0.61 + drift * 2),
+    y: fly.y + 0.4 * Math.sin(time * quick * 0.61 + drift * 2),
     z: fly.z + FIREFLY_WANDER_M * (0.65 * Math.cos(time * slow * 0.83 + drift * 3) + 0.35 * Math.sin(time * quick + drift * 7)),
   };
 }

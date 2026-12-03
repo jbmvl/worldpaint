@@ -1548,6 +1548,7 @@ export class RoadNetwork {
     yield;
     const earthworks = new TransportEarthworks([...collected.filter(s => s.paved || s.tunnelAccess), ...railwaySegments], {
       bench: bubble.cutBenchM, scale: bubble.verticalScale,
+      vaults: collected.flatMap(s => s.tunnelStructures?.filter(t => t.cover) ?? []),
     });
     const finalElevation = (x, z) => {
       const earth = earthworks.sample(x, z, sampleElevation(x, z) / bubble.verticalScale);
@@ -1561,6 +1562,7 @@ export class RoadNetwork {
         ground = cutElevationAt(ground, deck / bubble.verticalScale, hit.distance, hit.segment.halfWidth, bubble.cutBenchM);
       }
       if (earth.supported) ground = Math.max(ground, earth.elevation);
+      ground = Math.max(ground, earthworks.floorAt(x, z, sampleElevation(x, z) / bubble.verticalScale));
       return ground * bubble.verticalScale;
     };
     for (const segment of collected) {
@@ -1623,9 +1625,9 @@ export class RoadNetwork {
         index.query(point.x, point.z, 0, (other) => other !== segment && !isPaved(profiles[other.profile])) !==
         null;
 
-      // La chaussée et ses marquages continuent dans le tunnel ; seules les
-      // dalles de carrefour remplacent une portion du ruban.
-      const drawable = drawableRuns(null, segment.path.length);
+      // La chaussée et ses marquages continuent dans le tunnel, sauf là où sa
+      // galerie n'est pas bâtie ; les dalles de carrefour remplacent une portion du ruban.
+      const drawable = drawableRuns(segment.tunnelHidden ?? null, segment.path.length);
       // Un escalier n'a pas de ruban : sa plate-forme continue est redécoupée
       // en marches (`appendSteps`) plutôt que balayée telle quelle.
       const geometryFor = spec.steps ? appendSteps : appendRibbon;

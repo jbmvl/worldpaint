@@ -357,6 +357,18 @@ function ringArea2(ring) {
   return sum / 2;
 }
 
+/** Vrai si `p` est au-delà d'un bout de `path` de plus de `reach`, le long de son dernier tronçon. */
+function beyondPathEnd(path, p, reach) {
+  const last = path.length - 1;
+  for (const [end, from] of [[path[0], path[1]], [path[last], path[last - 1]]]) {
+    const dx = end.x - from.x;
+    const dz = end.z - from.z;
+    const length = Math.hypot(dx, dz);
+    if (length > 1e-6 && ((p.x - end.x) * dx + (p.z - end.z) * dz) / length > reach) return true;
+  }
+  return false;
+}
+
 /**
  * Coupe un anneau par un demi-plan : ne garde que ce qui est du côté vers
  * lequel pointe `(nx, nz)` depuis `(ax, az)`. Sutherland–Hodgman.
@@ -398,8 +410,10 @@ function clipRingByHalfPlane(ring, ax, az, nx, nz) {
  * gabarit exact de l'arête : soustraire une forme convexe d'un polygone
  * quelconque demande une algèbre booléenne complète, alors qu'une chaussée est
  * découpée tous les cinq mètres, si bien que les demi-plans successifs suivent
- * la rive d'assez près. Le seul cas où la coupe déborde est celui d'une route
- * qui **s'arrête** dans le bâtiment, ce qui n'est déjà pas une donnée.
+ * la rive d'assez près. Une coupe qui retirerait un sommet au-delà du bout de
+ * la voie, hors de toute emprise, n'est pas faite : une allée qui s'arrête
+ * dans le creux d'un bâtiment en C (la cour d'une arène) en trancherait une
+ * aile entière.
  *
  * @param {Array<{x:number,z:number}>} ring Empreinte, en mètres locaux.
  * @param {Object|null} index Instance `RoadIndex`, ou `null`.
@@ -474,7 +488,16 @@ export function clipPolygonOutsideCorridor(
     const sign = side >= 0 ? 1 : -1;
     const nx = tz * sign;
     const nz = -tx * sign;
-    out = clipRingByHalfPlane(out, a.x + nx * reach, a.z + nz * reach, nx, nz);
+    const ox = a.x + nx * reach;
+    const oz = a.z + nz * reach;
+    // Le demi-plan est infini, la voie non : il ne retire pas ce qui est
+    // au-delà du bout de la voie et hors de toute emprise — l'aile d'une arène
+    // dont l'allée d'entrée s'arrête dans la cour.
+    for (const p of out) {
+      if ((p.x - ox) * nx + (p.z - oz) * nz >= 0) continue;
+      if (beyondPathEnd(path, p, reach) && !index.covers(p.x, p.z, margin)) return;
+    }
+    out = clipRingByHalfPlane(out, ox, oz, nx, nz);
   });
 
   if (!out || out.length < 3) return null;

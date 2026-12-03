@@ -22,6 +22,8 @@ import {
   FAR_EDGE,
   FAR_SUNK,
 } from '../src/terrain/farRelief.js';
+import { farGapRules } from '../src/terrain/farCover.js';
+import { SURFACE_KINDS, surfaceId, PLANTED_CEILING_M } from '../src/terrain/groundClassMap.js';
 
 const ZOOM = 15;
 const LNG = 6.4;
@@ -147,10 +149,27 @@ test('au bord de la bulle, la nappe prend la cote de la surface affichée, un ri
   assert.equal(far.mesh.geometry.attributes.position.getY(corner), SURFACE_M - FAR_EDGE_DROP_M);
 });
 
-test('la couleur est celle qu on lui passe, en linéaire', () => {
+test('la palette est celle qu on lui passe, en linéaire, une couleur par matière', () => {
   const { far } = farWith(0);
-  far.setColor({ x: 0.1, y: 0.2, z: 0.05 });
-  assert.deepEqual(far.material.color.toArray().map((v) => +v.toFixed(3)), [0.1, 0.2, 0.05]);
+  const albedos = SURFACE_KINDS.map((_, i) => ({ x: i / 100, y: 0.2, z: 0.05 }));
+  far.setPalette({ albedos, slope: [0.22, 0.62], rockStrength: 0.75 });
+  const wood = SURFACE_KINDS.indexOf('wood');
+  assert.deepEqual(far._palette.uFarAlbedo.value[wood].toArray().map((v) => +v.toFixed(3)), [wood / 100, 0.2, 0.05]);
+  assert.deepEqual(far._palette.uFarSlope.value.toArray(), [0.22, 0.62, 0.75]);
+});
+
+test('sans carte, chaque sommet prend le trou du pays ; une matrice boisée plante sous la limite des arbres', async () => {
+  const { far } = farWith(8000);
+  far.setGapRules(farGapRules('broadleaf_woodland', { unclassified: 'grass' }));
+  await far.sync();
+  const kinds = far.mesh.geometry.attributes.aKind.array;
+  const heights = far._heights;
+  for (let v = 0; v < kinds.length; v += 97) {
+    if (!Number.isFinite(heights[v])) continue;
+    assert.equal(kinds[v], heights[v] < PLANTED_CEILING_M ? surfaceId('wood') : surfaceId('grass'));
+  }
+  far.setGapRules(farGapRules('alpine_pasture', { unclassified: 'grass' }));
+  assert.ok(kinds.every((k) => k === surfaceId('alpine')));
 });
 
 test('la pose lointaine interpole les triangles affichés, puis disparaît avec la nappe', async () => {

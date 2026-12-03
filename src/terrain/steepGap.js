@@ -59,10 +59,11 @@ export function worldValueNoise(frame, x, z, perTile, salt) {
  * @param {number[]} range `[début, fin]` du fondu, en pente relative.
  */
 export function steepGapMargin(frame, elevationAt, range, x, z) {
-  return marginOf(frame, range, gradeAt(elevationAt, x, z), x, z);
+  return steepGapMarginOfGrade(frame, range, gradeAt(elevationAt, x, z), x, z);
 }
 
-function marginOf(frame, range, grade, x, z) {
+/** Marge d'une pente déjà lue : le relief lointain la mesure sur sa propre maille. */
+export function steepGapMarginOfGrade(frame, range, grade, x, z) {
   if (!(grade >= 0)) return -1;
   const draw = worldValueNoise(frame, x, z, STEEP_GAP_NOISE_PER_TILE, STEEP_GAP_SALT);
   return grade - (range[0] + (range[1] - range[0]) * draw);
@@ -140,7 +141,7 @@ export function* steepGapPieces(frame, elevationAt, range, field, { fillRect, fi
     for (let i = 0; i <= cols; i++) {
       const c = (j + 1) * ew + i + 1;
       const grade = Math.hypot(heights[c + 1] - heights[c - 1], heights[c + ew] - heights[c - ew]) / (2 * step);
-      margins[j * w + i] = marginOf(frame, range, grade, minX + i * step, minZ + j * step);
+      margins[j * w + i] = steepGapMarginOfGrade(frame, range, grade, minX + i * step, minZ + j * step);
     }
   }
   yield;

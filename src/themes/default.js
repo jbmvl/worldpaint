@@ -116,6 +116,9 @@ export const TERRAIN_LOOK = {
     sunflowerResidue: [0.19, 0.14, 0.07],
     // Couvert d'interculture : le vert d'un pré (`SURFACE_LOOK.grass`).
     coverCrop: [0.051, 0.135, 0.017],
+    // Betterave, pomme de terre : la feuille large et sombre d'un champ sarclé,
+    // plus froide que le pré et que le maïs.
+    rootCrop: [0.045, 0.11, 0.035],
   },
   /**
    * Lame d'eau par culture, sur le modèle de `standingWater` (`SURFACE_LOOK`)
@@ -128,6 +131,11 @@ export const TERRAIN_LOOK = {
   },
   slopeStart: 0.22,
   slopeEnd: 0.62,
+  /**
+   * Pente de facette (1 − n.y, 0,29 ≈ 45°) au-delà de laquelle un triangle
+   * pris entre deux facettes de roche le devient aussi (`terrain/rockFill.js`).
+   */
+  rockFillStart: 0.29,
   /**
    * Le trou d'une matrice qui déclare une matière de pente (`MATRIX_KINDS[…].steep`) :
    * `grade`, début et fin du fondu en pente relative (tangente : 0,27 ≈ 15°,
@@ -1067,10 +1075,15 @@ export const TOWN_PALETTES = {
   red_brick_flat_tile: { wall: '#b86a52', roof: '#8d5f4c', shutter: '#415c48', roofShapes: ['gable', 'hip'], pitch: 0.7 },
   red_brick_slate: { wall: '#b86a52', roof: '#5b626b', shutter: '#415c48', roofShapes: ['gable', 'pyramid', 'hip'], pitch: 0.75 },
   red_brick_thatch: { wall: '#b86a52', roof: '#b89a5c', shutter: '#415c48', roofShapes: ['gable', 'hip'], pitch: 0.85 },
+  // Pannes des Pays-Bas et de Flandre : le ton de la tuile canal, posé raide.
+  red_brick_curved_tile: { wall: '#b86a52', roof: '#c07b4c', shutter: '#415c48', roofShapes: ['gable', 'gable', 'hip'], pitch: 0.8 },
   pale_brick_flat_tile: { wall: '#d4b08f', roof: '#6a4a3e', shutter: '#4a5f4a', roofShapes: ['gable', 'hip'], pitch: 0.85 },
   pale_brick_curved_tile: { wall: '#d4b08f', roof: '#c07b4c', shutter: '#4a5f4a', roofShapes: ['gable', 'hip', 'flat'], pitch: 0.42 },
   half_timber_flat_tile: { wall: '#efe6d4', roof: '#8a5a49', shutter: '#8e4034', roofShapes: ['gable', 'gable', 'hip'], pitch: 0.8 },
   half_timber_curved_tile: { wall: '#efe6d4', roof: '#c07b4c', shutter: '#8e4034', roofShapes: ['gable', 'hip', 'flat'], pitch: 0.42 },
+  // Colombage et crépi sous ardoise (Sauerland, Harz, Moselle, Eifel) : la maison
+  // de la tuile plate, le ton des palettes d'ardoise.
+  half_timber_slate: { wall: '#efe6d4', roof: '#5b626b', shutter: '#8e4034', roofShapes: ['gable', 'gable', 'hip'], pitch: 0.8 },
   whitewash_curved_tile: { wall: '#eeeae0', roof: '#a9713f', shutter: '#9fb2b6', roofShapes: ['gable', 'flat'], pitch: 0.42 },
   whitewash_slate: { wall: '#eeeae0', roof: '#5b626b', shutter: '#9fb2b6', roofShapes: ['gable', 'pyramid', 'hip'], pitch: 0.75 },
   // Badigeon andalou : le seul endroit d'Europe où le mur est plus clair que le ciel.
@@ -1085,6 +1098,7 @@ export const TOWN_PALETTES = {
   // Tuile plate en queue de castor, posée raide, des bourgs d'Europe centrale.
   rendered_flat_tile: { wall: '#e8cfa8', roof: '#a85d45', shutter: '#7d8fae', roofShapes: ['gable', 'gable', 'hip'], pitch: 0.85 },
   rendered_thatch: { wall: '#e8cfa8', roof: '#b89a5c', shutter: '#7d8fae', roofShapes: ['gable', 'hip'], pitch: 0.85 },
+  rendered_slate: { wall: '#e8cfa8', roof: '#5b626b', shutter: '#7d8fae', roofShapes: ['gable', 'gable', 'hip'], pitch: 0.85 },
   // Bois gris de vieillissement plutôt que goudronné : le goudron sort de la
   // plage claire du nuancier (voir l'en-tête de `townStyle`).
   timber_stone_slab: { wall: '#bb9d74', roof: '#77726a', shutter: '#e0d8c6', roofShapes: ['gable', 'hip'], pitch: 0.6 },
@@ -1125,6 +1139,22 @@ export const BELFRIES = {
     wall: '#e2cfa6', roof: '#b8704a',
     spire: { wall: '#e2cfa6', roof: '#b8704a', form: 'crenellated', crown: CASTLE_CROWN },
   },
+  // Tour blanchie sous un bulbe de cuivre vert-de-gris.
+  bulb: {
+    wall: '#eeeae0', roof: '#b8704a',
+    spire: { wall: '#eeeae0', roof: '#5f8d84', form: 'bulb' },
+  },
+};
+
+/**
+ * Les dépendances de montagne d'un pays (`region.barns`) : `wall` le bois des
+ * murs, sans baies. La grange pose ses murs sur une étable de pierre `base`
+ * haute de `baseM` (moins de la moitié du mur au plus) ; le raccard sur des pilotis `stilt` de `stiltM`, coiffés
+ * chacun d'une dalle `slab`. Le toit reste celui du pays.
+ */
+export const BARNS = {
+  grange: { wall: '#6b4a32', base: '#a49c8e', baseM: 2.3 },
+  raccard: { wall: '#4e3523', stilt: '#8f877b', slab: '#a7a091', stiltM: 1.1 },
 };
 
 /**
@@ -1528,6 +1558,21 @@ export const WATERWAY_CLASSES = {
   stream: 3,
   drain: 1.6,
   ditch: 1.2,
+};
+
+/**
+ * Barrage d'une retenue (`layers/waterSteps.js`), couleurs linéaires :
+ * surplomb du couronnement sur l'eau, sa largeur, garde-corps, gradins du
+ * parement aval (hauteur, fruit en mètres par mètre, fruit le plus doux
+ * qu'il prenne pour couvrir le barrage du MNT), longueur d'un plot
+ * et écart de nuance d'un plot à l'autre.
+ */
+export const WATER_STEPS = {
+  dam: {
+    crestM: 1.2, crestWidthM: 4, batter: 0.6, maxBatter: 1.5, stepM: 2, parapetM: 1, parapetWidthM: 0.35,
+    blockM: 12, blockShade: 0.16,
+    face: srgb('#a7a39a'), crest: srgb('#6f6c68'), parapet: srgb('#c9c5bc'),
+  },
 };
 
 /** Feu du phare : teinte, blanc de la lanterne allumée, opacité du faisceau en pleine nuit, durée d'un tour en secondes. */
@@ -1988,6 +2033,7 @@ export const defaultTheme = Object.freeze({
   ],
   personalities: BUILDING_PERSONALITIES,
   belfries: BELFRIES,
+  barns: BARNS,
   fortresses: FORTRESSES,
   roofs: { pitch: ROOF_PITCH, maxRiseM: ROOF_MAX_RISE_M, pitchFactors: ROOF_PITCH_FACTORS },
   windows: {
@@ -2032,7 +2078,7 @@ export const defaultTheme = Object.freeze({
   },
   works: WORKS_STYLES,
   streets: STREET_LOOK,
-  water: { waterways: WATERWAY_CLASSES, riparianBufferM: RIPARIAN_BUFFER_M },
+  water: { waterways: WATERWAY_CLASSES, riparianBufferM: RIPARIAN_BUFFER_M, steps: WATER_STEPS },
   furniture: { placeNameSign: PLACE_NAME_SIGN, colors: FURNITURE_COLORS, hedges: HEDGE_SHAPES, hedgeTints: null, pumpkins: null, lighthouse: LIGHTHOUSE_LIGHT, radioMast: RADIO_MAST, obstacleLight: OBSTACLE_LIGHT, ghost: CEMETERY_GHOST },
   volcanoes: VOLCANO_FIRE,
   floodlight: LANDMARK_FLOODLIGHT,

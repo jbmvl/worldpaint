@@ -5,6 +5,8 @@ import { finishGeneration } from '../core/generationSteps.js';
  * sous le relief. Les chaussées restent distinctes dans une enveloppe commune
  * lorsque leurs entrées, directions et niveaux concordent. La couverture se
  * mesure sur le terrain naturel ; seuls les accès sont excavés à ciel ouvert.
+ * Une galerie ne tire sa cote que de ses portails visibles, jamais du relief à
+ * la limite de la scène.
  */
 import { WORK_TUNNEL, workRuns, raiseApproaches, BRIDGE_CLEARANCE_M } from './roadWorks.js';
 import { intersection } from './transportCrossings.js';
@@ -12,7 +14,7 @@ import { RoadIndex } from './roadGraph.js';
 import { lngToTileX, latToTileY } from '../core/tileMath.js';
 import { pointInAreas } from './settlement.js';
 import { worksStyleAt } from './townStyle.js';
-import { vaultProfile, PORTAL_CLEARANCE_M } from './tunnelGeometry.js';
+import { vaultProfile, PORTAL_CLEARANCE_M, TUNNEL_COVER_M, PORTAL_COVER_ZONE_M } from './tunnelGeometry.js';
 import { defaultTheme } from '../themes/default.js';
 
 export function collectTunnelBuildings(...args) { return finishGeneration(collectTunnelBuildingsSteps(...args)); }
@@ -29,6 +31,30 @@ export function* collectTunnelBuildingsSteps(source, tiles, frame) {
   return polygons;
 }
 const lerp = (a, b, t) => a + (b - a) * t;
+/**
+ * Cote de la butte qui couvre la voûte, par point du tracé (unités de scène) :
+ * là où le relief naturel la laisse à nu, et près d'un portail visible, où
+ * elle borne le déblai des accès. `NaN` ailleurs, `null` si rien n'est à
+ * couvrir : une galerie ne se voit pas de l'extérieur, elle se lit à ses portails.
+ */
+function coverOf(path, platform, roofHeight, elevation, portals) {
+  const total = path.at(-1).distance;
+  let any = false;
+  const top = Float32Array.from(path, (p, i) => {
+    const h = platform[i] + roofHeight + TUNNEL_COVER_M;
+    const near = (portals[0] && p.distance <= PORTAL_COVER_ZONE_M) || (portals[1] && p.distance >= total - PORTAL_COVER_ZONE_M);
+    if (!near && h <= elevation(p.x, p.z)) return NaN;
+    any = true;
+    return h;
+  });
+  return any ? top : null;
+}
+
+/** Lignes d'une galerie qu'on ne dessine pas : ni voûte, ni chaussée. */
+function hideRows(segment, from, to) {
+  segment.tunnelHidden ??= new Uint8Array(segment.path.length);
+  segment.tunnelHidden.fill(WORK_TUNNEL, from, to + 1);
+}
 const inBuilding = (polygons, p) => polygons.some(rings => pointInAreas([rings[0]], p.x, p.z) && !pointInAreas(rings.slice(1), p.x, p.z));
 
 function coordinate(record, p) {
@@ -46,7 +72,7 @@ function compatible(a, b) {
 }
 
 export function resolveTunnelProfiles(segments, rails, elevation, { frame, buildings = [], centres = [], theme = defaultTheme } = {}) {
-  for (const segment of segments) segment.tunnelStructures = [];
+  for (const segment of segments) { segment.tunnelStructures = []; segment.tunnelHidden = null; }
   const tunnels = segments.filter(s=>s.works?.includes(WORK_TUNNEL));
   if (!tunnels.length) return 0;
   const index = new RoadIndex([...segments, ...rails], { margin: 0, includeWorks: true });
@@ -85,6 +111,13 @@ export function resolveTunnelProfiles(segments, rails, elevation, { frame, build
   const seeds=[];
   for (const group of groups) {
     const ref=group[0];
+    const portals=[group.every(m=>m.run.from>0),group.every(m=>m.run.to<m.segment.path.length-1)];
+    // Sans portail visible, rien ne situe la galerie : les bouts du tracé ne
+    // sont que la limite de la scène, et leur cote celle du relief qui s'y trouve.
+    if (!portals[0] && !portals[1]) {
+      for (const member of group) hideRows(member.segment,member.run.from,member.run.to);
+      continue;
+    }
     let path, halfWidth=ref.segment.halfWidth;
     if (group.length===1) path=ref.segment.path.slice(ref.run.from,ref.run.to+1).map(p=>({...p,distance:p.distance-ref.a.distance}));
     else {
@@ -100,12 +133,16 @@ export function resolveTunnelProfiles(segments, rails, elevation, { frame, build
         x:ref.a.x+ref.dx*along-ref.dz*across,z:ref.a.z+ref.dz*along+ref.dx*across,distance:along-start};});
     }
     const total=path.at(-1).distance;
-    const ends=new Map(group.map(m=>[m,[m.segment.platform[m.run.from],m.segment.platform[m.run.to]]]));
+    // Un seul portail : la galerie file de niveau depuis lui.
+    const ends=new Map(group.map(m=>{
+      const [from,to]=[m.segment.platform[m.run.from],m.segment.platform[m.run.to]];
+      return [m,portals[0]&&portals[1]?[from,to]:portals[0]?[from,from]:[to,to]];
+    }));
     const floorAt=p=>Math.min(...group.map(m=>{
       const t=Math.max(0,Math.min(1,coordinate(m,p).along/m.length));
       return lerp(...ends.get(m),t);
     }));
-    const platform=Float32Array.from(path,floorAt);
+    let platform=Float32Array.from(path,floorAt);
     const style=worksStyleAt(frame,path[0].x,path[0].z,theme.works);
     const roofHeight=ref.kind==='underpass' ? BRIDGE_CLEARANCE_M-style.deck.thickness : Math.max(...vaultProfile(halfWidth,style.portal).map(p=>p.up));
     let depth=0;
@@ -115,6 +152,25 @@ export function resolveTunnelProfiles(segments, rails, elevation, { frame, build
       for(let i=1;i<path.length-1;i++) depth=Math.max(depth,platform[i]+roofHeight+.5-elevation(path[i].x,path[i].z));
     }
     depth=Math.max(0,depth);
+    if (portals[0]!==portals[1]) {
+      // Une galerie de niveau qui ressort du relief au-delà de ce qu'on voit
+      // traverserait la vallée suivante : elle s'arrête où le relief cesse de la couvrir.
+      const at=k=>portals[0]?k:path.length-1-k;
+      let covered=false,cut=path.length;
+      for (let k=0;k<path.length;k++) {
+        const i=at(k);
+        if (platform[i]+roofHeight+.5<=elevation(path[i].x,path[i].z)) covered=true;
+        else if (covered) { cut=Math.max(2,k); break; }
+      }
+      if (cut<path.length) {
+        const {segment:s,run}=ref;
+        if (portals[0]) { hideRows(s,run.from+cut,run.to); path.length=cut; }
+        else { hideRows(s,run.from,run.to-cut); path.splice(0,path.length-cut); }
+        const origin=path[0].distance;
+        for (let i=0;i<path.length;i++) path[i]={...path[i],distance:path[i].distance-origin};
+        platform=Float32Array.from(path,floorAt);
+      }
+    }
     for(let i=0;i<platform.length;i++) platform[i]-=depth;
     for(const member of group) {
       const s=member.segment;
@@ -130,7 +186,7 @@ export function resolveTunnelProfiles(segments, rails, elevation, { frame, build
       }
     }
     ref.segment.tunnelStructures.push({path,platform,halfWidth,kind:ref.kind,roofHeight,members:group.length,
-      tunnelPortals:[group.every(m=>m.run.from>0),group.every(m=>m.run.to<m.segment.path.length-1)]});
+      tunnelPortals:portals,cover:ref.kind==='tunnel'?coverOf(path,platform,roofHeight,elevation,portals):null});
   }
   raiseApproaches(segments,seeds,{centres,direction:-1});
   return groups.length;

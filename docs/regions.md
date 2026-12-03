@@ -128,11 +128,18 @@ absents, la palette décide (`layers/townStyle.js`) :
   retrait, mesurées sur des villages roumains, ou façades mitoyennes à
   l'alignement du trottoir, un jour de moins de 6 m entre deux voisines comblé
   (`INFILL_COMPACT`).
-- **`belfry`** — `spire` (défaut), `campanile`, `dome` ou `crenellated` : le
+- **`belfry`** — `spire` (défaut), `campanile`, `dome`, `crenellated` ou `bulb` : le
   clocher des églises du pays, que le thème dessine (`theme.belfries`). `dome`
   couronne d'une coupole sur tambour le clocher des églises assez longues ;
   `crenellated` laisse la tour sans toit, sous les mâchicoulis et les merlons
-  du château `crenellated`.
+  du château `crenellated` ; `bulb` coiffe la tour d'un bulbe à lanterne.
+- **`barns`** — `grange` ou `raccard` : les dépendances de montagne, que le
+  thème dessine (`theme.barns`). La couche de bâti ne dit pas la fonction :
+  l'emprise décide (`buildingInterpretation.barnFor`). Hors du bourg, une
+  emprise de 20 à 320 m² devient une grange, fenil de bois sans baies sur une
+  étable de pierre ; avec `raccard`, une petite emprise compacte (40 m² au
+  plus), au village comme au pré, devient un grenier sur pilotis coiffés de
+  dalles.
 - **`fortress`** — `keep` (défaut) ou `crenellated` : le château et l'enceinte
   du pays (`theme.fortresses`). `crenellated` ôte le toit du château, le
   couronne de mâchicoulis et de merlons, et carre ses tours ; l'enceinte prend

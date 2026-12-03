@@ -43,6 +43,7 @@ import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { createWorld, autumnTheme } from '/src/index.js';
 import { ElevationField } from '/src/core/elevationField.js';
 import { createLocalFrame, tileXToLng, tileYToLat } from '/src/core/tileMath.js';
+import { farGapRules } from '/src/terrain/farCover.js';
 
 // `?lng=14.7&lat=37.95` : le même relief ailleurs, pour la région (essences, matrice).
 // `?saison=automne` : le thème d'automne.
@@ -152,7 +153,8 @@ async function set(patch = {}) {
   }
   if (state.matrix) {
     c.bubble.materials.setRegion({ matrix: state.matrix });
-    c.far?.setColor(c.bubble.materials.gapAlbedo);
+    c.far?.setPalette(c.bubble.materials.farPalette);
+    c.far?.setGapRules(farGapRules(state.matrix, c.theme.terrain));
   }
 
   const here = c.bubble.frame.toLocal(at.lng, at.lat);

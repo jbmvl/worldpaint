@@ -29,7 +29,7 @@ import { defaultTheme } from '../themes/default.js';
 import { Kit, polygonPoints, ROTOR_SPIN_ATTRIBUTE } from '../models/kit.js';
 import { radioMast } from '../models/radioMast.js';
 import { treePrototype } from '../models/treeKit.js';
-import { installGroundGrain } from '../materials/foliageMaterial.js';
+import { installGroundGrain, GROUND_GRAIN_ATTRIBUTE, createWindUniforms, installFoliageWind } from '../materials/foliageMaterial.js';
 
 export { Kit, polygonPoints, ROTOR_SPIN_ATTRIBUTE };
 
@@ -1227,8 +1227,8 @@ export const FURNITURE_BUILDERS = {
    */
   stadium(C = DEFAULT_COLORS) {
     const k = new Kit(C);
-    const halfW = 34;
-    const halfL = 52.5;
+    const halfW = STADIUM_PITCH_M.width / 2;
+    const halfL = STADIUM_PITCH_M.length / 2;
     const gap = 4;
 
     // Tribune vue comme si elle longeait le terrain du côté −X ; `yaw` la
@@ -1877,6 +1877,9 @@ const profilesFor = (C) => ({
   ],
 });
 
+/** Terrain du `stadium`, en mètres, tribunes non comprises. */
+export const STADIUM_PITCH_M = { width: 68, length: 105 };
+
 /** Hauteurs des trois brins d'une clôture barbelée, en mètres. */
 export const BARBED_WIRE_HEIGHTS = [0.55, 0.85, 1.15];
 
@@ -2131,28 +2134,60 @@ export function createLampGlassMaterial(THREE) {
  * Matériau unique du mobilier : couleurs de sommet, éclairage lambertien, un
  * seul programme GPU pour tout le catalogue. `DoubleSide` : les sections
  * balayées ouvertes (talus, câbles) n'ont pas d'intérieur, et le sens de
- * leur normale dépend d'un contour qu'on ne contrôle pas.
+ * leur normale dépend d'un contour qu'on ne contrôle pas. Les pièces posées
+ * à même un champ y suivent le grain low poly du sol par leur géométrie
+ * (`setGroundGrain`) : un programme à part coûtait une compilation de plus.
  */
 export function createFurnitureMaterial(THREE) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   material.name = 'furniture';
+  // Vent du feuillage, pesé par sommet (`setWindSway`) : seules les plantes
+  // du catalogue ondulent, dans le même programme que le reste.
+  const wind = createWindUniforms(1);
+  // `??=` : les faux matériaux des tests n'ont pas de `userData`.
+  (material.userData ??= {}).wind = wind;
+  material.onBeforeCompile = (shader) => {
+    installGroundGrain(shader, THREE, { perInstance: true });
+    installFoliageWind(shader, wind, { weightAttribute: WIND_SWAY_ATTRIBUTE });
+  };
+  // Sans l'attribut, une géométrie ne prend ni grain ni vent, quelle que soit la valeur générique laissée par un autre programme.
+  material.defaultAttributeValues = { [GROUND_GRAIN_ATTRIBUTE]: [0, 0], [WIND_SWAY_ATTRIBUTE]: [0] };
   return material;
 }
 
+/** Attribut de sommet portant la flexion au vent d'une forme du mobilier. */
+export const WIND_SWAY_ATTRIBUTE = 'aWindSway';
+
 /**
- * Matériau des petites pièces posées à même un champ (`GROUND_GRAIN_ITEMS`) :
- * elles suivent le grain low poly du sol, comme l'herbe, sans quoi la bosse du
- * terrain les enterre à moitié. Cellule et amplitude de la matière sous elles.
+ * Fait onduler au vent une forme du mobilier (`WIND_SWAY_ITEMS`), comme le
+ * feuillage : déplacement en carré de la hauteur, pied planté.
  * @param {Object} THREE
+ * @param {Object} geometry Géométrie de la forme, partagée par ses instances.
+ * @param {number} sway Déplacement de la pointe par mètre² de hauteur, au vent ordinaire.
+ */
+export function setWindSway(THREE, geometry, sway) {
+  if (geometry.attributes[WIND_SWAY_ATTRIBUTE]) return;
+  const values = new Float32Array(geometry.attributes.position.count).fill(sway);
+  geometry.setAttribute(WIND_SWAY_ATTRIBUTE, new THREE.BufferAttribute(values, 1));
+}
+
+/**
+ * Fait suivre à une forme posée à même un champ (`GROUND_GRAIN_ITEMS`) le
+ * grain low poly de la matière sous elle, sans quoi la bosse du terrain
+ * l'enterre à moitié.
+ * @param {Object} THREE
+ * @param {Object} geometry Géométrie de la forme, partagée par ses instances.
  * @param {{grainCellM:number, grainAmplitudeM:number}} surface Entrée de `SURFACE_LOOK`.
  */
-export function createFurnitureGroundedMaterial(THREE, surface) {
-  const material = createFurnitureMaterial(THREE);
-  material.name = 'furniture-grounded';
-  material.onBeforeCompile = (shader) =>
-    installGroundGrain(shader, THREE, { cellM: surface.grainCellM, amplitudeM: surface.grainAmplitudeM });
-  material.customProgramCacheKey = () => `furniture-grounded-${surface.grainCellM}-${surface.grainAmplitudeM}`;
-  return material;
+export function setGroundGrain(THREE, geometry, surface) {
+  if (geometry.attributes[GROUND_GRAIN_ATTRIBUTE]) return;
+  const count = geometry.attributes.position.count;
+  const values = new Float32Array(count * 2);
+  for (let i = 0; i < count; i++) {
+    values[i * 2] = surface.grainCellM;
+    values[i * 2 + 1] = surface.grainAmplitudeM;
+  }
+  geometry.setAttribute(GROUND_GRAIN_ATTRIBUTE, new THREE.BufferAttribute(values, 2));
 }
 
 /** Part d'opacité de la bâche de serre : assez pour lire « plastique tendu », pas assez pour perdre la silhouette à distance. */

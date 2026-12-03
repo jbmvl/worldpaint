@@ -1,4 +1,5 @@
 import { TERRAIN_GRAIN_GLSL } from './terrainGrainShader.js';
+import { ROCK_FILL_FLAG } from './rockFill.js';
 import { installTunnelMouths } from './tunnelMouths.js';
 import { canopyRiseKinds, canopyRiseUniforms, canopyRiseGLSL, canopyRiseKey } from './canopyRise.js';
 /*
@@ -373,16 +374,21 @@ export class TerrainMaterialFactory {
   }
 
   /**
-   * Albédo de la matière posée là où la carte se tait, tel que `setRegion` l'a
-   * lavé, sous son couvert vu de loin : c'est la couleur du relief lointain.
+   * Les matières vues de loin, pour le relief lointain : l'albédo de chacune
+   * tel que `setRegion` l'a lavé, sous son couvert vu de loin, et le seuil de
+   * pente où la bulle vire à la roche.
    */
-  get gapAlbedo() {
+  get farPalette() {
     const uniforms = this._uniforms;
     if (!uniforms) return null;
-    const albedo = uniforms.uSurfaceAlbedo.value[uniforms.uUnclassified.value - 1];
-    const canopy = this.surfaces[SURFACE_KINDS[uniforms.uUnclassified.value - 1]]?.canopy;
-    if (!canopy) return albedo;
-    return albedo.clone().lerp(new this.THREE.Vector3(...this._canopyAlbedo(canopy)), this._canopyShare(canopy));
+    const albedos = SURFACE_KINDS.map((kind, i) => {
+      const albedo = uniforms.uSurfaceAlbedo.value[i];
+      const canopy = this.surfaces[kind]?.canopy;
+      if (!canopy) return albedo;
+      return albedo.clone().lerp(new this.THREE.Vector3(...this._canopyAlbedo(canopy)), this._canopyShare(canopy));
+    });
+    const slope = uniforms.uSlopeRange.value;
+    return { albedos, slope: [slope.x, slope.y], rockStrength: uniforms.uRockStrength.value };
   }
 
   /** Albédo propre d'une matière, roussi (`turned`) de la part posée par `setCanopyStand`. */
@@ -592,6 +598,7 @@ export class TerrainMaterialFactory {
       uWaterFlow: { value: new THREE.Vector2(0, 0) },
       uSlopeRange: { value: new THREE.Vector2(look.slopeStart, look.slopeEnd) },
       uRockStrength: { value: look.rockStrength },
+      uRockFillStart: { value: look.rockFillStart },
       /**
        * Le grain de la roche des fortes pentes, forcé quelle que soit la
        * matière lue. Une carte du sol est **plane** : une paroi verticale n'y
@@ -638,6 +645,7 @@ export class TerrainMaterialFactory {
            varying float vGrain;
            varying float vSteep;
            varying float vShell;
+           varying float vRockFill;
            attribute float roadMask;
            ${TERRAIN_GRAIN_GLSL}
            ${canopyRiseGLSL(this.surfaces, { withGrain: false })}`
@@ -645,11 +653,14 @@ export class TerrainMaterialFactory {
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
-           transformed = terrainDisplaced(transformed, objectNormal, roadMask, vSteep, vGrain);
+           // roadMask porte aussi la marque des facettes comblees (rockFill.js), au-dela de 1.
+           vRockFill = step(${ROCK_FILL_FLAG - 0.5}, roadMask);
+           float cutMask = roadMask - ${ROCK_FILL_FLAG.toFixed(1)} * vRockFill;
+           transformed = terrainDisplaced(transformed, objectNormal, cutMask, vSteep, vGrain);
            {
              // Le dessus du couvert lointain (canopyRise.js), hors chaussee.
              vec4 canopy = canopyRiseAt((modelMatrix * vec4(transformed, 1.0)).xyz);
-             float shell = (canopy.x + canopy.y * canopyLumps(transformed.xz, canopy.z)) * (1.0 - roadMask);
+             float shell = (canopy.x + canopy.y * canopyLumps(transformed.xz, canopy.z)) * (1.0 - cutMask);
              transformed.y += shell;
              vShell = clamp(shell, 0.0, 1.0);
            }
@@ -666,6 +677,7 @@ export class TerrainMaterialFactory {
            varying float vGrain;
            varying float vSteep;
            varying float vShell;
+           varying float vRockFill;
            uniform vec2 uDetailRange;
            uniform sampler2D uMacroMap;
            uniform vec3 uMacro;
@@ -706,6 +718,7 @@ export class TerrainMaterialFactory {
            uniform float uPoolScale;
            uniform vec2 uSlopeRange;
            uniform float uRockStrength;
+           uniform float uRockFillStart;
            uniform float uWetness;
            uniform vec3 uWaterAlbedo;
            uniform vec3 uWaterSheenColor;
@@ -969,6 +982,8 @@ export class TerrainMaterialFactory {
            float waterFresnel = 0.0;
            float waterGlint = 0.0;
            vec3 waterReflection = vec3(0.0);
+           // La facette dessinee, lue une fois : la roche comblee et l'ombrage plat s'en servent.
+           vec3 gFacet = normalize(cross(dFdx(vScenePos), dFdy(vScenePos)));
            {
              // La carte porte un identifiant de matiere par texel, et celui de
              // la culture dans le canal voisin. Lue a l'endroit exact : c'est
@@ -1076,7 +1091,11 @@ export class TerrainMaterialFactory {
              // Le seuil coupe la pente interpolee a mi-intervalle ; fwidth
              // ne fait qu'en lisser le pixel.
              float rockEdge = max(fwidth(vSteep), 1e-4);
-             float rock = smoothstep(0.5 - rockEdge, 0.5 + rockEdge, vSteep) * uRockStrength * (1.0 - gWater);
+             float rock = smoothstep(0.5 - rockEdge, 0.5 + rockEdge, vSteep);
+             // Facette comblee (rockFill.js) : retenue seulement si elle est
+             // raide elle-meme, la marque deborde sur les triangles voisins.
+             rock = max(rock, step(0.5, vRockFill) * step(uRockFillStart, 1.0 - abs(gFacet.y)));
+             rock *= uRockStrength * (1.0 - gWater);
              // Pas d'accent grave ici : literal de gabarit. La roche du
              // socle, telle que setRegion l'a deja teintee par la geologie du
              // pays : un uniforme a part serait fige au montage, et rendrait
@@ -1138,9 +1157,9 @@ export class TerrainMaterialFactory {
              vec3 worldNormal = vSceneNormal;
              float grainFade = vGrain > 0.0 ? lowPolyFade(vScenePos, cameraPosition, uGrainFadeM.x, uGrainFadeM.y) : 0.0;
              // Le couvert releve se lit par ses facettes, comme la roche.
-             float facet = max(max(grainFade, vSteep), vShell);
+             float facet = max(max(grainFade, max(vSteep, vRockFill)), vShell);
              if (facet > 0.0) {
-               vec3 flatNormal = normalize(cross(dFdx(vScenePos), dFdy(vScenePos)));
+               vec3 flatNormal = gFacet;
                if (dot(flatNormal, vSceneNormal) < 0.0) flatNormal = -flatNormal;
                worldNormal = normalize(mix(vSceneNormal, flatNormal, facet));
              }

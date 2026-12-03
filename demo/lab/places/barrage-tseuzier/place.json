@@ -1,0 +1,18 @@
+{
+  "name": "barrage-tseuzier",
+  "label": "barrage voute",
+  "lng": 7.4402,
+  "lat": 46.3505,
+  "zoom": 14,
+  "tiles": 9,
+  "elevation": {
+    "zoom": 13,
+    "encoding": "terrarium",
+    "extension": "webp",
+    "source": "tiles.mapterhorn.com"
+  },
+  "vector": {
+    "maxZoom": 14,
+    "source": "tiles.openfreemap.org"
+  }
+}

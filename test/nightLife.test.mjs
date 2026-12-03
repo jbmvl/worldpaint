@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { batPassAt, BAT_PERIOD_S, BAT_PASS_S } from '../src/layers/batFlight.js';
-import { sowFireflies, fireflyAt, FIREFLY_MAX } from '../src/layers/fireflies.js';
+import { sowFireflies, fireflyAt, FIREFLY_MAX, FIREFLY_WANDER_M } from '../src/layers/fireflies.js';
 import { roostNear, launchFlock, buildStarlings, starlingAt, STARLING_FLIGHT_S } from '../src/layers/starlings.js';
 import { roostInCell } from '../src/layers/furniture/roosts.js';
 
@@ -27,11 +27,11 @@ test('les lucioles ne naissent que dans le bois, au même endroit du sol quel qu
   const set = new Set(a.map((f) => key(f, 0)));
   const common = b.filter((f) => set.has(key(f, shifted.scale))).length;
   assert.ok(common > a.length * 0.8, `${common} / ${a.length}`);
-  // Lente : moins de 0,3 m/s, et toujours près de son point de semis.
+  // Lente : moins de 0,4 m/s, et toujours près de son point de semis.
   for (let t = 0; t < 60; t += 0.5) {
     const p = fireflyAt(a[0], t), q = fireflyAt(a[0], t + 0.5);
-    assert.ok(Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) / 0.5 < 0.3);
-    assert.ok(Math.hypot(p.x - a[0].x, p.z - a[0].z) <= 1);
+    assert.ok(Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) / 0.5 < 0.4);
+    assert.ok(Math.hypot(p.x - a[0].x, p.z - a[0].z) <= FIREFLY_WANDER_M * Math.SQRT2);
   }
 });
 

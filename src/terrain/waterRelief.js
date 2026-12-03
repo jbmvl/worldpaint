@@ -226,6 +226,8 @@ export class WaterRelief {
     // pour être surfacique. Une nappe reste prioritaire sur ces traits.
     for(const axis of axes) addToGrid(this.grid,{axis},axis.box,axis.halfWidth+benchM+BANK_BLEND);
     this.count=groups.size+axes.length;
+    /** Nappes dormantes tenues à une cote : ce que `waterLips` longe. */
+    this.lakes=[...groups.values()].filter(g=>g.kind!=='ocean' && Number.isFinite(g.level));
   }
 
   lakeLevel(group) {
@@ -383,6 +385,14 @@ export class WaterRelief {
     }
     out.elevation=weight ? height : raw;out.mask=weight;out.inWater=inWater;
     return out;
+  }
+
+  /** Distance à la rive où le relief retrouve le MNT. */
+  get bankReachM() { return this.benchM+BANK_BLEND; }
+
+  /** Le point est-il dans une des nappes de `group` ? */
+  insideLake(x,z,group) {
+    return group.pieces.some(p=>nearBox(x,z,p.box) && inside(x,z,p.bands));
   }
 
   elevationAtPoint(x,z,raw) { return this.sample(x,z,raw,POINT).elevation; }

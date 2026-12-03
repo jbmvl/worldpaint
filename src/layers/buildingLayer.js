@@ -30,7 +30,7 @@ import { lngToTileX, latToTileY, tileXToLng, tileYToLat } from '../core/tileMath
 import { planInfillSteps, infillDimensionsFor } from './buildingInfill.js';
 import { srgb } from '../core/color.js';
 import { buildingStyleAt, roofsFor, townHeightFor } from './townStyle.js';
-import { isWallFootprint, facadeThickness, isTransitStop, isTransitShelter } from './buildingInterpretation.js';
+import { isWallFootprint, facadeThickness, isTransitStop, isTransitShelter, barnFor } from './buildingInterpretation.js';
 import { orientedBox, roofTriangles, roofRise, ringArea, roofClutterFor, ridgeStacksFor } from './roofGeometry.js';
 import { windowFamilyFor, windowLookFor } from './windowFamilies.js';
 import { pointInRing } from './furniturePlacement.js';
@@ -39,7 +39,7 @@ import { pointInAreas } from './settlement.js';
 import { clipPolygonOutsideCorridor } from './roadCorridor.js';
 import { Kit } from './furnitureKit.js';
 import { FLOODLIT_KINDS, createFloodlights, installFloodlight, aimFloodlights, setFloodlightNight, markFloodlit } from '../materials/landmarkFloodlight.js';
-import { appendChurchWindows, castleTowers, appendBattlements, appendRetailSign } from './buildingCharacterGeometry.js';
+import { appendChurchWindows, castleTowers, appendBattlements, appendRetailSign, stiltsKit } from './buildingCharacterGeometry.js';
 import { isAncientName, loneRuinGabarit, ruinFormByName, ruinFormFor, ruinGabaritIn, ruinKit } from './ruinGeometry.js';
 import { defaultTheme } from '../themes/default.js';
 import { LabelAtlas, pushLabelQuad, labelFontPxForCellHeight, LABEL_PX_PER_M } from '../materials/labelAtlas.js';
@@ -373,6 +373,21 @@ const LINEAR_PERSONALITIES = new WeakMap();
 
 const LINEAR_REGIONAL = new WeakMap();
 
+const LINEAR_BARNS = new WeakMap();
+
+/** La dépendance de montagne `word` du thème (`theme.barns`), couleurs linéaires, ou `null`. */
+function barnLookFor(word, barns) {
+  const barn = word && barns?.[word];
+  if (!barn) return null;
+  let out = LINEAR_BARNS.get(barn);
+  if (!out) {
+    out = { ...barn };
+    for (const key of ['wall', 'base', 'stilt', 'slab']) if (barn[key]) out[key] = srgb(barn[key]);
+    LINEAR_BARNS.set(barn, out);
+  }
+  return out;
+}
+
 /** La surcharge du pays pour `kind` : le clocher (`region.belfry`), le château et l'enceinte (`region.fortress`). */
 function regionalOverride(kind, region, theme) {
   if (!region) return null;
@@ -489,6 +504,8 @@ export const WINDOW_LIFT_M = { frame: 0.04, glass: 0.075, shutter: 0.11 };
 /** Soubassement : hauteur de la plinthe, et sa part de la couleur du mur (arête nette, posée en deux quadrilatères, pas interpolée). */
 export const PLINTH_HEIGHT_M = 0.62;
 export const PLINTH_SHADE = 0.72;
+/** Part du mur d'une grange au plus qu'occupe son étable de pierre. */
+export const BARN_BASE_SHARE = 0.45;
 
 /**
  * Grille de fenêtres d'un pan de mur : rangs et niveaux effectivement
@@ -668,11 +685,12 @@ export function profileHighest(profile, from, to) {
  * @param {number} base      Assise du bâtiment, en mètres.
  * @param {number} minHeight Hauteur du dessous, en mètres.
  * @param {number} eaves     Cote de l'égout.
+ * @param {number} [heightM] Hauteur de la bande : l'étable de pierre d'une grange dépasse le soubassement.
  * @returns {number|null}
  */
-export function plinthTopFor(base, minHeight, eaves) {
+export function plinthTopFor(base, minHeight, eaves, heightM = PLINTH_HEIGHT_M) {
   if (minHeight > 0.2) return null;
-  const top = base + PLINTH_HEIGHT_M;
+  const top = base + heightM;
   return top < eaves - 1 ? top : null;
 }
 
@@ -804,6 +822,34 @@ export function appendCampanileTop(kit, side, height, yaw, tower, x = 0, z = 0) 
   const rim = [[-half, -half], [half, -half], [half, half], [-half, half]].map(([a, b]) => Kit.transform([a, eaves, b], { yaw, x, z }));
   const tip = [x, eaves + side * 0.38, z];
   for (let i = 0; i < rim.length; i++) kit.tri(rim[(i + 1) % rim.length], rim[i], tip, tower.roof);
+}
+
+/**
+ * Profil du bulbe, en côtés de tour au-dessus de la corniche : [cote, rayon,
+ * partie]. Le col et la lanterne en font un bulbe ; sans eux, une coupole.
+ */
+const BULB_PROFILE = [
+  [0, 0.38, 'roof'], [0.12, 0.5, 'roof'], [0.28, 0.55, 'roof'], [0.44, 0.48, 'roof'], [0.6, 0.26, 'roof'],
+  [0.7, 0.12, 'wall'], [0.95, 0.12, 'roof'], [1.05, 0.18, 'roof'], [1.15, 0.1, 'roof'], [1.25, 0.03, 'roof'],
+  [1.6, 0, null],
+];
+
+/**
+ * Haut d'un clocher à bulbe : corniche, bulbe renflé, col, lanterne, petit
+ * bulbe et pointe. Pure ; écrit dans `kit`.
+ */
+export function appendBulbTop(kit, side, height, yaw, tower) {
+  const cornice = side * 0.12;
+  kit.box({ width: side + cornice * 2, height: cornice, depth: side + cornice * 2, y: height, color: tower.wall, yaw });
+  const foot = height + cornice;
+  for (let i = 0; i < BULB_PROFILE.length - 1; i++) {
+    const [y0, r0, part] = BULB_PROFILE[i];
+    const [y1, r1] = BULB_PROFILE[i + 1];
+    kit.cylinder({
+      radiusBottom: r0 * side, radiusTop: r1 * side, height: (y1 - y0) * side, radial: 12,
+      y: foot + y0 * side, cap: false, color: part === 'wall' ? tower.wall : tower.roof,
+    });
+  }
 }
 
 /**
@@ -2377,7 +2423,14 @@ export class BuildingLayer {
     // Pente de la palette ou du thème, corrigée par le pays (`roofsFor`).
     const roofs = roofsFor(style.pitch, this.region, this.theme.roofs);
 
-    const wallColor = look?.wall || style.wall;
+    // Grange ou raccard : bois sans baies, sur étable de pierre ou sur pilotis.
+    const barn = !look && !inTown && box
+      ? barnLookFor(barnFor({ area: ground, fill: box.fill, builtUp: pointInAreas(this._builtUp, box.cx, box.cz) }, this.region), this.theme.barns)
+      : null;
+    // Le plancher d'un raccard se cale sur le sol le plus haut : les pilotis allongent vers l'aval.
+    const wallBottom = barn?.stiltM ? crest + barn.stiltM : bottom;
+
+    const wallColor = barn?.wall || look?.wall || style.wall;
     const roofColor = look?.roof || style.roof;
 
     // Publication des maisons : la couche des jardins en a besoin, et elle n'a
@@ -2385,7 +2438,7 @@ export class BuildingLayer {
     // l'empreinte, l'assise et le rectangle orienté existent en même temps.
     // Rien n'est branché : `worldComposer` passe la liste, comme il passe les
     // cheminées du mobilier à `lifeLayer`.
-    if (houses && box && style.house && properties.infill !== 'annex' && !(look?.wall || look?.spire || look?.dome || look?.minaret)) {
+    if (houses && box && style.house && !barn && properties.infill !== 'annex' && !(look?.wall || look?.spire || look?.dome || look?.minaret)) {
       houses.push({ x: box.cx, z: box.cz, box });
     }
 
@@ -2393,7 +2446,7 @@ export class BuildingLayer {
     // toutes les maisons grandissent d'un étage et le village change d'échelle.
     // L'égout descend donc de la hauteur du comble, dans la limite du
     // raisonnable — un bâtiment d'un seul niveau n'a pas de murs négatifs.
-    const shape = look?.shape || (box && box.fill >= 0.62 ? style.shape : 'flat');
+    const shape = look?.shape || (box && box.fill >= 0.62 ? (barn ? 'gable' : style.shape) : 'flat');
     const rise = shape === 'flat' ? 0 : roofRise(box.short, roofs);
     // Baies : la famille du bâtiment, sauf si sa personnalité dit les siennes.
     const windowLook = look?.windows
@@ -2414,7 +2467,7 @@ export class BuildingLayer {
     const windowStyle = look?.wall || (windowLook.shutters === false)
       ? { ...style, shutters: false }
       : windowLook.shutters === true ? { ...style, shutters: true } : style;
-    const roofEaves = Math.max(bottom + 2.4, top - rise);
+    const roofEaves = Math.max(wallBottom + 2.4, top - rise);
 
     // Façade principale : le pan le plus long, qui reçoit la porte et le
     // balcon — et la devanture quand il n'y a pas d'index des chaussées pour
@@ -2444,8 +2497,10 @@ export class BuildingLayer {
     // `plinthTopFor` et `shopfrontTopFor` : il n'y en a ni sous un surplomb ni
     // sur un mur trop bas. Le soubassement suit le sol le long de chaque pan.
     const shopfrontTop = look?.front ? shopfrontTopFor(frontFloor, minHeight, eaves) : null;
-    const plinth = shopfrontTop === null && plinthTopFor(base, minHeight, eaves) !== null;
-    const bandColor = shopfrontTop === null ? wallColor.map((c) => c * PLINTH_SHADE) : look.front;
+    // Le fenil domine l'étable : sur une grange basse, la pierre cède au bois.
+    const plinthM = barn?.baseM ? Math.min(barn.baseM, (eaves - base) * BARN_BASE_SHARE) : PLINTH_HEIGHT_M;
+    const plinth = shopfrontTop === null && !barn?.stiltM && plinthTopFor(base, minHeight, eaves, plinthM) !== null;
+    const bandColor = shopfrontTop === null ? barn?.base || wallColor.map((c) => c * PLINTH_SHADE) : look.front;
 
     // Balcon : une maison de ville assez haute pour un étage — jamais une
     // grange, une église ou un commerce (voir `_appendBalcony`).
@@ -2453,6 +2508,7 @@ export class BuildingLayer {
       box &&
       style.house &&
       !look &&
+      !barn &&
       frontLength >= BALCONY_MIN_FACADE_M &&
       eaves - base >= BALCONY_MIN_WALL_M &&
       pointInAreas(this._builtUp, box.cx, box.cz) &&
@@ -2479,16 +2535,16 @@ export class BuildingLayer {
         for (let k = 0; k < count; k++) {
           const p0 = { x: a.x + (b.x - a.x) * (k / count), y: a.y + (b.y - a.y) * (k / count) };
           const p1 = { x: a.x + (b.x - a.x) * ((k + 1) / count), y: a.y + (b.y - a.y) * ((k + 1) / count) };
-          const top0 = Math.min(eaves, profile.y[k] + PLINTH_HEIGHT_M);
-          const top1 = Math.min(eaves, profile.y[k + 1] + PLINTH_HEIGHT_M);
+          const top0 = Math.min(eaves, profile.y[k] + plinthM);
+          const top1 = Math.min(eaves, profile.y[k + 1] + plinthM);
           pushBand(walls, p0, p1, bottom, bottom, top0, top1, nx, nz, bandColor);
           pushBand(walls, p0, p1, top0, top1, eaves, eaves, nx, nz, wallColor);
         }
       } else {
-        pushPanel(walls, a, b, bottom, eaves, nx, nz, wallColor, wallColor);
+        pushPanel(walls, a, b, wallBottom, eaves, nx, nz, wallColor, wallColor);
       }
 
-      if (openings) {
+      if (openings && !barn) {
         // Sur la façade : baies, large baie d'entrée et enseigne plutôt que la
         // grille résidentielle générique — voir `appendShopfront`. Si le pan
         // est trop étroit pour en tenir une seule, elle ne pose rien et le
@@ -2594,6 +2650,20 @@ export class BuildingLayer {
       faces = [];
     }
 
+    if (barn?.stiltM && box) {
+      // Le dessous du plancher, vu entre les pilotis.
+      const under = wallColor.map((c) => c * PLINTH_SHADE);
+      for (const [i0, i1, i2] of faces) {
+        for (const index of [i0, i1, i2]) {
+          const p = ordered[index];
+          walls.positions.push(p.x, wallBottom, p.y);
+          walls.normals.push(0, -1, 0);
+          walls.colors.push(...under);
+        }
+      }
+      this._pushKitAt(walls, stiltsKit(box, wallBottom, groundAt, barn), 0, 0, 0);
+    }
+
     if (shape === 'flat') {
       // Ordre inversé pour la même raison que les murs : la toiture doit
       // regarder le ciel.
@@ -2639,6 +2709,7 @@ export class BuildingLayer {
       style.house &&
       !inTown &&
       !look &&
+      !barn &&
       randomAt(this.bubble.frame, box.cx, box.cz, 421) < CHIMNEY_SHARE
     ) {
       this._appendChimney(walls, box, top);
@@ -2647,7 +2718,7 @@ export class BuildingLayer {
     if (box && shape === 'flat' && !look) this._appendRoofClutter(walls, box, footprint, eaves, wallColor);
     // Un immeuble à toit pentu, ou tout bâtiment de ville, porte ses souches
     // sur le faîtage ; une maison hors ville, sa seule cheminée (ci-dessus).
-    if (box && shape !== 'flat' && (!style.house || inTown) && !look) this._appendRidgeStacks(walls, box, shape, top, wallColor);
+    if (box && shape !== 'flat' && (!style.house || inTown) && !look && !barn) this._appendRidgeStacks(walls, box, shape, top, wallColor);
 
     if (!assigned?.secondary && this._landmarkSink) {
       const landmark = buildingLandmark({ personality, name: personalityName, box, base, top });
@@ -2679,6 +2750,8 @@ export class BuildingLayer {
       appendDomeTop(kit, dome, side, height, yaw);
     } else if (spire.form === 'campanile') {
       appendCampanileTop(kit, side, height, yaw, spire);
+    } else if (spire.form === 'bulb') {
+      appendBulbTop(kit, side, height, yaw, spire);
     } else {
       const tip = [0, height + side * 1.5, 0];
       for (let i = 0; i < rim.length; i++) kit.tri(rim[(i + 1) % rim.length], rim[i], tip, spire.roof);

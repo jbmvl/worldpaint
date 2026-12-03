@@ -4,9 +4,12 @@
  * sont absolues et issues du relief naturel ; les reconstructions ne cumulent
  * jamais les corrections. Le fond du passage inférieur reste libre ; les
  * chaussées voisines gardent un appui de terrain à leur propre altitude.
+ * Une voûte de tunnel ne reste jamais à nu : la butte qui la couvre fait partie
+ * des terrassements, et borne le déblai des accès derrière les portails.
  */
 import { RoadIndex } from '../layers/roadGraph.js';
 import { ROAD_CUT_BLEND_M, ROAD_CUT_M, roadCutMaskAt } from './roadCut.js';
+import { PORTAL_CLEARANCE_M, PORTAL_COVER_ZONE_M } from '../layers/tunnelGeometry.js';
 
 const smooth = (t) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u); };
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -23,8 +26,84 @@ const alreadyMet = (hits, i) => {
   return false;
 };
 
+/**
+ * Butte au-dessus des voûtes à nu (`structure.cover`, publiée par
+ * `transportTunnels`) : plateau sur la largeur de l'ouvrage, talus à 1/2.
+ * Elle s'arrête au plan des portails : devant, le masque d'entrée la
+ * découperait en tranchée.
+ *
+ * Près d'un portail (`PORTAL_COVER_ZONE_M`), elle sert aussi de plancher au déblai
+ * des chaussées (`floor`) : le bout arrondi d'un accès, tronçon distinct du
+ * tunnel, creuserait sinon le dessus de la voûte derrière la tête.
+ */
+const CELL_M = 32;
+
+class VaultCovers {
+  constructor(structures, scale, bench) {
+    this.scale = scale;
+    this.cells = new Map();
+    for (const s of structures) {
+      const { path, cover, tunnelPortals } = s, last = path.length - 1, total = path[last].distance;
+      // Une maille au-delà de la voûte : plus étroit, le plateau ne porte aucun
+      // sommet et la corde du terrain passe sous l'extrados.
+      const plateau = s.halfWidth + PORTAL_CLEARANCE_M + bench;
+      let rise = 0;
+      for (let i = 0; i <= last; i++) if (cover[i] === cover[i]) rise = Math.max(rise, cover[i] - s.platform[i]);
+      const reach = plateau + 2 * rise / scale + 4;
+      // Plans des deux bouts, normales tournées vers l'extérieur.
+      const plane = (p, q) => { const l = Math.hypot(p.x - q.x, p.z - q.z) || 1; return { x: p.x, z: p.z, dx: (p.x - q.x) / l, dz: (p.z - q.z) / l }; };
+      const ends = [plane(path[0], path[1]), plane(path[last], path[last - 1])];
+      for (let i = 1; i <= last; i++) {
+        if (cover[i - 1] !== cover[i - 1] || cover[i] !== cover[i]) continue;
+        const a = path[i - 1], b = path[i];
+        const piece = {
+          a, b, ends, top0: cover[i - 1] / scale, top1: cover[i] / scale, plateau, reach,
+          first: i === 1, last: i === last,
+          zone: (tunnelPortals[0] && a.distance <= PORTAL_COVER_ZONE_M) || (tunnelPortals[1] && b.distance >= total - PORTAL_COVER_ZONE_M),
+        };
+        const margin = reach;
+        for (let cx = Math.floor((Math.min(a.x, b.x) - margin) / CELL_M); cx <= Math.floor((Math.max(a.x, b.x) + margin) / CELL_M); cx++) {
+          for (let cz = Math.floor((Math.min(a.z, b.z) - margin) / CELL_M); cz <= Math.floor((Math.max(a.z, b.z) + margin) / CELL_M); cz++) {
+            const key = cx * 65536 + cz;
+            const list = this.cells.get(key);
+            if (list) list.push(piece); else this.cells.set(key, [piece]);
+          }
+        }
+      }
+    }
+  }
+
+  /** Cote du sol relevé au point, ou `raw` hors de toute butte ; `zoneOnly` : à l'aplomb des voûtes près d'un portail. */
+  fill(x, z, raw, zoneOnly = false) {
+    const pieces = this.cells.get(Math.floor(x / CELL_M) * 65536 + Math.floor(z / CELL_M));
+    let fill = raw;
+    this.touched = false;
+    if (!pieces) return fill;
+    for (const piece of pieces) {
+      if (zoneOnly && !piece.zone) continue;
+      const { a, b } = piece, dx = b.x - a.x, dz = b.z - a.z;
+      const length2 = dx * dx + dz * dz;
+      if (!length2) continue;
+      let t = ((x - a.x) * dx + (z - a.z) * dz) / length2;
+      if ((t < 0 && piece.first) || (t > 1 && piece.last)) continue;
+      const [e0, e1] = piece.ends;
+      if ((x - e0.x) * e0.dx + (z - e0.z) * e0.dz > 0 || (x - e1.x) * e1.dx + (z - e1.z) * e1.dz > 0) continue;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const distance = Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
+      if (distance > piece.reach) continue;
+      this.touched = true;
+      const top = lerp(piece.top0, piece.top1, t);
+      if (top <= raw) continue;
+      const weight = 1 - smooth((distance - piece.plateau) / (2 * (top - raw) + 4));
+      fill = Math.max(fill, lerp(raw, top, weight));
+    }
+    return fill;
+  }
+}
+
 export class TransportEarthworks {
-  constructor(segments, { bench = 1.2, scale = 1 } = {}) {
+  constructor(segments, { bench = 1.2, scale = 1, vaults = [] } = {}) {
+    this.covers = vaults.length ? new VaultCovers(vaults, scale || 1, bench) : null;
     this.bench = bench;
     this.scale = scale || 1;
     this.reach = bench + ROAD_CUT_BLEND_M;
@@ -43,8 +122,20 @@ export class TransportEarthworks {
     this.supports = new RoadIndex(segments.filter((s) => s.paved || s.profile === 'rail'), { margin: bench + ROAD_CUT_BLEND_M });
   }
 
+  /**
+   * Plancher que le déblai des chaussées laisse au-dessus d'une voûte, près de
+   * ses portails : le terrain naturel, relevé de sa butte s'il en a une.
+   * `-Infinity` hors de ces voûtes.
+   */
+  floorAt(x, z, natural) {
+    if (!this.covers) return -Infinity;
+    const floor = this.covers.fill(x, z, natural, true);
+    return this.covers.touched ? floor : -Infinity;
+  }
+
   /** `out`, s'il est fourni, reçoit le résultat : un appelant par sommet de terrain y passe sa réserve. */
   sample(x, z, raw, out = {}) {
+    if (this.covers) raw = this.covers.fill(x, z, raw);
     const count = this.index.collect(x, z, this.reach);
     if (count === 0) {
       out.elevation = raw;

@@ -320,6 +320,7 @@ export const LABEL_CROPS = {
   maize: 'maïs',
   sunflower: 'tournesol',
   plough: 'labour',
+  rootCrop: 'betteraves ou pommes de terre',
   vineyard: 'vigne',
   orchard: 'verger',
   lavender: 'lavande',

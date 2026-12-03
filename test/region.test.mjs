@@ -26,6 +26,7 @@ import {
   MATRIX_KINDS,
   FARMING_KINDS,
   TREE_KINDS,
+  BUILDING_KINDS,
   BOUNDARY_STYLES,
   surfaceForMatrix,
   plantedSurfaceForMatrix,
@@ -83,6 +84,10 @@ test('tout mot du vocabulaire se traduit en un concept que le moteur connaît', 
   for (const word of Object.keys(FARMING_KINDS)) {
     assert.ok(crops.has(cropForFarming(word)), `culture inconnue pour ${word}`);
   }
+  // Une clé sans palette retomberait sans bruit sur la première du thème.
+  for (const word of Object.keys(BUILDING_KINDS)) {
+    assert.ok(defaultTheme.towns[word], `${word} : aucune palette dans theme.towns`);
+  }
   for (const word of Object.keys(TREE_KINDS)) {
     const entry = defaultTheme.trees.species[word];
     assert.ok(entry, `${word} : aucune entrée dans theme.trees.species`);
@@ -107,7 +112,7 @@ test('la région se choisit par l’ancre la plus proche, et se tait au-delà', 
   assert.equal(regionAt(-3.6, 37.18)?.id, 'vega_granada');
 
   // Hors couverture : le décor se peint sans région plutôt qu'en breton.
-  assert.equal(regionAt(13.4, 52.5), null);
+  assert.equal(regionAt(21.01, 52.23), null);
   assert.equal(regionAt(-74.0, 40.7), null);
   assert.equal(regionAt(NaN, 47), null);
 
@@ -130,6 +135,15 @@ test('les pays voisins se partagent leurs lieux de part et d’autre de la front
     [7.27, 43.7, 'maures'], [6.64, 44.9, 'alpes_sud'], [-6.97, 38.88, 'dehesa_extremena'],
     [-8.72, 42.24, 'rias_baixas'], [9.16, 41.42, 'corse'], [21.23, 45.75, 'plaine_de_louest_roumain'],
     [18.23, 46.07, 'transdanubie'],
+    [4.35, 50.85, 'brabant_limoneux'], [3.72, 51.05, 'flandre_sablonneuse'], [4.9, 52.37, 'polders_hollande'],
+    [6.13, 49.61, 'gutland'], [13.4, 52.5, 'brandebourg'], [11.58, 48.14, 'prealpes_haute_baviere'],
+    [7.85, 47.99, 'plaine_rhin_superieur'], [7.07, 49.92, 'vallees_moselle_rhin'], [8.54, 47.37, 'plateau_suisse'],
+    [7.36, 46.23, 'valais_rhone'], [7.75, 46.02, 'alpes_valaisannes'], [9.02, 46.19, 'tessin'],
+    [6.14, 46.2, 'bassin_lemanique'], [7.59, 47.56, 'jura_tabulaire'],
+    // De l'autre côté, la France et l'Italie gardent leurs villes de frontière.
+    [7.75, 48.58, 'plaine_alsace'], [7.79, 48.82, 'plaine_alsace'], [7.36, 48.08, 'plaine_alsace'],
+    [6.18, 49.12, 'lorraine'], [6.17, 49.36, 'lorraine'], [3.06, 50.63, 'flandre'], [6.13, 45.9, 'alpes_nord'],
+    [6.87, 45.92, 'alpes_nord'], [6.35, 46.9, 'jura'], [8.79, 45.81, 'laghi_prealpini'], [10.55, 46.69, 'alto_adige'],
   ];
   for (const [lng, lat, id] of lieux) assert.equal(regionAt(lng, lat)?.id, id, `${lng}, ${lat}`);
 });

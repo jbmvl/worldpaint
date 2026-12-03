@@ -269,7 +269,9 @@ que son contour n’est pas complet : une cote calculée sur un fragment
 changerait avec la fenêtre chargée. Une rivière surfacique sans axe reconnu
 conserve également son relief. Les eaux intermittentes, piscines et cours
 d’eau souterrains ne participent pas à cette correction. Les cascades, seuils
-et écluses ne sont pas reconstruits par ce profil lissé.
+et écluses ne sont pas reconstruits par ce profil lissé : la marche au bord
+d’un lac reste une face peinte en eau, sauf devant une retenue, qui prend un
+barrage (`terrain/waterLips.js`, voir `docs/inventaire.md`).
 
 Le banc hors réseau `demo/lab/water.html` compare le terrain brut et corrigé
 sur un lac et une rivière synthétiques :
@@ -328,8 +330,8 @@ maquis 0,85, `scrub` 0,35, aucune ailleurs). Sur la rampe où le sous-étage
 s'éteint (`VegetationLayer.understoryRangeM`, 150–250 m, 90–150 m au niveau
 économe ; `wood.canopy.nearM`–`farM` n'en est que la valeur par défaut), le
 shader mêle cette couleur à l'albédo à proportion de la part, sur la carte
-comme hors d'elle, et le relief lointain fait de même pour la matière du trou
-(`gapAlbedo`). Le couvert prend ainsi le relais des plantes qui disparaissent,
+comme hors d'elle, et le relief lointain fait de même pour chaque matière
+(`farPalette`). Le couvert prend ainsi le relais des plantes qui disparaissent,
 jamais avant qu'elles ne s'affichent.
 
 Le bois fait exception : son couvert ferme le sol partout, jusqu'aux pieds de

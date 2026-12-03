@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FurnitureLayer } from '../src/layers/furnitureLayer.js';
-import { appendParcelBoundary } from '../src/layers/furniture/parcels.js';
+import { appendParcelBoundary, holdsPitch } from '../src/layers/furniture/parcels.js';
 import { boundaryFurnitureFor } from '../src/layers/furniturePlacement.js';
 import { testFrame } from './testFrame.mjs';
+import { FabricIndex } from '../src/layers/settlement.js';
 
 /** Un pré carré de 200 m, contour posé en muret ; `woodAt` et `inBuiltUp` disent ce qui l'entoure. */
 function wallAround({ woodAt = () => 0, inBuiltUp = null } = {}) {
@@ -42,4 +43,18 @@ test('le rocher et l’éboulis ne reçoivent pas de muret, quelle que soit la p
   for (const subclass of ['bare_rock', 'scree', undefined]) {
     assert.equal(boundaryFurnitureFor({ class: 'rock', subclass }, { steepness: 1.2 }), null);
   }
+});
+
+test('un stade du catalogue ne se pose que dans une emprise libre qui tient son terrain', () => {
+  // Les arènes des Saintes-Maries : une emprise ronde de 66 m, classée `stadium`.
+  const arene = Array.from({ length: 32 }, (_, i) => ({ x: 33 * Math.cos(i * Math.PI / 16), z: 33 * Math.sin(i * Math.PI / 16) }));
+  const stade = [{ x: -65, z: -45 }, { x: 65, z: -45 }, { x: 65, z: 45 }, { x: -65, z: 45 }];
+  const centre = { x: 0, z: 0 };
+  assert.equal(holdsPitch(arene, centre), false);
+  assert.equal(holdsPitch(stade, centre), true);
+  // Une emprise assez grande, mais occupée par un bâtiment relevé : c'est lui le stade.
+  const salle = new FabricIndex([{ x: 20, z: 10, ring: [{ x: 10, z: 0 }, { x: 30, z: 0 }, { x: 30, z: 20 }, { x: 10, z: 20 }] }]);
+  assert.equal(holdsPitch(stade, centre, salle), false);
+  const voisin = new FabricIndex([{ x: 120, z: 0, ring: [{ x: 110, z: -10 }, { x: 130, z: -10 }, { x: 130, z: 10 }, { x: 110, z: 10 }] }]);
+  assert.equal(holdsPitch(stade, centre, voisin), true);
 });

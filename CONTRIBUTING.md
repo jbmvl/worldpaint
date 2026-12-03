@@ -39,7 +39,7 @@ src/
   index.js           the public surface
 ```
 
-`src/layers/CLAUDE.md` and `src/terrain/CLAUDE.md` map those two directories
+`src/layers/AGENTS.md` and `src/terrain/AGENTS.md` map those two directories
 file by file, and say what not to add to the big ones. `docs/` explains what
 the landscape contains (`inventaire.md`), how the ground is read
 (`surfaces.md`), and how a place decides its content (`regions.md`).

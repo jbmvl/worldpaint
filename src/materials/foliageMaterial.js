@@ -169,6 +169,77 @@ function foliageLightsChunk(THREE) {
 }
 
 /**
+ * Uniformes du vent, communs à `installFoliageWind`, `advanceFoliageWind` et
+ * `setFoliageWind` (`material.userData.wind`).
+ * @param {number} windStrength Amplitude du temps ordinaire.
+ */
+export function createWindUniforms(windStrength) {
+  return {
+    uWindTime: { value: 0 },
+    uWindDirection: { value: { x: 1, y: 0.45 } },
+    uWindStrength: { value: windStrength },
+    /** Amplitude du temps ordinaire. Ne bouge jamais : voir l'en-tête. */
+    base: windStrength,
+    /** Facteur de vitesse, appliqué par `advanceFoliageWind`. */
+    speed: 1,
+  };
+}
+
+/**
+ * Câble le vent dans un shader reçu par `onBeforeCompile`, après
+ * `installGroundGrain` s'il y en a un (voir là-bas pour l'ordre).
+ * @param {Object} shader
+ * @param {Object} windUniforms Rendus par `createWindUniforms`.
+ * @param {Object} [options]
+ * @param {string} [options.weightAttribute] Attribut de sommet (float) qui
+ *        multiplie la flexion : le mobilier n'ondule que là où sa géométrie
+ *        le porte (`setWindSway`), sans programme à part.
+ */
+export function installFoliageWind(shader, windUniforms, { weightAttribute = null } = {}) {
+  shader.uniforms.uWindTime = windUniforms.uWindTime;
+  shader.uniforms.uWindDirection = windUniforms.uWindDirection;
+  shader.uniforms.uWindStrength = windUniforms.uWindStrength;
+  shader.vertexShader = shader.vertexShader
+    .replace(
+      '#include <common>',
+      `#include <common>\n uniform float uWindTime;\n uniform float uWindStrength;\n uniform vec2 uWindDirection;${weightAttribute ? `\n attribute float ${weightAttribute};` : ''}`
+    )
+    .replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+           {
+             // Phase tirée de la position de l'instance : deux touffes voisines ne penchent pas ensemble.
+             #ifdef USE_INSTANCING
+               vec2 anchor = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);
+               // Rapport hauteur/largeur du panneau. Le déplacement est écrit
+               // dans l'espace du quadrilatère unité, où il sera multiplié par
+               // la **largeur** de l'instance : sans ce rapport, l'amplitude
+               // réelle du vent est celle de la largeur du panneau, pas celle
+               // de la plante. Une masse lointaine, élargie par le niveau de
+               // détail, ondulait alors de plusieurs mètres là où la même
+               // plante, de près, bougeait de dix centimètres.
+               float slim = length(instanceMatrix[1].xyz) / max(length(instanceMatrix[0].xyz), 1e-4);
+             #else
+               vec2 anchor = vec2(0.0);
+               float slim = 1.0;
+             #endif
+             float phase = anchor.x * 0.42 + anchor.y * 0.31;
+             float gust = sin(dot(anchor, normalize(uWindDirection)) * 0.07 - uWindTime * 1.7);
+             float sway = 0.55 + gust * 0.3 + sin(uWindTime * 3.1 + phase * 1.9) * 0.15;
+             // En carré de la hauteur : le pied ne bouge pas, la pointe fouette.
+             float bend = transformed.y * transformed.y * uWindStrength * slim${weightAttribute ? ` * ${weightAttribute}` : ''};
+             vec2 direction = normalize(uWindDirection);
+             #ifdef USE_INSTANCING
+               vec2 localDirection = vec2(dot(normalize(instanceMatrix[0].xz), direction), dot(normalize(instanceMatrix[2].xz), direction));
+             #else
+               vec2 localDirection = direction;
+             #endif
+             transformed.xz += localDirection * sway * bend;
+           }`
+    );
+}
+
+/**
  * @param {Object} options
  * @param {Object} options.THREE
  * @param {Object} options.map      Texture de feuillage.
@@ -229,61 +300,12 @@ export function createFoliageMaterial({
     vertexColors: true,
   });
 
-  const windUniforms = wind
-    ? {
-        uWindTime: { value: 0 },
-        uWindDirection: { value: { x: 1, y: 0.45 } },
-        uWindStrength: { value: windStrength },
-        /** Amplitude du temps ordinaire. Ne bouge jamais : voir l'en-tête. */
-        base: windStrength,
-        /** Facteur de vitesse, appliqué par `advanceFoliageWind`. */
-        speed: 1,
-      }
-    : null;
+  const windUniforms = wind ? createWindUniforms(windStrength) : null;
   material.userData.wind = windUniforms;
 
   material.onBeforeCompile = (shader) => {
     if (groundLowPoly) installGroundGrain(shader, THREE, { perInstance: groundGrainPerInstance });
-    if (windUniforms) {
-      shader.uniforms.uWindTime = windUniforms.uWindTime;
-      shader.uniforms.uWindDirection = windUniforms.uWindDirection;
-      shader.uniforms.uWindStrength = windUniforms.uWindStrength;
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>\n uniform float uWindTime;\n uniform float uWindStrength;\n uniform vec2 uWindDirection;`)
-        .replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-           {
-             // Phase tirée de la position de l'instance : deux touffes voisines ne penchent pas ensemble.
-             #ifdef USE_INSTANCING
-               vec2 anchor = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);
-               // Rapport hauteur/largeur du panneau. Le déplacement est écrit
-               // dans l'espace du quadrilatère unité, où il sera multiplié par
-               // la **largeur** de l'instance : sans ce rapport, l'amplitude
-               // réelle du vent est celle de la largeur du panneau, pas celle
-               // de la plante. Une masse lointaine, élargie par le niveau de
-               // détail, ondulait alors de plusieurs mètres là où la même
-               // plante, de près, bougeait de dix centimètres.
-               float slim = length(instanceMatrix[1].xyz) / max(length(instanceMatrix[0].xyz), 1e-4);
-             #else
-               vec2 anchor = vec2(0.0);
-               float slim = 1.0;
-             #endif
-             float phase = anchor.x * 0.42 + anchor.y * 0.31;
-             float gust = sin(dot(anchor, normalize(uWindDirection)) * 0.07 - uWindTime * 1.7);
-             float sway = 0.55 + gust * 0.3 + sin(uWindTime * 3.1 + phase * 1.9) * 0.15;
-             // En carré de la hauteur : le pied ne bouge pas, la pointe fouette.
-             float bend = transformed.y * transformed.y * uWindStrength * slim;
-             vec2 direction = normalize(uWindDirection);
-             #ifdef USE_INSTANCING
-               vec2 localDirection = vec2(dot(normalize(instanceMatrix[0].xz), direction), dot(normalize(instanceMatrix[2].xz), direction));
-             #else
-               vec2 localDirection = direction;
-             #endif
-             transformed.xz += localDirection * sway * bend;
-           }`
-        );
-    }
+    if (windUniforms) installFoliageWind(shader, windUniforms);
 
     if (atlas) {
       shader.vertexShader = shader.vertexShader
