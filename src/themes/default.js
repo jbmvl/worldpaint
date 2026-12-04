@@ -163,6 +163,12 @@ export const TERRAIN_LOOK = {
    * strength, albedo }`. `null` : pas de neige au sol.
    */
   snow: null,
+  /**
+   * La glace des eaux du sol (`terrain/iceCover.js`) : `{ albedo, sheen, snowDust }`,
+   * reflet du ciel et part de neige poudrée. Prise là où la neige tient à la cote de l'eau.
+   * `null` : l'eau ne gèle pas.
+   */
+  ice: null,
 
   /** Couleur de reflet de repli pour une scène sans environnement. */
   waterSheenColor: [0.42, 0.52, 0.6],

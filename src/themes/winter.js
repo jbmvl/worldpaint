@@ -58,6 +58,7 @@ const terrain = {
    * sous le blanc : le ton du rendu monte au-dessus de 1 en plein soleil.
    */
   snow: { lineM: 900, fadeM: 180, steep: [0.35, 0.55], strength: 1, albedo: [0.62, 0.65, 0.7] },
+  ice: { albedo: [0.36, 0.43, 0.5], sheen: 0.18, snowDust: 0.55 },
 };
 
 export const winterTheme = { trees, surfaces, crops: standing, terrain };

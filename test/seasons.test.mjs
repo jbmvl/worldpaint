@@ -110,3 +110,22 @@ test("la part de neige au CPU : nulle sans manteau, nulle loin sous la limite, p
     assert.equal(snowShareAt(snow, origin, x, snow.lineM + 3 * snow.fadeM, z, 0.9), 0);
   }
 });
+
+test("la glace : absente par défaut, au thème d'hiver, prise au-dessus de la limite des neiges seulement", async () => {
+  const { iceShareAt, iceLook } = await import('../src/terrain/iceCover.js');
+  const { snowOrigin } = await import('../src/terrain/snowCover.js');
+  const { winterTheme } = await import('../src/index.js');
+  assert.equal(defaultTheme.terrain.ice, null);
+  assert.equal(resolveTheme(autumnTheme).terrain.ice, null);
+  const { snow, ice } = resolveTheme(winterTheme).terrain;
+  assert.ok(ice.albedo.length === 3 && ice.sheen >= 0 && ice.snowDust >= 0 && ice.snowDust <= 1);
+  assert.equal(iceLook(null).enabled, 0);
+  assert.equal(iceLook(ice).enabled, 1);
+  const origin = snowOrigin(frame);
+  assert.equal(iceShareAt(snow, null, origin, 0, 3000, 0), 0);
+  for (const [x, z] of [[0, 0], [517, -230], [-4100, 980]]) {
+    assert.equal(iceShareAt(snow, ice, origin, x, 0, z), 0);
+    assert.equal(iceShareAt(snow, ice, origin, x, snow.lineM - 3 * snow.fadeM, z), 0);
+    assert.equal(iceShareAt(snow, ice, origin, x, snow.lineM + 3 * snow.fadeM, z), 1);
+  }
+});

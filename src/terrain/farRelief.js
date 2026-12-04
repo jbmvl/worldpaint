@@ -46,6 +46,7 @@ import { paintFarCoverSteps, fillFarGap } from './farCover.js';
 import { readFarRiversSteps, farRiverRibbon, heightOn } from './farRivers.js';
 import { GenerationBudget } from '../core/generationBudget.js';
 import { SNOW_COVER_GLSL, snowUniforms, snowOrigin } from './snowCover.js';
+import { ICE_COVER_GLSL, iceUniforms } from './iceCover.js';
 
 const ROCK_ID = surfaceId('rock');
 const WATER_ID = surfaceId('water');
@@ -149,6 +150,7 @@ export class FarRelief {
       uFarAlbedo: { value: SURFACE_KINDS.map(() => new THREE.Vector3(0.1, 0.1, 0.1)) },
       uFarSlope: { value: new THREE.Vector3(1, 1, 0) },
       ...snowUniforms(THREE, null),
+      ...iceUniforms(THREE, null),
     };
     /** Tuiles vectorielles au zoom du MNT lointain (`setCoverSource`), et règles du trou (`setGapRules`). */
     this._cover = null;
@@ -211,6 +213,7 @@ export class FarRelief {
    * @param {number[]} palette.slope `[slopeStart, slopeEnd]` du thème, en pente relative.
    * @param {number} palette.rockStrength
    * @param {{line:Object, albedo:Object}} [palette.snow] Valeurs de `uSnowLine` et `uSnowAlbedo` de la bulle.
+   * @param {{albedo:Object, look:Object}} [palette.ice] Valeurs de `uIceAlbedo` et `uIceLook` de la bulle.
    */
   setPalette(palette) {
     if (!palette) return;
@@ -220,6 +223,10 @@ export class FarRelief {
     if (palette.snow) {
       this._palette.uSnowLine.value.copy(palette.snow.line);
       this._palette.uSnowAlbedo.value.copy(palette.snow.albedo);
+    }
+    if (palette.ice) {
+      this._palette.uIceAlbedo.value.copy(palette.ice.albedo);
+      this._palette.uIceLook.value.copy(palette.ice.look);
     }
   }
 
@@ -267,11 +274,13 @@ export class FarRelief {
         uniform vec3 uFarAlbedo[${SURFACE_KINDS.length}];
         uniform vec3 uFarSlope;
         ${SNOW_COVER_GLSL}
+        ${ICE_COVER_GLSL}
         uniform vec3 uWaterAlbedo;
         uniform vec3 uWaterSheenColor;
         uniform vec3 uWaterZenith;
         uniform float uWaterSheen;
         float farSea;
+        float farIce;
         // La matière la plus lourde des quatre sommets autour du fragment, eau exclue
         // tant qu'une autre s'y trouve.
         int farKindAt(vec2 cell) {
@@ -301,12 +310,13 @@ export class FarRelief {
         if (farKind != ${WATER_ID})
           diffuseColor.rgb = mix(diffuseColor.rgb, uSnowAlbedo.rgb, snowShare(vFarPos, farSteep));
         farSea = smoothstep(0.45, 0.55, vSea);
-        diffuseColor.rgb = mix(diffuseColor.rgb, uWaterAlbedo, farSea);`)
+        farIce = farSea > 0.0 ? iceShare(vFarPos) : 0.0;
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(uWaterAlbedo, mix(uIceAlbedo.rgb, uSnowAlbedo.rgb, uIceLook.y * 0.5), farIce), farSea);`)
       .replace('#include <colorspace_fragment>', `
         if (farSea > 0.0) {
           vec3 toEye = normalize(cameraPosition - vFarPos);
           float rise = clamp(toEye.y, 0.0, 1.0);
-          float fresnel = clamp((0.02 + 0.98 * pow(1.0 - rise, 5.0)) * uWaterSheen, 0.0, 1.0);
+          float fresnel = clamp((0.02 + 0.98 * pow(1.0 - rise, 5.0)) * mix(uWaterSheen, uIceLook.x, farIce), 0.0, 1.0);
           vec3 sky = mix(uWaterSheenColor, uWaterZenith, sqrt(rise));
           gl_FragColor.rgb = mix(gl_FragColor.rgb, sky, farSea * fresnel);
         }
