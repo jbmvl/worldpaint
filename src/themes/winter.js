@@ -60,4 +60,7 @@ const terrain = {
   snow: { lineM: 900, fadeM: 180, steep: [0.35, 0.55], strength: 1, albedo: [0.62, 0.65, 0.7] },
 };
 
-export const winterTheme = { trees, surfaces, crops: standing, terrain };
+/** Un peu sous le blanc, comme le sol ; les pans à plus d'un demi-flanc (flèches) restent sombres. */
+const roofs = { ...defaultTheme.roofs, snow: { albedo: [0.6, 0.63, 0.68], steep: [0.45, 0.7] } };
+
+export const winterTheme = { trees, surfaces, crops: standing, terrain, roofs };

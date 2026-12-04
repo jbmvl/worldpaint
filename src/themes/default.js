@@ -2101,7 +2101,12 @@ export const defaultTheme = Object.freeze({
   barns: BARNS,
   timberFrame: TIMBER_FRAME,
   fortresses: FORTRESSES,
-  roofs: { pitch: ROOF_PITCH, maxRiseM: ROOF_MAX_RISE_M, pitchFactors: ROOF_PITCH_FACTORS },
+  /**
+   * `snow` : la neige des toits (`layers/roofGeometry.js` `roofSnowColor`),
+   * `{ albedo, steep }` — `steep` est la pente de pan (1 − n.y) où elle glisse.
+   * La limite d'altitude est celle du sol (`terrain.snow`).
+   */
+  roofs: { pitch: ROOF_PITCH, maxRiseM: ROOF_MAX_RISE_M, pitchFactors: ROOF_PITCH_FACTORS, snow: null },
   windows: {
     widthM: WINDOW_WIDTH_M,
     heightM: WINDOW_HEIGHT_M,

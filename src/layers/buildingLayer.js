@@ -32,7 +32,8 @@ import { srgb } from '../core/color.js';
 import { buildingStyleAt, roofsFor, townHeightFor, townPaletteFor } from './townStyle.js';
 import { isWallFootprint, facadeThickness, isTransitStop, isTransitShelter, isolatedTinyFootprintsSteps, barnFor, passageMiddle } from './buildingInterpretation.js';
 import { stoneTintFor } from '../core/regionInterpretation.js';
-import { orientedBox, roofTriangles, roofRise, ringArea, roofClutterFor, ridgeStacksFor } from './roofGeometry.js';
+import { snowOrigin, snowShareAt } from '../terrain/snowCover.js';
+import { orientedBox, roofTriangles, roofRise, roofSnowColor, ringArea, roofClutterFor, ridgeStacksFor } from './roofGeometry.js';
 import { windowFamilyFor, windowLookFor } from './windowFamilies.js';
 import { pointInRing } from './furniturePlacement.js';
 import { randomAt } from '../core/groundSeed.js';
@@ -2777,6 +2778,13 @@ export class BuildingLayer {
       this._pushKitAt(walls, stiltsKit(box, wallBottom, groundAt, barn), 0, 0, 0);
     }
 
+    // Neige des toits : la part du sol à l'égout, au centre de l'emprise.
+    const roofSnow = this.theme.roofs.snow;
+    const snowShare = roofSnow
+      ? snowShareAt(this.theme.terrain.snow, snowOrigin(this.bubble.frame), box?.cx ?? footprint[0].x, eaves, box?.cz ?? footprint[0].z)
+      : 0;
+    const flatRoofColor = roofSnowColor(roofColor, snowShare, 1, roofSnow);
+
     if (shape === 'flat') {
       // Ordre inversé pour la même raison que les murs : la toiture doit
       // regarder le ciel.
@@ -2785,7 +2793,7 @@ export class BuildingLayer {
           const p = ordered[index];
           walls.positions.push(p.x, eaves, p.y);
           walls.normals.push(0, 1, 0);
-          walls.colors.push(...roofColor);
+          walls.colors.push(...flatRoofColor);
         }
       }
     } else {
@@ -2795,7 +2803,7 @@ export class BuildingLayer {
       for (let i = 0; i < roof.positions.length; i += 3) {
         walls.positions.push(roof.positions[i], roof.positions[i + 1], roof.positions[i + 2]);
         walls.normals.push(roof.normals[i], roof.normals[i + 1], roof.normals[i + 2]);
-        walls.colors.push(...roofColor);
+        walls.colors.push(...roofSnowColor(roofColor, snowShare, roof.normals[i + 1], roofSnow));
       }
     }
 

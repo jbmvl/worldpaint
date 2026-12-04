@@ -421,6 +421,11 @@ Au-dessus d'un mur où le toit n'est pas à l'égout — pignon, flanc d'une ail
 un panneau vertical ferme le comble. Une empreinte trop mal remplie (moins de
 62 % du rectangle) retombe sur le toit plat.
 
+Quand le thème porte `roofs.snow` (hiver), les pans de toit et les toits plats
+se mêlent à la neige selon la part du sol à l'égout, au centre de l'emprise
+(`snowShareAt`, même limite que le sol) ; un pan trop raide la laisse glisser.
+Flèches, clochers, coupoles et pignons verticaux gardent leur couleur.
+
 L'assise est le point le plus bas du sol relevé le long des murs (tous les 2 m,
 pas seulement aux angles). Sur une pente, le décor du rez-de-chaussée suit le
 sol de chaque pan : le soubassement en épouse la ligne, une fenêtre dont

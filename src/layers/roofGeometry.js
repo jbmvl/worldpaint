@@ -13,6 +13,9 @@
  * pignon. Les empreintes trop mal remplies (`fill < 0.62`) retombent sur le
  * toit plat.
  *
+ * La neige des toits (`roofSnowColor`) se mêle à la couleur de sommet des pans
+ * selon leur pente ; la part vient du sol, à l'altitude du bâtiment.
+ *
  * Fonctions pures, sommets en mètres locaux.
  */
 
@@ -95,6 +98,27 @@ function signedRingArea(ring) {
 /** Aire absolue d'un anneau métrique. Fonction pure. */
 export function ringArea(ring) {
   return Math.abs(signedRingArea(ring));
+}
+
+const smoothstep = (a, b, v) => {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * Couleur (linéaire) d'un pan de toit sous la neige : `share` est la part de
+ * neige du bâtiment (celle du sol à son altitude), `normalY` la normale du pan.
+ * Un pan très raide la laisse glisser et garde sa couleur.
+ * @param {number[]} color
+ * @param {number} share
+ * @param {number} normalY
+ * @param {{albedo:number[], steep:number[]}|null} snow Tranche `theme.roofs.snow`.
+ */
+export function roofSnowColor(color, share, normalY, snow) {
+  if (!snow || share <= 0) return color;
+  const t = share * (1 - smoothstep(snow.steep[0], snow.steep[1], 1 - Math.abs(normalY)));
+  if (t <= 0) return color;
+  return color.map((c, i) => c + (snow.albedo[i] - c) * t);
 }
 
 /** Hauteur du comble d'un toit posé sur une demi-largeur donnée. */
