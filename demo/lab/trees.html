@@ -5,10 +5,12 @@
 <body><div id="info"></div><script type="module">
 /* Banc hors réseau : les silhouettes du catalogue en volume, une à une ou
  * ensemble, les arbres plantés de chaque essence (`?plantations`), et les essences par leur nom (`?essences`,
- * `treesLab.set({ species: true, row })`, `row` : un rang de six, de près). Le sous-étage se regarde dans `forest.html`. */
+ * `treesLab.set({ species: true, row })`, `row` : un rang de six, de près), `?saison=hiver` pour la saison d'hiver. Le sous-étage se regarde dans `forest.html`. */
 import * as THREE from 'three';
 import { VegetationLayer } from '/src/layers/vegetationLayer.js';
 import { defaultTheme } from '/src/themes/default.js';
+import { winterTheme } from '/src/themes/winter.js';
+import { resolveTheme } from '/src/themes/theme.js';
 import { plantedTree } from '/src/layers/plantedTrees.js';
 import { createLocalFrame } from '/src/core/tileMath.js';
 import { LABEL_TREE_SPECIES } from '/src/inspect/objectLabels.js';
@@ -24,7 +26,8 @@ scene.add(new THREE.HemisphereLight(0xdce8ff,0x637547,1.5));
 const sun = new THREE.DirectionalLight(0xfff4db,2); sun.position.set(-30,60,30);sun.castShadow=true;
 sun.shadow.bias=-.0004;sun.shadow.normalBias=.6;sun.shadow.camera.left=-80;sun.shadow.camera.right=80;sun.shadow.camera.top=60;sun.shadow.camera.bottom=-60;sun.shadow.mapSize.set(2048,2048);scene.add(sun);
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(3000,3000).rotateX(-Math.PI/2),new THREE.MeshLambertMaterial({color:0x789250}));ground.receiveShadow=true;scene.add(ground);
-const layer = new VegetationLayer({THREE,scene,bubble:{frame,surfaceElevationAtLocal:()=>0,verticalScale:1}});
+const winter = new URLSearchParams(location.search).get('saison') === 'hiver';
+const layer = new VegetationLayer({THREE,scene,theme:winter ? resolveTheme(winterTheme) : undefined,bubble:{frame,surfaceElevationAtLocal:()=>0,verticalScale:1}});
 layer.setWind({amplitude:0,speed:0});
 const state = {variant:-1,angle:0,dense:false,plantations:false,species:false,row:-1};
 const names = [];

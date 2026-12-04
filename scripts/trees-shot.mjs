@@ -5,6 +5,7 @@
  *
  *   node scripts/trees-shot.mjs <dossier> '[{"variant":15},{"variant":15,"eye":[3,5,6],"at":[0,10,0]}]'
  *
+ * Un troisième argument (`hiver`) pose la saison.
  * Chaque réglage est passé à `treesLab.set()` ; `eye` et `at` posent la caméra.
  */
 
@@ -13,7 +14,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 
-const [outDir = 'trees-shots', json = '[{}]'] = process.argv.slice(2);
+const [outDir = 'trees-shots', json = '[{}]', season = ''] = process.argv.slice(2);
 const shots = JSON.parse(json);
 mkdirSync(outDir, { recursive: true });
 
@@ -45,7 +46,7 @@ try {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !m.location().url.endsWith('favicon.ico') && errors.push(m.text()));
-  await page.goto(`http://localhost:${port}/demo/lab/trees.html`);
+  await page.goto(`http://localhost:${port}/demo/lab/trees.html${season ? `?saison=${season}` : ''}`);
   await page.waitForFunction(() => window.treesLabReady, null, { timeout: 30000 });
   for (const [i, shot] of shots.entries()) {
     const info = await page.evaluate((s) => (window.treesLab.set(s), s.eye && (window.treesLab.camera.position.set(...s.eye), window.treesLab.camera.lookAt(...s.at), window.treesLab.renderer.render(window.treesLab.scene, window.treesLab.camera)), null), shot);

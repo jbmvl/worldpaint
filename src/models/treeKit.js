@@ -4,9 +4,11 @@
  * sans instance supplémentaire ; le peuplement choisit la variante et sa rotation spatiale.
  * Les niveaux lointains échantillonnent les mêmes lobes et gardent le repère
  * normalisé du volume complet ; aucun nouveau tirage ne déplace une houppe.
+ * Une variante `bare` (hiver) n'a pas de lobes : sa ramure vient de `bareCrown.js`.
  */
 import { Kit, seededUnit } from './kit.js';
 import { defaultTheme } from '../themes/default.js';
+import { bareCrown } from './bareCrown.js';
 
 export function treePrototype(variant, index = 0, look = defaultTheme.trees.volume, detail = 0) {
   const kit = new Kit();
@@ -21,6 +23,12 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
   const bush = variant.kind === 'bushy' || variant.heightM;
   const fronds = ['fern', 'marram', 'tussock', 'palm'].includes(variant.kind);
   const trunk = bush ? .18 : conifer ? .23 : column ? .3 : .4;
+  if (variant.bare && variant.trunk > 0) {
+    // Sans feuilles : la ramure remplace les lobes, dans l'enveloppe de la houppe d'été.
+    const result = reduced || kit;
+    const { width, top } = bareCrown(result, variant, profile, bark, random, detail);
+    return fitToUnitBox(result, width, top, 0);
+  }
   // Sans fonds : l'un est au sol, l'autre dans la houppe.
   if (variant.trunk > 0 && profile.fork) {
     // Fût court, puis charpentières penchées qui s'écartent vers la houppe :
@@ -138,7 +146,10 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
     height=Math.max(height,positions[i+1]);
     bottom=Math.min(bottom,positions[i+1]);
   }
-  const result = reduced || kit;
+  return fitToUnitBox(reduced || kit, width, height, bottom);
+}
+
+function fitToUnitBox(result, width, height, bottom) {
   for(let i=0;i<result.positions.length;i+=3) {
     result.positions[i]/=width/.94; result.positions[i+1]=.005+(result.positions[i+1]-bottom)/(height-bottom)*.975; result.positions[i+2]/=width/.94;
   }
