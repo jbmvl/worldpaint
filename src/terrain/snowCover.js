@@ -89,3 +89,46 @@ export const SNOW_COVER_GLSL = `
     return height * (1.0 - smoothstep(uSnowLine.z, uSnowLine.w, steep)) * uSnowAlbedo.a;
   }
 `;
+
+const fract = (v) => v - Math.floor(v);
+const smoothstep = (a, b, v) => {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+function snowHash(px, py) {
+  const wrap = (v) => v - WRAP_CELLS * Math.floor(v / WRAP_CELLS);
+  let x = fract(wrap(px) * 0.1031);
+  let y = fract(wrap(py) * 0.103);
+  const d = x * (y + 33.33) + y * (x + 33.33);
+  x += d;
+  y += d;
+  return fract((x + y) * x);
+}
+
+function snowNoise(px, py) {
+  const ix = Math.floor(px), iy = Math.floor(py);
+  const fx = px - ix, fy = py - iy;
+  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  return lerp(lerp(snowHash(ix, iy), snowHash(ix + 1, iy), ux),
+    lerp(snowHash(ix, iy + 1), snowHash(ix + 1, iy + 1), ux), uy);
+}
+
+/**
+ * Le pendant CPU de `snowShare` : ce qui pousse, se pose ou se couvre sous la
+ * neige lit la même limite que le sol. Calcul en double, le GLSL en simple :
+ * l'écart reste sous le pour-cent de la transition.
+ * @param {Object|null} snow Tranche `terrain.snow` du thème.
+ * @param {[number, number]} origin `snowOrigin(frame)`.
+ * @param {number} x @param {number} y Altitude, en mètres. @param {number} z
+ * @param {number} [steep] Pente de facette (1 − |n.y|).
+ */
+export function snowShareAt(snow, origin, x, y, z, steep = 0) {
+  const s = snowLook(snow);
+  if (s.strength <= 0) return 0;
+  const gx = x + origin[0], gz = z + origin[1];
+  const n = 0.65 * snowNoise(gx / OCTAVES_M[0], gz / OCTAVES_M[0]) + 0.35 * snowNoise(gz / OCTAVES_M[1], gx / OCTAVES_M[1]) - 0.5;
+  const height = smoothstep(-1, 1, (y - s.lineM) / Math.max(1, s.fadeM) + 2 * n);
+  return height * (1 - smoothstep(s.steep[0], s.steep[1], steep)) * s.strength;
+}

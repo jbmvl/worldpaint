@@ -97,3 +97,16 @@ test('la limite des neiges est ancrée au monde : deux repères voisins lisent l
   assert.ok(Math.abs(mod(ax + 0.25 * frame.scale) - bx) < 1e-6);
   assert.ok(Math.abs(mod(az - 0.5 * frame.scale) - bz) < 1e-6);
 });
+
+test("la part de neige au CPU : nulle sans manteau, nulle loin sous la limite, pleine loin au-dessus, refusée aux parois", async () => {
+  const { snowShareAt, snowOrigin } = await import('../src/terrain/snowCover.js');
+  const { winterTheme } = await import('../src/index.js');
+  const snow = winterTheme.terrain.snow;
+  const origin = snowOrigin(frame);
+  assert.equal(snowShareAt(null, origin, 10, 3000, 20), 0);
+  for (const [x, z] of [[0, 0], [517, -230], [-4100, 980]]) {
+    assert.equal(snowShareAt(snow, origin, x, snow.lineM - 3 * snow.fadeM, z), 0);
+    assert.equal(snowShareAt(snow, origin, x, snow.lineM + 3 * snow.fadeM, z), 1);
+    assert.equal(snowShareAt(snow, origin, x, snow.lineM + 3 * snow.fadeM, z, 0.9), 0);
+  }
+});
