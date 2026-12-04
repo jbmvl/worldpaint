@@ -110,3 +110,30 @@ test("la part de neige au CPU : nulle sans manteau, nulle loin sous la limite, p
     assert.equal(snowShareAt(snow, origin, x, snow.lineM + 3 * snow.fadeM, z, 0.9), 0);
   }
 });
+
+test("un arbre d'hiver n'a plus de lobes : toute sa géométrie est d'écorce, plus légère au loin", async () => {
+  const { winterTheme } = await import('../src/index.js');
+  const { treePrototype } = await import('../src/models/treeKit.js');
+  const volume = defaultTheme.trees.volume;
+  const bare = winterTheme.trees.variants.map((v, i) => (v.bare ? i : -1)).filter((i) => i >= 0);
+  assert.deepEqual(bare, [0, 1, 2, 4, 16, 20, 21, 24, 26]);
+  assert.ok(defaultTheme.trees.variants.every((v) => !v.bare), "l'été n'a aucune variante nue");
+  assert.ok(autumnTheme.trees.variants.every((v) => !v.bare), "l'automne non plus");
+  assert.ok(bare.every((i) => winterTheme.trees.variants[i].turns), 'turns reste posé : couvert lointain et litière');
+  for (const i of bare) {
+    const variant = winterTheme.trees.variants[i];
+    const bark = variant.bark || volume.bark;
+    const sizes = [0, 1, 2].map((detail) => {
+      const proto = treePrototype(variant, i, volume, detail);
+      for (let k = 0; k < proto.colors.length; k++) {
+        // L'écorce, éclaircie d'au plus 1,3 fois au bout des rameaux : jamais le vert d'un lobe.
+        assert.ok(proto.colors[k] <= bark[k % 3] * 1.31 + 1e-6 && proto.colors[k] >= bark[k % 3] - 1e-6, `variante ${i}, niveau ${detail} : couleur hors écorce`);
+      }
+      return proto.positions.length / 9;
+    });
+    assert.ok(sizes[1] < sizes[0] * 0.7 && sizes[2] < sizes[1], `variante ${i} : les niveaux lointains s'allègent (${sizes})`);
+    const summer = [0, 1, 2].map((detail) => treePrototype(defaultTheme.trees.variants[i], i, volume, detail).positions.length / 9);
+    if (variant.kind !== 'column' && variant.kind !== 'conifer') assert.ok(sizes[1] < summer[1] && sizes[2] < summer[2] + 1, `variante ${i} : plus légère que la houppe d'été au loin`);
+    assert.deepEqual(treePrototype(variant, i, volume, 0).positions, treePrototype(variant, i, volume, 0).positions);
+  }
+});

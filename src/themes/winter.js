@@ -5,9 +5,10 @@
  * Résineux et persistants gardent leur vert : c'est sur la neige qu'ils
  * se lisent.
  *
- * Les feuillus gardent leur houppe : elle prend la teinte gris-brun d'un
- * lacis de rameaux nus vu de loin, par le même mécanisme que l'automne
- * (`turns`), qui gagne aussi le couvert vu de loin et la litière.
+ * Les arbres feuillus n'ont plus de feuilles (`bare` : `treeKit` dessine
+ * leur ramure au lieu des lobes) ; `turns` leur reste, il gagne aussi le
+ * couvert vu de loin et la litière. Les buissons feuillus bas gardent leur
+ * houppe, qui prend la teinte gris-brun d'un lacis de rameaux serrés.
  *
  * Ce n'est qu'une surcharge de `defaultTheme` passée à `resolveTheme` ; aucune
  * couche ne sait quelle saison il fait.
@@ -19,10 +20,12 @@ import { defaultTheme } from './default.js';
 const BARE = { r: 0.62, g: 0.42, b: 0.68 };
 /** Mêmes indices que les essences qui virent en automne (`autumn.js`). */
 const DECIDUOUS = [0, 1, 2, 4, 7, 8, 10, 16, 20, 21, 24, 26];
+/** Buissons (`bushy`, `lowShrub`) : bas et denses, un volume teinté les rend mieux qu'un squelette. */
+const SHRUBS = [7, 8, 10];
 
 const trees = {
   ...defaultTheme.trees,
-  variants: defaultTheme.trees.variants.map((v, i) => (DECIDUOUS.includes(i) ? { ...v, hue: BARE, turns: true } : v)),
+  variants: defaultTheme.trees.variants.map((v, i) => (!DECIDUOUS.includes(i) ? v : SHRUBS.includes(i) ? { ...v, hue: BARE, turns: true } : { ...v, bare: true, turns: true })),
 };
 
 const surfaces = {

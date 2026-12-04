@@ -1401,6 +1401,11 @@ règle le port, la largeur, les teintes de feuillage, leurs variations et
 l'écorce. Les arbres isolés du mobilier et les buissons de jardin publient
 leurs placements ; `worldComposer` les transmet au même rendu que le
 peuplement. Rotation, taille et teinte varient selon un tirage ancré au sol.
+Une variante `bare` (les feuillus d'arbre de l'hiver, mélèze compris) n'a pas de
+houppe : `models/bareCrown.js` dessine le fût, 4 à 6 charpentières et leurs
+rameaux, couleur d'écorce, dans l'enveloppe de la houppe d'été ; les niveaux
+lointains en gardent un sous-ensemble. Les buissons feuillus bas gardent un
+volume teinté.
 Un verger est planté d'une seule espèce, tirée par parcelle parmi les mots de
 verger de l'assolement du pays (`orchardPlantationFor`) : olivier, amandier,
 agrume ou pommier. Le pommier, qui sert aussi sans pays, porte des pommes

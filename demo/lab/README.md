@@ -120,9 +120,9 @@ Bancs sans réseau, pilotables depuis la console ou par script. Règles d'emploi
   `shopLab.set({ yawDeg, pitchDeg, distance, night, building })`, ou
   `node scripts/shop-shot.mjs <dossier> '<réglages JSON>'`.
 - `demo/lab/trees.html` — les silhouettes du catalogue en volume, une à une
-  (`treesLab.set({ variant, angle })`) ou par essence ; `node
-  scripts/trees-shot.mjs <dossier> '<réglages JSON>'`, où `eye` et `at` posent
-  la caméra (palmes, frondes, touffes vues de près).
+  (`treesLab.set({ variant, angle })`) ou par essence ; `&saison=hiver` dans
+  l'adresse ; `node scripts/trees-shot.mjs <dossier> '<réglages JSON>' [hiver]`,
+  où `eye` et `at` posent la caméra (palmes, frondes, touffes vues de près).
 - `demo/lab/forest.html` — une forêt pleine de neuf tuiles semée par la vraie
   `VegetationLayer` (peuplement et sous-étage) ; `forestLab.set({ wood, view,
   x, trees })` (`view: 'lisiere'` : le bois vu d'un pré ; `?essences=` : les
