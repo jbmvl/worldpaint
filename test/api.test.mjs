@@ -394,6 +394,7 @@ test('avec un ciel, updateSky recale le dôme avant de propager la nuit', () => 
     clearColor: 'bleu',
     waterLight: 'reflet du ciel',
     followCamera: () => order.push('followCamera'),
+    setReliefGrid: (g) => order.push(['setReliefGrid', g]),
     update: (o) => order.push(['update', o.lat, o.lng]),
     followShadow: (p) => order.push(['followShadow', p]),
     dispose: () => order.push('dispose'),
@@ -416,6 +417,7 @@ test('avec un ciel, updateSky recale le dôme avant de propager la nuit', () => 
   });
   assert.deepEqual(order, [
     'followCamera',
+    ['setReliefGrid', null],
     ['update', 48, 2],
     ['followShadow', { x: 1, y: 0, z: 2 }],
   ]);
@@ -444,6 +446,7 @@ test('l’air prend la couleur du pays, sauf si l’application en a choisi une'
     weather: null,
     clearColor: null,
     followCamera: () => {},
+    setReliefGrid: () => {},
     update: (o) => palettes.push(o.palette),
     followShadow: () => {},
     dispose: () => {},
@@ -509,6 +512,7 @@ test('sans point d’ombre, la boîte se pose sur la caméra', () => {
     weather: null,
     clearColor: 'gris',
     followCamera: () => {},
+    setReliefGrid: () => {},
     update: () => {},
     followShadow: (p) => (shadow = p),
   };

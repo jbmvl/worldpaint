@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { levelWorkSpans, WORK_NONE, WORK_TUNNEL } from '../src/layers/roadWorks.js';
 import { appendProfile, createProfileBuffer } from '../src/layers/ribbonGeometry.js';
 import { vaultProfile } from '../src/layers/bridgeLayer.js';
+import { appendTunnelSeams } from '../src/layers/tunnelSeams.js';
 test('un tunnel de deux kilomètres suit ses entrées plutôt que la montagne', () => {
  const path=Array.from({length:21},(_,i)=>({x:i*100,z:0,distance:i*100}));
  const heights=new Float32Array(21).fill(500);heights[0]=100;heights[20]=120;
@@ -60,4 +61,68 @@ test('le front ferme les côtés au-dessus de l’arc tout en gardant la chauss�
   assert.ok(hit(-2.8,4.1)>0);
   assert.equal(hit(0,1.5),0);
   geometry.dispose();material.dispose();
+});
+
+// Un tunnel plat de z = -100 à 100, seuils à z = ±20 ; le sol devant l'entrée
+// ouest suit `ground`, et la maille affichée passe `meshBelow` sous lui.
+async function renderAccess(ground, meshBelow = 0) {
+  const THREE=await import('three');
+  const {BridgeLayer}=await import('../src/layers/bridgeLayer.js');
+  const {testFrame}=await import('./testFrame.mjs');
+  const height=(x)=>x<-20?ground(-20-x):0;
+  const layer=new BridgeLayer({THREE,scene:new THREE.Scene(),bubble:{frame:testFrame,verticalScale:1,
+    surfaceElevationAtLocal:height,renderedSupportAtLocal:(x)=>({y:height(x)-meshBelow})}});
+  const path=Array.from({length:41},(_,i)=>({x:(i-20)*5,z:0,distance:i*5}));
+  layer.rebuild([{profile:'path',halfWidth:.7,path,platform:new Float32Array(41),
+    works:Uint8Array.from(path,p=>Math.abs(p.x)<=20?WORK_TUNNEL:WORK_NONE)}],{x:0,z:0});
+  return {layer,mouth:layer.tunnelMouths[0],height};
+}
+// Le radier, relevé devant le seuil ouest : sa teinte et sa place dans le gabarit.
+function floorBefore(layer) {
+  const positions=layer.geometry.attributes.position.array,out=[];
+  for(let i=0;i<positions.length;i+=3)
+    if(positions[i]<-20.5 && Math.abs(Math.abs(positions[i+2])-1.4)<1e-3 && positions[i+1]<0.3) out.push({x:positions[i],y:positions[i+1]});
+  return out;
+}
+
+test('devant un accès qui monte, le masque monte avec lui au lieu de découper son sol', async () => {
+  const {layer,mouth}=await renderAccess(d=>0.08*d);
+  assert.ok(Math.abs(mouth.rise-0.08)<0.005,`montée relevée (${mouth.rise})`);
+  for(let d=1;d<=mouth.apron;d++) assert.ok(0.08*d<=mouth.y+mouth.rise*d+0.02,`sol gardé à ${d} m`);
+  layer.dispose();
+});
+
+test('devant un accès plat, le masque garde la cote du seuil', async () => {
+  const {layer,mouth}=await renderAccess(()=>0);
+  assert.ok(Math.abs(mouth.rise)<0.03,`aucune montée (${mouth.rise})`);
+  layer.dispose();
+});
+
+test('le radier passe sous un creux du sol et sous la maille, sur toute la longueur ouverte', async () => {
+  const dip=d=>d>2&&d<8?-1:0;
+  const {layer,mouth,height}=await renderAccess(dip,0.4);
+  const floor=floorBefore(layer);
+  assert.ok(floor.length>=2*Math.floor(mouth.apron),`radier relevé de près (${floor.length})`);
+  for(const p of floor) assert.ok(p.y<=height(p.x)-0.4+1e-3,`radier sous la maille à x=${p.x} (${p.y})`);
+  layer.dispose();
+});
+
+test('les coutures ne ferment que le sol réellement découpé', () => {
+  // Une maille plate de 40 m de côté, à la cote `h`, sous un seuil à zéro.
+  const flat = h => ({ size: 40, segments: 1, geometry: {
+    attributes: { position: { array: [-20,h,-20, 20,h,-20, -20,h,20, 20,h,20] } },
+    index: { array: [0,2,1, 1,2,3] },
+  } });
+  const mouth = { x: 0, z: 0, y: 0, dx: 1, dz: 0, slope: 0, apron: 8, rise: 0.1 };
+  const profile = [{ across: -3, up: 0, color: [0,0,0] }, { across: 0, up: 4, color: [0,0,0] }, { across: 3, up: 0, color: [0,0,0] }];
+  const seams = h => {
+    const buffer = createProfileBuffer();
+    appendTunnelSeams(buffer, mouth, profile, [flat(h)], 1);
+    return buffer.positions.filter((_, i) => i % 3 === 0);
+  };
+  // Sol à 0,4 m : le plancher le dépasse à plus de 4 m du seuil.
+  const along = seams(0.4);
+  assert.ok(along.length > 0);
+  assert.ok(Math.min(...along) > -3.9);
+  assert.equal(seams(-0.5).length, 0);
 });

@@ -15,9 +15,9 @@
 <body>
 <script type="module">
 /*
- * Banc des haies — quelques haies de bocage et haies basses sur un sol plat,
- * bâties par le vrai chemin de `FurnitureLayer` (balayage modulé, facettage,
- * museaux) et ombrées à plat comme dans la démo. Aucune tuile, aucun réseau.
+ * Banc des haies — quelques haies de bocage sur un sol plat,
+ * et des rangs de vigne, bâtis par le vrai chemin de `FurnitureLayer`
+ * (géométrie et matériau). Aucune tuile, aucun réseau. `?nuit` : à la lampe.
  *
  *   hedgeLab.set({ x: 0, y: 1.7, z: 12, lookX: 0, lookZ: -20 })
  *
@@ -25,10 +25,14 @@
  */
 import * as THREE from 'three';
 import { FurnitureLayer } from '/src/layers/furnitureLayer.js';
-import { furnitureSpecsFor } from '/src/layers/furnitureKit.js';
-import { createProfileBuffer, toColoredGeometry } from '/src/layers/ribbonGeometry.js';
+import { createFurnitureMaterial, furnitureSpecsFor } from '/src/layers/furnitureKit.js';
+import { createProfileBuffer } from '/src/layers/ribbonGeometry.js';
 import { resolveTheme } from '/src/themes/theme.js';
 import { autumnTheme } from '/src/themes/autumn.js';
+import { buildRows } from '/src/layers/furniture/parcels.js';
+import { treePrototype } from '/src/models/treeKit.js';
+import { createFoliageMaterial } from '/src/materials/foliageMaterial.js';
+import { TREE_VARIANTS } from '/src/themes/default.js';
 import { createLocalFrame } from '/src/core/tileMath.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -63,21 +67,64 @@ const hedges = [
   { kind: 'hedge', path: [{ x: -80, z: -20 }, { x: 80, z: -20 }] },
   { kind: 'hedge', path: [{ x: 10, z: -60 }, { x: 30, z: -35 }, { x: 60, z: -30 }, { x: 90, z: -55 }] },
   { kind: 'hedge', path: [{ x: -20, z: 0 }, { x: -12, z: 0 }] },
-  { kind: 'lowHedge', path: [{ x: -80, z: -8 }, { x: 60, z: -8 }] },
+  { kind: 'hedge', path: [{ x: -80, z: -8 }, { x: 60, z: -8 }] },
 ];
-const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true });
+layer.THREE = THREE;
+layer.group = new THREE.Group();
+layer.linear = new Map();
+layer.material = createFurnitureMaterial(THREE);
+layer.foliageMaterial = createFurnitureMaterial(THREE, { foliage: true });
+scene.add(layer.group);
+const buffers = { hedge: createProfileBuffer(), vineRow: createProfileBuffer() };
 for (const { kind, path } of hedges) {
-  const buffer = createProfileBuffer();
-  layer._appendHedgerow(buffer, kind, path, flat);
-  const geometry = toColoredGeometry(THREE, buffer, { flat: true });
-  if (geometry) scene.add(new THREE.Mesh(geometry, material));
+  layer._appendHedgerow(buffers[kind], kind, path, flat);
 }
+// Rangs de vigne : une parcelle, par la vraie pose (`buildRows`).
+layer.bubble.surfaceElevationAtLocal = flat;
+layer.bubble.verticalScale = 1;
+layer.counts = { rows: 0, vineRows: 0 };
+layer._clipOffRoad = (path) => [path];
+layer.instanced = new Map();
+layer._position = new THREE.Vector3();
+layer._quaternion = new THREE.Quaternion();
+layer._axis = new THREE.Vector3(0, 1, 0);
+layer._scale = new THREE.Vector3();
+layer._matrix = new THREE.Matrix4();
+layer.geometries = {};
+layer.lampGlassGeometries = {};
+layer.lampGlassMeshes = new Map();
+const placements = new Map([['vineStock', []]]);
+const parcel = [{ x: -45, z: -15 }, { x: -24, z: -15 }, { x: -24, z: 3 }, { x: -45, z: 3 }];
+buildRows(layer, { buffers, placements, sampleElevation: flat }, parcel, { x: -34.5, z: -6 }, 'vineyard', { x: 0, z: 0 });
+layer._applyInstances('vineStock', placements.get('vineStock'));
+for (const [kind, buffer] of Object.entries(buffers)) layer._applyLinear(kind, buffer);
+
+// Témoins : le buisson des arbres, ce à quoi la haie doit ressembler.
+const foliage = createFoliageMaterial({ THREE, map: null, uprightNormals: true, cacheKey: "banc-buisson" });
+TREE_VARIANTS.map((v, i) => [v, i]).filter(([v]) => v.kind === 'bushy' || v.kind === 'bramble').slice(0, 3).forEach(([variant, index], n) => {
+  const bush = new THREE.Mesh(treePrototype(variant, index, theme.trees.volume).toGeometry(THREE, 'tree-volume'), foliage);
+  bush.scale.setScalar(1.9);
+  bush.position.set(-9 + n * 3, 0, -15);
+  scene.add(bush);
+});
+
+// Phare : `?nuit` éteint le jour et pose une lampe sur la caméra.
+const lamp = new THREE.PointLight(0xfff0d0, 0, 40, 1.4);
+if (new URLSearchParams(location.search).has('nuit')) {
+  for (const light of scene.children) if (light.isHemisphereLight) light.intensity = 0.12;
+  sun.intensity = 0;
+  lamp.intensity = 40;
+  scene.background.set(0x101826);
+  scene.fog.color.set(0x101826);
+}
+scene.add(lamp);
 
 const state = { x: 0, y: 1.7, z: 12, lookX: 0, lookZ: -20, lookY: 1 };
 
 function render() {
   camera.position.set(state.x, state.y, state.z);
   camera.lookAt(state.lookX, state.lookY, state.lookZ);
+  lamp.position.copy(camera.position);
   renderer.render(scene, camera);
   return { ...state };
 }

@@ -161,6 +161,17 @@ const FALLBACK_ALBEDO = [0.18, 0.17, 0.15];
 
 
 /** Fabrique du matériau de terrain. Un seul matériau pour toute la bulle. */
+/**
+ * La culture dont l'inter-rang se peint de près (`cropNear`) et sa couleur.
+ * Une seule à la fois : le sol tient dans le plafond d'uniformes des GPU
+ * mobiles, et une entrée par culture le dépasserait.
+ */
+function cropNearOf(look) {
+  const [kind, albedo] = Object.entries(look.cropNear?.albedo ?? {})[0] ?? [];
+  const index = CROP_KINDS.indexOf(kind);
+  return index >= 0 ? { index, albedo } : null;
+}
+
 export class TerrainMaterialFactory {
   /**
    * @param {Object} options
@@ -340,6 +351,8 @@ export class TerrainMaterialFactory {
       // La lame d'eau (w) ne dépend pas du pays : elle reste.
       uniform.set(...scale(base, wash.farmland), uniform.w);
     });
+    const near = cropNearOf(this.look);
+    if (near) this._uniforms.uCropNear.value.set(...scale(near.albedo, wash.farmland), near.index);
   }
 
   /**
@@ -576,6 +589,9 @@ export class TerrainMaterialFactory {
             )
         ),
       },
+      // Le sol entre les rangs vu de près, et dans w sa culture (-1 : aucune).
+      uCropNear: { value: new THREE.Vector4(...(cropNearOf(look)?.albedo ?? [0, 0, 0]), cropNearOf(look)?.index ?? -1) },
+      uCropNearRange: { value: new THREE.Vector2(...(look.cropNear?.rangeM ?? [1e6, 1e6 + 1])) },
       // L'eau ne se mélange pas aux autres matières : là où la carte le dit,
       // elle remplace tout — couleur, grain, relief.
       uWaterAlbedo: {
@@ -675,7 +691,6 @@ export class TerrainMaterialFactory {
            varying vec3 vScenePos;
            varying vec3 vSceneNormal;
            varying float vGrain;
-           varying float vSteep;
            varying float vShell;
            varying float vRockFill;
            uniform vec2 uDetailRange;
@@ -688,6 +703,10 @@ export class TerrainMaterialFactory {
            uniform float uUnclassified;
            uniform vec2 uEdgeJitter;
            uniform vec4 uCropLook[${CROP_KINDS.length}];
+           uniform vec4 uCropNear;
+           uniform vec2 uCropNearRange;
+           // Part de la couleur de loin d'une culture, decidee par la distance.
+           float gCropFar = 1.0;
            uniform vec3 uSurfaceAlbedo[${SURFACE_KINDS.length}];
            uniform vec3 uSurfaceTerms[${SURFACE_KINDS.length}];
            uniform vec4 uSurfacePatch[${SURFACE_KINDS.length}];
@@ -794,7 +813,8 @@ export class TerrainMaterialFactory {
              // d'eau, et elles seules.
              int crop = int(label) - ${CROP_LABEL_BASE} - 1;
              if (crop >= 0 && crop < ${CROP_KINDS.length}) {
-               albedo = uCropLook[crop].rgb;
+               float cropFar = crop == int(uCropNear.w) ? gCropFar : 1.0;
+               albedo = mix(uCropNear.rgb, uCropLook[crop].rgb, cropFar);
                standing = uCropLook[crop].a;
              }
              isWater = id == ${WATER_ID}.0 ? 1.0 : 0.0;
@@ -1001,6 +1021,7 @@ export class TerrainMaterialFactory {
              float dist = distance(vScenePos, cameraPosition);
              float far = smoothstep(uDetailRange.x, uDetailRange.y, dist);
              gCanopyFar = smoothstep(uCanopyRange.x, uCanopyRange.y, dist);
+             gCropFar = smoothstep(uCropNearRange.x, uCropNearRange.y, dist);
              float inside = uCanopyInside.x * (1.0 - smoothstep(uCanopyInside.z, uCanopyInside.w, cameraPosition.y - uCanopyInside.y));
              gCanopy = mix(1.0, gCanopyFar, inside);
 
@@ -1086,15 +1107,9 @@ export class TerrainMaterialFactory {
              // roche, ca donne une herbe sombre — et c'est ce qu'on lisait sur
              // une paroi, la carte plane n'ayant pu y poser que de l'herbe
              // etiree. La pente, elle, decrit la paroi.
-             // Limite nette, comme entre deux matieres de la carte : un
-             // fondu sur la pente salissait l'herbe du haut de la paroi.
-             // Le seuil coupe la pente interpolee a mi-intervalle ; fwidth
-             // ne fait qu'en lisser le pixel.
-             float rockEdge = max(fwidth(vSteep), 1e-4);
-             float rock = smoothstep(0.5 - rockEdge, 0.5 + rockEdge, vSteep);
-             // Facette comblee (rockFill.js) : retenue seulement si elle est
-             // raide elle-meme, la marque deborde sur les triangles voisins.
-             rock = max(rock, step(0.5, vRockFill) * step(uRockFillStart, 1.0 - abs(gFacet.y)));
+             // Decidee par triangle entier (rockFill.js) : ses trois sommets
+             // marques, et sa facette dessinee encore raide.
+             float rock = step(0.999, vRockFill) * step(uRockFillStart, 1.0 - abs(gFacet.y));
              rock *= uRockStrength * (1.0 - gWater);
              // Pas d'accent grave ici : literal de gabarit. La roche du
              // socle, telle que setRegion l'a deja teintee par la geologie du
@@ -1157,7 +1172,7 @@ export class TerrainMaterialFactory {
              vec3 worldNormal = vSceneNormal;
              float grainFade = vGrain > 0.0 ? lowPolyFade(vScenePos, cameraPosition, uGrainFadeM.x, uGrainFadeM.y) : 0.0;
              // Le couvert releve se lit par ses facettes, comme la roche.
-             float facet = max(max(grainFade, max(vSteep, vRockFill)), vShell);
+             float facet = max(max(grainFade, step(0.999, vRockFill) * step(uRockFillStart, 1.0 - abs(gFacet.y))), vShell);
              if (facet > 0.0) {
                vec3 flatNormal = gFacet;
                if (dot(flatNormal, vSceneNormal) < 0.0) flatNormal = -flatNormal;

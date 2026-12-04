@@ -29,7 +29,7 @@ import { defaultTheme } from '../themes/default.js';
 import { Kit, polygonPoints, ROTOR_SPIN_ATTRIBUTE } from '../models/kit.js';
 import { radioMast } from '../models/radioMast.js';
 import { treePrototype } from '../models/treeKit.js';
-import { installGroundGrain, GROUND_GRAIN_ATTRIBUTE, createWindUniforms, installFoliageWind } from '../materials/foliageMaterial.js';
+import { installGroundGrain, GROUND_GRAIN_ATTRIBUTE, createWindUniforms, installFoliageWind, installFoliageLighting } from '../materials/foliageMaterial.js';
 
 export { Kit, polygonPoints, ROTOR_SPIN_ATTRIBUTE };
 
@@ -1728,17 +1728,10 @@ export const FURNITURE_BUILDERS = {
     return k;
   },
 
-  /**
-   * Pied de vigne : un cep tordu et sa frondaison, à poser en rang.
-   *
-   * Un vignoble ne se reconnaît pas à ses ceps mais à ses **rangs** — d'où le
-   * profil `vineRow`, qui les relie. Le cep n'est là que pour donner le grain
-   * du rang quand on passe à trois mètres.
-   */
+  /** Pied de vigne : le bâton qui relie le feuillage d'un rang (`vineRow`) au sol. */
   vineStock(C = DEFAULT_COLORS) {
     const k = new Kit(C);
-    k.cylinder({ radiusBottom: 0.07, radiusTop: 0.05, height: 0.5, radial: 5, color: C.vineWood });
-    k.cylinder({ radiusBottom: 0.32, radiusTop: 0.2, height: 0.55, radial: 6, y: 0.45, color: C.vineLeaf, colorTop: C.leafSpring });
+    k.cylinder({ radiusBottom: 0.06, radiusTop: 0.05, height: 0.65, radial: 5, color: C.vineWood });
     return k;
   },
 };
@@ -1768,14 +1761,8 @@ export const TRAFFIC_LENS_REACH_M = 0.2;
  */
 const profilesFor = (C) => ({
   /**
-   * Haie de bocage : 1,8 m, épaule à mi-hauteur, dessus arrondi.
-   *
-   * La section n'est plus symétrique : une haie taillée des deux côtés à
-   * l'identique se lit comme un tube extrudé, ce qu'elle est. Un flanc plus
-   * ouvert que l'autre et une crête décalée cassent la lecture, mais aucune
-   * section fixe ne suffit à la défaire — c'est `hedgeGeometry` qui s'en
-   * charge : il module cette section en hauteur et en largeur le long du tracé,
-   * et la facette.
+   * Haie de bocage : 1,8 m. La section n'est que le gabarit (largeur, hauteur,
+   * couleurs) des lobes de feuillage de `appendFoliageRow`.
    */
   hedge: [
     { across: -0.5, up: 0, color: C.leafDeep },
@@ -1787,30 +1774,13 @@ const profilesFor = (C) => ({
     { across: 0.52, up: 0, color: C.leafDeep },
   ],
 
-  /**
-   * Haie basse de ronces et de fougères : 0,7 m, très ouverte. Modulée comme la
-   * haie de bocage (`hedgeGeometry`).
-   *
-   * C'est ce qui borde la plupart des chemins et des fossés en vrai, et sa
-   * seule existence corrige le défaut le plus visible du bocage procédural :
-   * toutes les limites y avaient la même hauteur, donc le paysage était
-   * compartimenté partout à hauteur d'homme.
-   */
-  lowHedge: [
-    { across: -0.62, up: 0, color: C.leafDeep },
-    { across: -0.5, up: 0.42, color: C.bramble },
-    { across: -0.1, up: 0.72, color: C.fern },
-    { across: 0.34, up: 0.5, color: C.bramble },
-    { across: 0.55, up: 0, color: C.leafDeep },
-  ],
-
-  /** Rang de vigne : le feuillage tendu entre deux ceps, sur son fil. */
+  /** Rang de vigne : un feuillage continu, décollé du sol. */
   vineRow: [
-    { across: -0.28, up: 0.35, color: C.leafDeep },
+    { across: -0.28, up: 0.35, color: C.vineLeafDeep },
     { across: -0.34, up: 0.9, color: C.vineLeaf },
-    { across: 0, up: 1.25, color: C.leafSpring },
+    { across: 0, up: 1.25, color: C.vineLeafLight },
     { across: 0.34, up: 0.9, color: C.vineLeaf },
-    { across: 0.28, up: 0.35, color: C.leafDeep },
+    { across: 0.28, up: 0.35, color: C.vineLeafDeep },
   ],
 
   /**
@@ -1966,8 +1936,8 @@ const rockCutFor = (C) => ({
 
 /**
  * Grain low poly du muret de pierre sèche (`facetJitter`) : hauteur et
- * épaisseur relatives, débattement de l'axe en mètres. Plus discret que celui
- * de la haie : c'est un ouvrage appareillé.
+ * épaisseur relatives, débattement de l'axe en mètres. Discret : c'est un
+ * ouvrage appareillé.
  */
 const DRY_STONE_WALL_GRAIN = { up: [0.94, 1.06], across: [0.92, 1.08], lateral: [-0.04, 0.04] };
 
@@ -2022,8 +1992,8 @@ export function stoneFurnitureItems(colors = defaultTheme.furniture.colors) {
  * Seuls les tons de pierre et de roche bougent (`STONE_TONES`), la mousse non :
  * les sections balayées qui en sont faites (muret de pierre sèche, mur de
  * soutènement, paroi de déblai) et les formes du catalogue en pierre
- * (`stoneFurnitureItems` : calvaire, lavoir, moulin, rochers…) changent. Le
- * bâti ne lit pas la géologie.
+ * (`stoneFurnitureItems` : calvaire, lavoir, moulin, rochers…) changent. Du
+ * bâti, seuls l'église et le château lisent la géologie (`regionalLookFor`).
  *
  * La teinte vient de `stoneTintFor`, la même que le shader de terrain applique
  * à la roche : un causse blanc porte des murets, des calvaires et des rochers
@@ -2138,7 +2108,7 @@ export function createLampGlassMaterial(THREE) {
  * à même un champ y suivent le grain low poly du sol par leur géométrie
  * (`setGroundGrain`) : un programme à part coûtait une compilation de plus.
  */
-export function createFurnitureMaterial(THREE) {
+export function createFurnitureMaterial(THREE, { foliage = false } = {}) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   material.name = 'furniture';
   // Vent du feuillage, pesé par sommet (`setWindSway`) : seules les plantes
@@ -2149,7 +2119,13 @@ export function createFurnitureMaterial(THREE) {
   material.onBeforeCompile = (shader) => {
     installGroundGrain(shader, THREE, { perInstance: true });
     installFoliageWind(shader, wind, { weightAttribute: WIND_SWAY_ATTRIBUTE });
+    if (foliage) installFoliageLighting(shader, THREE);
   };
+  // Les rangs de feuillage (haies, vignes) s'éclairent comme les buissons.
+  if (foliage) {
+    material.name = 'furniture-foliage';
+    material.customProgramCacheKey = () => 'furniture-foliage';
+  }
   // Sans l'attribut, une géométrie ne prend ni grain ni vent, quelle que soit la valeur générique laissée par un autre programme.
   material.defaultAttributeValues = { [GROUND_GRAIN_ATTRIBUTE]: [0, 0], [WIND_SWAY_ATTRIBUTE]: [0] };
   return material;

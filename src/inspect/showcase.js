@@ -111,7 +111,6 @@ const TRANSLATIONS = {
     almond: 'Amanderaie',
     lavender: 'Lavande',
     fallow: 'Jachère (labour)',
-    root_crop: 'Betterave, pomme de terre',
     rice: 'Riz',
     greenhouse: 'Serre',
     cotton: 'Coton',

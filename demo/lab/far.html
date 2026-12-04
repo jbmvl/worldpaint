@@ -28,6 +28,7 @@
  *   await farLab.set({ far: 0 })                    // sans le lointain, pour comparer
  *   await farLab.set({ x: 900 })                    // l'observateur change de tuile
  *   await farLab.set({ matrix: 'garrigue' })        // couleur du pays
+ *   await farLab.set({ cover: true })               // bois, rivière étroite et lac calculés
  *   await farLab.set({ wood: 'conifer_forest' })    // un mot de matrice imposé : le relief entier boisé
  *   farLab.info()
  *
@@ -39,6 +40,7 @@
  * voir son bord.
  */
 import * as THREE from 'three';
+import { PbfReader, PbfWriter } from 'pbf';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { createWorld, autumnTheme } from '/src/index.js';
 import { ElevationField } from '/src/core/elevationField.js';
@@ -103,7 +105,74 @@ renderer.setSize(innerWidth, innerHeight);
 document.body.appendChild(renderer.domElement);
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 40000);
 
-const state = { relief: 'montagne', far: 31, x: 0, z: 0, yawDeg: 40, pitchDeg: 4, height: 30, hour: 15, matrix: null, wood: null, dx: 0, dz: 0 };
+/**
+ * Tuiles d'occupation du sol calculées, au zoom du MNT lointain : un bois à
+ * lisière découpée à mi-versant, une rivière plus étroite qu'une maille au fond
+ * de la vallée et un lac. Les entités ne portent que ce que `farCover` lit.
+ */
+function syntheticCover(zoom) {
+  const extent = 4096;
+  const feature = (ring, properties, type = 3) => {
+    const writer = new PbfWriter();
+    let px = 0, py = 0;
+    ring.forEach(([x, y], i) => {
+      if (i < 2) writer.writeVarint(i === 0 ? 9 : ((ring.length - 1) << 3) | 2);
+      writer.writeSVarint(x - px);
+      writer.writeSVarint(y - py);
+      px = x; py = y;
+    });
+    const commands = writer.finish();
+    const framed = new PbfWriter();
+    framed.writeVarint(commands.length);
+    const head = framed.finish();
+    const bytes = new Uint8Array(head.length + commands.length);
+    bytes.set(head);
+    bytes.set(commands, head.length);
+    return { type, properties, _pbf: new PbfReader(bytes), _geometry: 0 };
+  };
+  const layer = (features) => ({ extent, length: features.length, feature: (i) => features[i] });
+  return {
+    zoom,
+    dispose() {},
+    async load(x, y) {
+      const at = (lx, lz) => {
+        const p = frame.toLngLat(lx, lz);
+        const n = 2 ** zoom, rad = (p.lat * Math.PI) / 180;
+        return [
+          Math.round((((p.lng + 180) / 360) * n - x) * extent),
+          Math.round((((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n - y) * extent),
+        ];
+      };
+      const axis = (z) => 700 * Math.sin(z / 2600);
+      const band = (from, to) => {
+        const left = [], right = [];
+        for (let z = -30000; z <= 30000; z += 100) {
+          left.push(at(axis(z) + from(z), z));
+          right.push(at(axis(z) + to(z), z));
+        }
+        return [...left, ...right.reverse()];
+      };
+      const ragged = (base, phase) => (z) => base + 350 * Math.sin(z / 610 + phase) + 180 * Math.sin(z / 233 + 2 * phase);
+      const lake = Array.from({ length: 48 }, (_, k) => {
+        const a = (k / 48) * Math.PI * 2;
+        return at(axis(-5000) + 650 * Math.cos(a), -5000 + 1100 * Math.sin(a));
+      });
+      return {
+        x, y, z: zoom,
+        tile: { layers: {
+          landcover: layer([
+            feature(band(ragged(900, 0), ragged(2600, 1.7)), { class: 'wood' }),
+            feature(band(ragged(-2600, 3.1), ragged(-1100, 4.4)), { class: 'wood' }),
+          ]),
+          waterway: layer([feature(Array.from({ length: 601 }, (_, k) => at(axis(k * 100 - 30000), k * 100 - 30000)), { class: 'river' }, 2)]),
+          water: layer([feature(band(() => -35, () => 35), { class: 'river' }), feature(lake, { class: 'lake' })]),
+        } },
+      };
+    },
+  };
+}
+
+const state = { cover: false, relief: 'montagne', far: 31, x: 0, z: 0, yawDeg: 40, pitchDeg: 4, height: 30, hour: 15, matrix: null, wood: null, dx: 0, dz: 0 };
 let world = null;
 let scene = null;
 let built = null;
@@ -125,12 +194,13 @@ async function build() {
     vector: state.wood ? { tiles: ['vide/{z}/{x}/{y}'], maxZoom: 14, fetchTile: async () => new Response(new ArrayBuffer(0)) } : undefined,
   });
   if (state.wood) world.setRegionWord('matrix', state.wood);
-  built = `${state.relief}/${state.far}/${state.wood}`;
+  if (state.cover) world.composer.far?.setCoverSource(syntheticCover(10));
+  built = `${state.relief}/${state.far}/${state.wood}/${state.cover}`;
 }
 
 async function set(patch = {}) {
   Object.assign(state, patch);
-  if (built !== `${state.relief}/${state.far}/${state.wood}`) await build();
+  if (built !== `${state.relief}/${state.far}/${state.wood}/${state.cover}`) await build();
   const c = world.composer;
   const at = frame.toLngLat(state.x, state.z);
   await world.setCenter(at.lng, at.lat);

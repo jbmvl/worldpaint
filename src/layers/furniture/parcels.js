@@ -16,7 +16,7 @@ import { finishGeneration } from '../../core/generationSteps.js';
 import { lngToTileX, latToTileY } from '../../core/tileMath.js';
 import { boundaryForMatrix } from '../../core/regionInterpretation.js';
 import { appendProfile, resamplePath } from '../ribbonGeometry.js';
-import { HEDGE_SAMPLE_M, hedgeFacets } from '../hedgeGeometry.js';
+import { HEDGE_SAMPLE_M, appendFoliageRow, distanceAlong, hedgeFacets, hedgeStyleFor } from '../hedgeGeometry.js';
 import { pointInAreas, ringsOf } from '../settlement.js';
 import { clipOutsideCorridor, inCorridor, pushOutsideCorridor } from '../roadCorridor.js';
 import { BARBED_WIRE_HEIGHTS, GREENHOUSE_BASE_LENGTH_M, STADIUM_PITCH_M } from '../furnitureKit.js';
@@ -31,12 +31,12 @@ import {
   ringCentroid,
   scatterInRing,
   pointInRing,
-  ringInteriorPoint,
+  parcelCropLook,
+  cropOf,
   ROW_CROPS,
   WOOD_PILE_EDGE_MIN,
   farmingWordFor,
   orchardPlantationFor,
-  statedCrop,
 } from '../furniturePlacement.js';
 import {
   BOUNDARY_SAMPLE_M,
@@ -64,18 +64,10 @@ export const ROW_CROP_RADIUS_M = FURNITURE_RADIUS_M;
 export const ORCHARD_RADIUS_M = UNDERSTORY_FAR_M + DECOR_STABLE_RADIUS_M - NEAR_M;
 /** Sel de la taille des citrouilles. */
 const PUMPKIN_SCALE_SALT = 941;
-/** Sel du facettage du feuillage de vigne (`hedgeGeometry.hedgeFacets`) : pas de `style` comme la haie, donc un sel dédié. */
-const VINE_ROW_FACET_SALT = 733;
 /** Sel du facettage du feuillage de lavande — distinct de celui de la vigne, sinon les deux rangs ondulent à l'identique. */
 const LAVENDER_ROW_FACET_SALT = 829;
-/**
- * Part des parcelles de vigne conduites sans échalas visible : le rang de
- * feuillage reste, mais aucun cep ne le domine — une conduite basse, sans
- * structure apparente, qu'on croise aussi souvent qu'un rang palissé.
- */
-const VINE_UNSTAKED_SHARE = 0.3;
-/** Sel du tirage qui décide si une parcelle de vigne porte des ceps visibles. */
-const VINE_UNSTAKED_SALT = 761;
+/** Pieds dessinés à chaque bout d'un rang de vigne : plus loin, le feuillage les cache. */
+const VINE_STAKES_PER_END = 3;
 const ORCHARD_SPECIES_SALT = 769;
 
 /**
@@ -185,17 +177,10 @@ export function* buildParcelsSteps(layer, context, builtUp) {
 
       const steepness = layer._steepnessAt(centre.x, centre.z);
       const variant = randomAt(frame, centre.x, centre.z, 7);
-      // La culture n'est **pas tirée ici** : elle est lue dans la carte des
-      // cultures, qui l'a tirée une fois pour toutes et que lisent aussi le
-      // shader de terrain et `cropLayer`. Le mobilier s'en sert pour savoir
-      // qu'un champ en culture ne se clôt pas et qu'on n'y sème pas de bottes
-      // de foin — et il aurait été absurde qu'il en décide autrement que ce
-      // qui pousse effectivement dessus. Le centre des sommets d'une grande
-      // parcelle concave tombe souvent hors d'elle : la carte se lit alors en
-      // un point intérieur tiré de la seule forme, jamais sous l'observateur.
-      const probe = ringInteriorPoint(local, centre);
-      let crop = statedCrop(properties) ?? layer.groundClass?.cropAt?.(probe.x, probe.z) ?? null;
-      const look = layer.groundClass?.cropLookAt?.(probe.x, probe.z) ?? null;
+      // La même que celle peinte au sol : un champ en culture ne se clôt pas et
+      // ne reçoit pas de bottes de foin.
+      const look = parcelCropLook(frame, properties, centre, layer.region?.farming, layer.theme.cropStages);
+      let crop = cropOf(look);
 
       // La serre n'a pas de case dans `CROP_KINDS` : un champ
       // qui y retombe en labour est retiré du tirage de l'assolement pour
@@ -267,7 +252,7 @@ export function* buildParcelsSteps(layer, context, builtUp) {
   // coupe au loin, pas au hasard de l'ordre des tuiles.
   rowParcels.sort((a, b) => a.distance - b.distance || a.centre.x - b.centre.x || a.centre.z - b.centre.z);
   for (const { local, centre, crop } of rowParcels) {
-    if (crop !== 'orchard' && layer.counts.rows >= FURNITURE_LIMITS.vineRows) continue;
+    if (rowsFull(layer, crop)) continue;
     yield* buildRowsSteps(layer, context, local, centre, crop, here);
   }
   placeOrchardTrees(layer, context, here);
@@ -429,7 +414,7 @@ export function* appendParcelBoundarySteps(layer, buffers, placements, kind, rin
     // courbe, faute des quinze centimètres de garde que le refoulement laisse.
     const kept = clipOutsideCorridor(pushed, layer._infraIndex, 0, { minLength: BOUNDARY_MIN_LENGTH_M });
     for (const path of kept.flatMap(openSides)) {
-      if (kind === 'hedge' || kind === 'lowHedge') {
+      if (kind === 'hedge') {
         layer._appendHedgerow(buffers[kind], kind, path, sampleElevation);
         placed++;
         continue;
@@ -467,6 +452,12 @@ export function* appendParcelBoundarySteps(layer, buffers, placements, kind, rin
   return placed;
 }
 
+/** Plafond des tronçons de rang atteint (lavande, serres) ; vigne et verger n'en ont pas. */
+function rowsFull(layer, crop) {
+  if (crop === 'orchard' || crop === 'vineyard') return false;
+  return layer.counts.rows >= FURNITURE_LIMITS.plantedRows;
+}
+
 /**
  * Rangs d'une parcelle plantée en lignes : vigne, lavande et verger.
  *
@@ -476,8 +467,8 @@ export function* appendParcelBoundarySteps(layer, buffers, placements, kind, rin
  * régulières, orientées toutes pareil, qui filent jusqu'au bout de la
  * parcelle. Le semer en vrac donnerait un buisson par-ci par-là ; le semer en
  * rangs donne un vignoble, ou une lavande, même avec la moitié moins de
- * géométrie. Une vigne y ajoute parfois un cep par pied (`vineStock`) ; une
- * lavande n'en a pas besoin, sa haie basse suffit à se faire reconnaître.
+ * géométrie. Une vigne n'a de pieds (`vineStock`) qu'aux bouts de ses rangs ;
+ * une lavande, haie basse posée au sol, n'en a pas.
  *
  * La direction n'est pas tirée au sort : elle vient du **plus long côté** de
  * la parcelle, qui est ce que suit le planteur. Chaque rang est ensuite
@@ -491,18 +482,14 @@ export function buildRows(layer, context, ring, centre, crop, here) {
 
 export function* buildRowsSteps(layer, context, ring, centre, crop, here) {
   const { frame } = layer.bubble;
-  // Le verger n'entre pas dans le plafond des rangs : ses arbres ont le leur.
-  const capped = crop !== 'orchard';
-  if (capped && layer.counts.rows >= FURNITURE_LIMITS.vineRows) return;
+  // Le verger a sa propre portée : ses arbres ont leur plafond.
+  const treed = crop === 'orchard';
+  if (rowsFull(layer, crop)) return;
 
   const { buffers, placements, sampleElevation } = context;
   const angle = principalAngle(ring);
   const dirX = Math.cos(angle);
   const dirZ = Math.sin(angle);
-  // Une parcelle de vigne conduite sans échalas l'est sur toute sa
-  // longueur — pas rang par rang, ce qui ferait alterner cep et sans-cep dans
-  // le même champ.
-  const vineUnstaked = crop === 'vineyard' && randomAt(frame, centre.x, centre.z, VINE_UNSTAKED_SALT) < VINE_UNSTAKED_SHARE;
   const plantation = crop === 'orchard'
     ? orchardPlantationFor(layer.region?.farming, randomAt(frame, centre.x, centre.z, ORCHARD_SPECIES_SALT))
     : null;
@@ -527,7 +514,7 @@ export function* buildRowsSteps(layer, context, ring, centre, crop, here) {
 
   // Les rangs restent sur la grille de la parcelle ; seuls ceux à portée sont
   // posés, du plus proche au plus lointain, pour que le plafond coupe au loin.
-  const reach = reachedRadius(capped ? ROW_CROP_RADIUS_M : ORCHARD_RADIUS_M, layer.bubble);
+  const reach = reachedRadius(treed ? ORCHARD_RADIUS_M : ROW_CROP_RADIUS_M, layer.bubble);
   const uHere = (here.x - centre.x) * dirX + (here.z - centre.z) * dirZ;
   const vHere = -(here.x - centre.x) * dirZ + (here.z - centre.z) * dirX;
   const rows = [];
@@ -537,7 +524,7 @@ export function* buildRowsSteps(layer, context, ring, centre, crop, here) {
   rows.sort((a, b) => Math.abs(a - vHere) - Math.abs(b - vHere) || a - b);
 
   for (const v of rows) {
-    if (capped && layer.counts.rows >= FURNITURE_LIMITS.vineRows) break;
+    if (rowsFull(layer, crop)) break;
     yield;
     const halfSpan = Math.sqrt(reach * reach - (v - vHere) * (v - vHere));
     const fromU = minU + Math.max(0, Math.ceil((uHere - halfSpan - minU) / step)) * step;
@@ -550,7 +537,14 @@ export function* buildRowsSteps(layer, context, ring, centre, crop, here) {
         distance: u - minU,
       });
     }
-    for (const run of contiguousRuns(samples, (s) => pointInRing(ring, s.x, s.z), 3)) {
+    // La parcelle s'efface là où la carte peint une autre culture par-dessus elle.
+    const painted = crop === 'greenhouse' ? 'plough' : crop;
+    const own = (s) => {
+      if (!pointInRing(ring, s.x, s.z)) return false;
+      const other = layer.groundClass?.cropAt?.(s.x, s.z);
+      return !other || other === painted;
+    };
+    for (const run of contiguousRuns(samples, own, 3)) {
       const origin = run[0].distance;
       const rowPath = run.map((s) => ({ x: s.x, z: s.z, distance: s.distance - origin }));
       // Un rang est déjà découpé aux limites du champ ; il lui reste à
@@ -559,30 +553,22 @@ export function* buildRowsSteps(layer, context, ring, centre, crop, here) {
       // découpe d'emprise, qui sonde au mètre, qui s'en charge.
       for (const path of layer._clipOffRoad(rowPath, { minLength: 0 })) {
         if (crop === 'vineyard') {
-          // Rééchantillonné plus fin que le pas du rang (3 m) avant le
-          // balayage : c'est ce même pas fin (`HEDGE_SAMPLE_M`, réemployé
-          // ici faute d'un pas propre à la vigne) qui fixe l'espacement des
-          // arêtes facettées, comme pour une haie.
-          const fine = resamplePath(path, HEDGE_SAMPLE_M);
-          const dense = fine.length >= 2 ? fine : path;
-          const facets = hedgeFacets(frame, dense, VINE_ROW_FACET_SALT);
-          appendProfile(buffers.vineRow, {
-            path: dense,
+          const style = hedgeStyleFor('vineRow', layer.theme.furniture.hedges);
+          const lobes = appendFoliageRow(buffers.vineRow, {
+            frame,
+            foliage: style.foliage,
+            salt: style.salt,
+            path,
             profile: layer.specs.profiles.vineRow,
             sampleElevation,
             lift: -FURNITURE_SINK_M,
-            closed: true,
-            scaleUp: facets.up,
-            scaleAcross: facets.across,
-            lateralJitter: facets.lateral,
-            smoothRadius: Math.round(6 / HEDGE_SAMPLE_M),
+            // La portée tronque le rang : ses lobes suivent la grille de la parcelle.
+            start: origin + distanceAlong(rowPath, path[0]),
           });
-          // Un rang sans échalas (`vineUnstaked`) n'est que ce feuillage : pas
-          // de cep, pas de fil visible au-dessus.
-          if (!vineUnstaked) {
-            for (const stock of spacedAlongPath(path, 1.2, { margin: 0.4 })) {
-              layer._place(placements, 'vineStock', { x: stock.x, z: stock.z, yaw: angle });
-            }
+          // Sous les lobes eux-mêmes : un pied posé ailleurs ne toucherait pas le feuillage.
+          for (const [n, { x, z }] of lobes.entries()) {
+            if (n >= VINE_STAKES_PER_END && n < lobes.length - VINE_STAKES_PER_END) continue;
+            layer._place(placements, 'vineStock', { x, z, limit: Infinity });
           }
         } else if (crop === 'lavender') {
           // Même traitement que le rang de vigne, sur une haie plus basse et
@@ -632,7 +618,8 @@ export function* buildRowsSteps(layer, context, ring, centre, crop, here) {
             });
           }
         }
-        if (capped) layer.counts.rows++;
+        if (crop === 'vineyard') layer.counts.vineRows++;
+        else if (!treed) layer.counts.rows++;
       }
     }
   }

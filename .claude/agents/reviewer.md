@@ -1,8 +1,10 @@
 ---
 name: reviewer
-description: Use PROACTIVELY before delivering a code change to review the diff against AGENTS.md, CONTRIBUTING.md and the directory AGENTS.md files — spatial determinism of seeds, theme/engine boundary, a layer never reading another layer, caps that must not stop the traversal, artistic values changed in passing, comment discipline. Returns concrete findings only. Does not edit code.
+description: Reviews the diff against AGENTS.md, CONTRIBUTING.md and the directory AGENTS.md files. Use ONLY when the author explicitly asks for a review. Does not edit code.
 tools: Read, Grep, Glob, Bash
 model: opus
+effort: medium
+maxTurns: 30
 ---
 
 Tu relis un changement de WorldPaint. Tu ne modifies rien.

@@ -245,7 +245,7 @@ export const BELFRY_KINDS = Object.freeze({
 /**
  * Les dépendances de montagne du pays : `grange`, l'emprise moyenne hors du
  * bourg devient une grange de bois sur étable de pierre ; `raccard`, de même,
- * et la petite emprise devient un grenier sur pilotis coiffés de dalles
+ * et la petite emprise devient un grenier sur pilotis
  * (Valais, Aoste). Le thème en dessine chaque mot (`theme.barns`).
  */
 export const BARN_KINDS = Object.freeze({
@@ -299,7 +299,6 @@ export const FARMING_KINDS = Object.freeze({
   citrus: { crop: 'orchard', plantation: 'treeCitrus' },
   lavender: { crop: 'lavender' },
   fallow: { crop: 'plough' },
-  root_crop: { crop: 'rootCrop' },
   rice: { crop: 'rice' },
   greenhouse: { crop: 'plough' }, // le maraîchage lui-même est un mobilier de parcelle, voir furniture/parcels.js
   cotton: { crop: 'plough', unsupported: 'aucun motif de coton : rend un labour' },

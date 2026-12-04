@@ -33,6 +33,12 @@ test('le raccard est petit et compact, au village comme au pré', () => {
   assert.equal(barnFor({ area: 25, fill: 0.95, builtUp: true }, savoie), null);
 });
 
+test('au village, une petite emprise n’est un raccard que pour une part', () => {
+  const petit = { area: 25, fill: 0.95, draw: 0.8 };
+  assert.equal(barnFor({ ...petit, builtUp: true }, valais), null);
+  assert.equal(barnFor({ ...petit, builtUp: false }, valais), 'raccard');
+});
+
 test('le thème dessine chaque mot de dépendance', () => {
   for (const word of Object.keys(BARN_KINDS)) assert.ok(defaultTheme.barns[word]?.wall, word);
 });
@@ -43,7 +49,7 @@ test('le Valais pose des raccards, la Savoie des granges', () => {
 });
 
 test('un pilotis par angle sous un petit raccard, six sous un long, le sol suivi', () => {
-  const barn = { stilt: [0.5, 0.5, 0.5], slab: [0.6, 0.6, 0.6] };
+  const barn = { stilt: [0.5, 0.5, 0.5] };
   const count = (kit) => kit.positions.length;
   const short = stiltsKit({ cx: 0, cz: 0, angle: 0, long: 2.5, short: 2 }, 2, () => 0, barn);
   const long = stiltsKit({ cx: 0, cz: 0, angle: 0.4, long: 4, short: 2 }, 2, () => 0, barn);

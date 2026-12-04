@@ -165,7 +165,7 @@ function linearPavement(streets) {
  * @param {Object|null} [region] Dossier de région.
  * @param {Array<number[]>|null} [tints] Nuances de façade, facteurs RVB linéaires.
  * @returns {{wall:number[], roof:number[], shutter:number[], shape:string,
- *           pitch:number|undefined, house:boolean, shutters:boolean,
+ *           pitch:number|undefined, house:boolean, shutters:boolean, timber:boolean,
  *           palette:string}}
  */
 export function buildingStyleAt(
@@ -197,6 +197,8 @@ export function buildingStyleAt(
   const house = isHouse({ area, height });
   return {
     wall,
+    // Colombage : le matériau des murs, tiré de la liste du pays ou dit par la palette.
+    timber: (wallWord ?? wallOfBuilding(palette.name)) === 'half_timber',
     roof,
     shutter,
     shape: roofShapeFor(palette, { area, height, seed, variant: randomAt(frame, x, z, 181) }, region?.roofs),

@@ -53,6 +53,12 @@
  * `swallows` montre les hirondelles d'une ligne aérienne tendue à 15 m
  * (portée de 40 m) : posées, ou `swallows` secondes après l'envol ;
  * `aim: 'swallowsPerched'` ou `'swallowsFlying'` les vise.
+ *
+ *   skyLab.set({ balloons: { distance: 95, y: 30 }, pitchDeg: 0 })
+ *   skyLab.set({ balloons: { distance: 42, y: 28, count: 1, first: 2, turn: 0.5 }, height: 1.7, pitchDeg: 36 })
+ *
+ * `balloons` aligne face au regard une montgolfière par motif, bouche à `y`
+ * (`count`, `first`, `spacing`, `turn` pour n'en montrer qu'une partie).
  */
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
@@ -61,6 +67,8 @@ import { applyToneMapping } from '/src/environment/toneMapping.js';
 import { LifeLayer, GULL_SEA_DISTANCE_M } from '/src/layers/lifeLayer.js';
 import { launchFlock } from '/src/layers/starlings.js';
 import { launchSwallows, perchesNear } from '/src/layers/swallows.js';
+import { createBalloonGeometry, BALLOON_PATTERNS } from '/src/models/balloon.js';
+import { defaultTheme } from '/src/themes/default.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(devicePixelRatio);
@@ -112,7 +120,7 @@ function dateForElevation(deg) {
   return new Date(hi);
 }
 
-const state = { sunDeg: 30, lookDeg: 90, pitchDeg: 4, height: 40, weather: null, birds: null, time: 0, clouds: 0, night: null, starlings: null, swallows: null, aim: null, matrix: null, fogRadius: FOG_RADIUS };
+const state = { sunDeg: 30, lookDeg: 90, pitchDeg: 4, height: 40, weather: null, birds: null, time: 0, clouds: 0, night: null, starlings: null, swallows: null, aim: null, matrix: null, fogRadius: FOG_RADIUS, balloons: null };
 const life = new LifeLayer({ THREE, scene, bubble: null });
 for (const mesh of life._balloonMeshes) mesh.visible = false;
 life._balloonsVisible = false;
@@ -148,6 +156,28 @@ wireLine.position.x = wireShift;
   scene.add(wireLine);
 }
 
+const balloons = new THREE.Group();
+scene.add(balloons);
+for (const [i, pattern] of BALLOON_PATTERNS.entries()) {
+  const [colorA, colorB] = defaultTheme.life.balloonColors[i];
+  const geometry = createBalloonGeometry(THREE, { radius: 8, height: 20, colorA, colorB, basket: defaultTheme.life.balloonBasket, pattern });
+  balloons.add(new THREE.Mesh(geometry, life.balloonMaterial));
+}
+
+/** La rangée de montgolfières face au regard : col à `y`, à `distance`. */
+function placeBalloons(yaw) {
+  balloons.visible = !!state.balloons;
+  if (!state.balloons) return;
+  const { distance = 70, y = 40, count = balloons.children.length, first = 0, spacing = 20, turn = 0 } = state.balloons;
+  balloons.children.forEach((mesh, i) => {
+    const k = i - first;
+    mesh.visible = k >= 0 && k < count;
+    const side = (k - (count - 1) / 2) * spacing;
+    mesh.position.set(Math.sin(yaw) * distance + Math.cos(yaw) * side, y, -Math.cos(yaw) * distance + Math.sin(yaw) * side);
+    mesh.rotation.y = turn;
+  });
+}
+
 function render() {
   const date = dateForElevation(state.sunDeg);
   const palette = (state.matrix && skyPaletteFor(state.matrix)) || DEFAULT_SKY_PALETTE;
@@ -159,6 +189,7 @@ function render() {
   const pitch = (state.pitchDeg * Math.PI) / 180;
   camera.position.set(0, state.height, 0);
   camera.lookAt(Math.sin(yaw) * Math.cos(pitch), state.height + Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+  placeBalloons(yaw);
   env.followCamera(camera);
   env._trafficTime = state.time;
   env.advance(0, camera.position);

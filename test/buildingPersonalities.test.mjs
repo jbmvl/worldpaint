@@ -122,3 +122,25 @@ test('le château crénelé du pays perd son toit et couronne ses murs comme ses
   assert.equal(outer(crown(ring.slice().reverse())),outer(kit),'quel que soit le sens de parcours');
   assert.equal(crown(ring.slice().reverse()).positions.length,kit.positions.length);
 });
+
+test('l’église et le château par défaut prennent la pierre et la couverture du pays', async () => {
+  const { regionalLookFor } = await import('../src/layers/buildingLayer.js');
+  const { townPaletteFor } = await import('../src/layers/townStyle.js');
+  const { defaultTheme } = await import('../src/themes/default.js');
+  const plain=personalityLookFor('castle');
+  const aosta={stone:'schist',building:'dark_stone_stone_slab'};
+  const look=regionalLookFor('castle',aosta);
+  assert.deepEqual(look.wall,plain.wall.map((c,i)=>c*defaultTheme.stones.schist[i]));
+  assert.deepEqual(look.roof,townPaletteFor(defaultTheme.towns,aosta).roof);
+  assert.equal(look.towers,plain.towers);
+  assert.equal(regionalLookFor('castle',aosta),look,'mémorisé par pays');
+  assert.equal(regionalLookFor('castle',{stone:'limestone',building:'light_stone_thatch'}),plain,'pas de chaume sur un château');
+  assert.equal(regionalLookFor('castle',{stone:'limestone',building:'whitewash_terrace'}),plain,'ni de terrasse');
+  assert.ok(regionalLookFor('castle',{stone:'chalk'}).wall.every((c)=>c<=1),'la craie éclaircit sans dépasser le blanc');
+  assert.equal(regionalLookFor('rampart',aosta),personalityLookFor('rampart'),'l’enceinte ne change pas');
+  const church=regionalLookFor('church',aosta);
+  assert.deepEqual([church.wall,church.roof],[look.wall,look.roof]);
+  assert.deepEqual([church.spire.wall,church.spire.roof,church.spire.form],[look.wall,look.roof,'spire'],'la flèche suit la nef');
+  assert.equal(regionalLookFor('church',{...aosta,belfry:'bulb'}).wall[0],regionalLookFor('church',{belfry:'bulb'}).wall[0],'un clocher du pays garde ses couleurs');
+  assert.equal(regionalLookFor('mosque',aosta),personalityLookFor('mosque'),'la mosquée ne change pas');
+});

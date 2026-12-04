@@ -817,7 +817,7 @@ export class WorldComposer {
         blocked: (x, z) => { const surface = this.groundClass.surfaceAt(x, z); return surface === 'water' || surface === 'wetland'; },
       } : null;
       if (!await rebuild(this.buildings, 'batiments', this.vectorTiles, near, here, {
-        roadIndex: this.roads.index, builtUp, infill,
+        roadIndex: this.roads.index, builtUp, places, infill,
         // La famille des baies lit la matière sous le bâtiment : `pavement` en ville, `bare` en zone d'activité.
         surfaceAt: (x, z) => this.groundClass.surfaceAt(x, z),
       })) return false;

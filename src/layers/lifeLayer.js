@@ -15,7 +15,7 @@
  *   `RAPTOR_SLOPE_THRESHOLD`, `RAPTOR_ELEVATION_M`), une mouette au bord de la
  *   mer (`setSeaDistance`, `GULL_SEA_DISTANCE_M`) ;
  * - des **montgolfières**, plus haut et bien plus lentement, chacune avec ses
- *   deux couleurs propres ;
+ *   deux couleurs et son motif de toile (`models/balloon.js`) ;
  * - la nuit, des passages de **chauves-souris** (`batFlight.js`), qui suivent
  *   l'observateur comme les oiseaux, et des **lucioles** dans les bois
  *   (`fireflies.js`), ancrées au sol ;
@@ -54,6 +54,7 @@
 
 import { defaultTheme } from '../themes/default.js';
 import { Kit } from '../models/kit.js';
+import { BALLOON_PATTERNS, createBalloonGeometry } from '../models/balloon.js';
 import { hashUnit } from '../core/groundSeed.js';
 import { batAt, batPassAt, buildBats, createBatGeometry } from './batFlight.js';
 import { fireflyAt, sowFireflies, FIREFLY_MAX, FIREFLY_RESOW_M } from './fireflies.js';
@@ -342,73 +343,6 @@ export const BALLOON_BOB_M = 2.2;
 export const BALLOON_BOB_HZ = 0.045;
 /** Vitesse de rotation propre, en radians par seconde — une nacelle tourne lentement sur elle-même en vol. */
 export const BALLOON_SPIN_RAD_S = 0.05;
-/** Fuseaux (gores) de l'enveloppe, en couleurs alternées. */
-const BALLOON_PANELS = 10;
-/** Anneaux verticaux échantillonnés le long du profil. */
-const BALLOON_RING_STEPS = 12;
-
-/**
- * Profil de l'enveloppe (rayon relatif, 0 à 1) par hauteur relative (0 au
- * col, 1 au sommet) — un ballon plutôt qu'une sphère : évasé vite, arrondi au
- * sommet, resserré à un col étroit où s'attachent les suspentes.
- */
-const BALLOON_PROFILE = [
-  { y: 0, r: 0.08 },
-  { y: 0.1, r: 0.52 },
-  { y: 0.32, r: 0.92 },
-  { y: 0.58, r: 1 },
-  { y: 0.82, r: 0.72 },
-  { y: 0.97, r: 0.28 },
-  { y: 1, r: 0.02 },
-];
-
-/** Rayon relatif du profil à une hauteur relative donnée. Fonction pure. */
-export function balloonRadiusAt(t) {
-  let i = 0;
-  while (i < BALLOON_PROFILE.length - 2 && BALLOON_PROFILE[i + 1].y < t) i++;
-  const a = BALLOON_PROFILE[i];
-  const b = BALLOON_PROFILE[i + 1];
-  const span = b.y - a.y || 1;
-  const f = Math.min(1, Math.max(0, (t - a.y) / span));
-  return a.r + (b.r - a.r) * f;
-}
-
-/**
- * Géométrie d'une montgolfière : enveloppe en fuseaux de deux couleurs
- * alternées, panier flush sous le col. Pas de calotte aux deux bouts — le col
- * est masqué par le panier, le sommet ne se voit jamais d'en dessous depuis
- * le sol.
- *
- * Le repère : origine au col (où s'attache le panier), +Y vers le haut.
- */
-export function createBalloonGeometry(THREE, { radius, height, colorA, colorB, basket }) {
-  const k = new Kit();
-  let previous = null;
-
-  for (let s = 0; s <= BALLOON_RING_STEPS; s++) {
-    const t = s / BALLOON_RING_STEPS;
-    const r = balloonRadiusAt(t) * radius;
-    const y = t * height;
-    const ring = [];
-    for (let p = 0; p <= BALLOON_PANELS; p++) {
-      const a = (p / BALLOON_PANELS) * Math.PI * 2;
-      ring.push([Math.cos(a) * r, y, Math.sin(a) * r]);
-    }
-    if (previous) {
-      for (let p = 0; p < BALLOON_PANELS; p++) {
-        const color = p % 2 === 0 ? colorA : colorB;
-        k.quad(previous[p], previous[p + 1], ring[p + 1], ring[p], color);
-      }
-    }
-    previous = ring;
-  }
-
-  const basketSize = radius * 0.62;
-  k.box({ width: basketSize, height: basketSize, depth: basketSize, y: -basketSize, color: basket });
-
-  return k.toGeometry(THREE, 'balloon');
-}
-
 /**
  * Position et lacet propre d'une montgolfière à un instant donné. Fonction
  * pure — même principe que `birdAt` : dérive le long du vent, repli en
@@ -432,6 +366,16 @@ export function balloonAt(balloon, time, centre, windDirection = 0) {
 }
 
 const draw = (seed) => hashUnit(seed);
+
+/** Copie mélangée, la même à chaque lancement pour un même sel. */
+function shuffled(list, salt) {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(draw(salt + i * 89) * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
 
 export class LifeLayer {
   /**
@@ -500,14 +444,17 @@ export class LifeLayer {
     this._balloons = [];
     this._balloonMeshes = [];
     this._balloonsVisible = true;
-    const palette = theme.life.balloonColors;
+    // Deux mélanges séparés : aucun motif n'est attaché à un couple de couleurs.
+    const palette = shuffled(theme.life.balloonColors, 83);
+    const patterns = shuffled(BALLOON_PATTERNS, 97);
     for (let i = 0; i < BALLOON_COUNT; i++) {
       const a = draw(i * 71 + 1);
       const b = draw(i * 73 + 2);
       const c = draw(i * 79 + 3);
-      const [colorA, colorB] = palette[Math.floor(draw(i * 83 + 4) * palette.length) % palette.length];
+      const [colorA, colorB] = palette[i % palette.length];
       const radius = BALLOON_RADIUS_MIN_M + c * (BALLOON_RADIUS_MAX_M - BALLOON_RADIUS_MIN_M);
       const geometry = createBalloonGeometry(THREE, {
+        pattern: patterns[i % patterns.length],
         radius,
         height: radius * 2.5,
         colorA,

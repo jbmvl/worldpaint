@@ -9,8 +9,10 @@
  * Le terrain sonde ce module cinq fois par sommet : l'appartenance à une nappe
  * ne lit que les arêtes de sa bande de latitude, et l'axe le plus proche se
  * cherche de proche en proche dans une grille, pas dans toute la rivière.
- * Une nappe tronquée sans cote connue attend son contour complet : choisir
- * un niveau sur le seul fragment visible ferait monter le lac en avançant.
+ * Une nappe tronquée par les tuiles chargées ne prend de cote que là où le MNT
+ * est plat sous sa partie visible, arrondie au mètre inférieur : un lac plus
+ * grand que la fenêtre n'est jamais complet, et une cote tirée d'un fragment
+ * bosselé monterait en avançant.
  */
 import { classPolygons, waterSurfaceFor, waterwayStyleFor } from './surfaceClassification.js';
 
@@ -18,6 +20,9 @@ const CELL = 128;
 const PROFILE_STEP = 32;
 const BANK_BLEND = 16;
 const BAND = 8;
+/** Nappe tronquée : sondes minimales, et écart interquartile qui la dit plate. */
+const TRUNCATED_PROBES = 256;
+const TRUNCATED_SPREAD_M = 1;
 const clamp = t => Math.max(0, Math.min(1, t));
 const smooth = t => t * t * (3 - 2 * t);
 // Clé entière d'une cellule : exacte tant que |z| < 2^25.
@@ -217,7 +222,7 @@ export class WaterRelief {
       } else {
         const complete=!coverage.length || group.pieces.every(p=>p.rings.every(r=>r.every(v=>
           [[-1,0],[1,0],[0,-1],[0,1]].every(([dx,dz])=>coverage.some(b=>nearBox(v.x+dx,v.z+dz,b))))));
-        if(complete) group.level=this.lakeLevel(group);
+        group.level=this.lakeLevel(group,!complete);
       }
       if(Number.isFinite(group.level) || group.axes.length) for(const piece of group.pieces)
         addToGrid(this.grid,{piece,group},piece.box,benchM+BANK_BLEND);
@@ -230,7 +235,7 @@ export class WaterRelief {
     this.lakes=[...groups.values()].filter(g=>g.kind!=='ocean' && Number.isFinite(g.level));
   }
 
-  lakeLevel(group) {
+  lakeLevel(group,truncated=false) {
     const values=[], seen=new Set();
     for(const p of group.pieces) {
       const b=p.box;
@@ -240,9 +245,14 @@ export class WaterRelief {
           if(seen.has(k) || !inside(x,z,p.bands)) continue;
           seen.add(k);
           const h=this.elevationAt(x,z);
-          if(!Number.isFinite(h)) return NaN;
-          values.push(h);
+          if(Number.isFinite(h)) values.push(h);
+          else if(!truncated) return NaN;
         }
+    }
+    if(truncated) {
+      if(values.length<TRUNCATED_PROBES) return NaN;
+      const low=quantile(values,0.25);
+      return quantile(values,0.75)-low<=TRUNCATED_SPREAD_M ? Math.floor(low) : NaN;
     }
     // Les petites mares peuvent tenir entre quatre sondes de la grille.
     if(!values.length) {

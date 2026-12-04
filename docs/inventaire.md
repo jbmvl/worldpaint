@@ -222,7 +222,9 @@ blé. La culture est tirée une fois, au centre de la parcelle, dans l'assolemen
 du pays — la liste `farming` de son dossier, **ordonnée du plus répandu au
 moins répandu**. Il n'y a pas de table intermédiaire : la part de chaque
 culture se déduit de son rang, à peu près la moitié pour la première, le quart
-pour la deuxième (`sharesFor`).
+pour la deuxième (`sharesFor`). La carte des cultures et le mobilier font le
+même tirage (`parcelCropLook`) ; les rangs d'une parcelle s'arrêtent là où la
+carte peint par-dessus elle une autre culture.
 
 Neuf cultures existent (`CROP_KINDS`) : blé, maïs, tournesol, colza, vigne,
 verger, lavande, riz, labour. Ce que le pays nomme passe par `cropForFarming` —
@@ -388,6 +390,10 @@ n'y est semé.
 
 Empreintes relevées (`building`), extrudées à leur hauteur réelle.
 
+Une emprise de moins de 20 m², qui n'en touche aucune autre, n'est pas
+construite (`buildingInterpretation.isolatedTinyFootprintsSteps`) : sauf si un
+point d'intérêt l'habille ou si sa hauteur relevée dépasse 8 m.
+
 **Inventées**, sous conditions, dans un pays dont le dossier de région porte
 `sparse: ['buildings']` (liste et mesures dans `docs/regions.md`) : une maison, parfois
 une annexe d'un niveau au fond de la cour, dans une parcelle vide d'une rue
@@ -480,14 +486,25 @@ rosée, grisée, pâlie), toutes tirées de la couleur du pays, une par bâtimen
 une vraie couleur est admise. Une « maison » est une empreinte de moins de
 320 m² et moins de 11,5 m de haut.
 
+### Colombage
+
+**Déduit du matériau des murs** (`half_timber`, dit par la palette du pays ou
+tiré de `walls`) : une maison à toit en pente (ni annexe, ni emprise sous 30 m² ; toutes en ville
+et à 600 m d'un village, une sur deux ailleurs) reçoit des pans de bois — poteaux aux
+bouts et entre les travées (tous les 2,2 m environ sur un mur sans baies),
+lisses aux rangs de baies, écharpes dans les travées de rive
+(`appendTimberFrame`, `theme.timberFrame`). Posés sous les encadrements, au même
+rayon que les baies ; ni commerce reconnu, ni église, ni grange, ni baies
+modernes. Le crépi (`rendered`) n'est qu'une couleur.
+
 ### Granges et raccards
 
 **Déduits de l'emprise**, dans un pays qui déclare ses dépendances de montagne
 (`region.barns`, voir `docs/regions.md`) : hors du bourg, un bâti de 20 à
 320 m² devient une grange — fenil de bois sombre sans baies sur une étable
 de pierre de 2,3 m ; en Valais et à Aoste (`raccard`), un bâti compact de
-40 m² au plus, même au village, devient un grenier posé sur des pilotis
-coiffés de dalles rondes (`stiltsKit`). Ni cheminée, ni balcon, ni jardin.
+40 m² au plus devient un grenier posé sur des pilotis (`stiltsKit`) — au pré
+toujours, au village une fois sur trois. Ni cheminée, ni balcon, ni jardin.
 
 ### Cheminée de toit et balcon
 
@@ -535,8 +552,8 @@ bâti s'émet lui-même sur les seuls sommets du repère, marqués dans leur cou
 
 | `poi` | Effet |
 | --- | --- |
-| `place_of_worship` | murs de pierre, comble de nef, hautes baies en pointe et clocher ; minaret et coupole si `subclass=muslim` |
-| `castle` | murs de pierre, comble, baies étroites et tours coiffées aux angles de l’empreinte |
+| `place_of_worship` | murs dans la pierre du pays, comble de nef sous sa couverture, hautes baies en pointe et clocher ; minaret et coupole si `subclass=muslim` |
+| `castle` | murs dans la pierre du pays, comble sous sa couverture (ardoise du thème pour les pays de chaume ou de terrasses), baies étroites et tours coiffées aux angles de l’empreinte |
 | `city_wall`, `citywalls`, `castle_wall`, `town_wall`, `rampart`, `barrier=wall` | mur plein de pierre, sommet plat, sans fenêtres ni comble |
 | `subclass=ruins`, ou `attraction`/`theatre` au nom antique (« Tempio », « Teatro Greco », « Anfiteatro ») | ruine sans toit dessinée sur l’emprise, jamais rabotée par les chemins qui la traversent (`ruinGeometry`) ; sans emprise, sur un gabarit posé dans le plus petit enclos `park/historic` qui contient le point, et qui lui prête son nom (« Tempio di Apollo ») — sans enclos, sur le plus petit gabarit (14 × 10 m) centré sur le point. Formes : temple (nom, ou rectangle plein allongé ≥ 1,9) à péristyle debout ou ruiné, théâtre adossé à la pente, amphithéâtre, sinon murs arasés |
 | `hospital` | murs clairs, toit plat |
@@ -643,7 +660,15 @@ n'obéit qu'au chemin le plus proche — sans quoi un lacet creuserait sous celu
 du dessus. Une piste cyclable, revêtue, en reste une branche.
 
 `brunnel` décide de l'ouvrage : un pont reçoit tablier, piles, culées et
-parapets ; un tunnel, sa chaussée continue, sa voûte ouverte aux extrémités et ses têtes.
+parapets — sauf la passerelle d'un sentier ou d'une piste cyclable et le petit
+pont d'une route courte et basse (`bridgeKindFor`, seuils dans
+`theme.lightWorks`), qui n'ont qu'un tablier mince et un garde-corps à potelets
+et lisse, avec des fûts minces pour la passerelle ; un tunnel, sa chaussée continue, sa voûte ouverte aux extrémités et ses têtes.
+Un pont relevé sur plus de 420 m (`BRIDGE_MAX_SPAN_M`), comme une corniche
+marquée `brunnel` d'un bout à l'autre, ne reste pont que sur les creux que sa
+rive amont franchit et au-dessus des voies qu’il croise
+(`groundedBridgeRuns`) ; le reste est une route au sol,
+aplanie et entaillée comme les autres.
 Le front remplit les écoinçons entre l’arc et la façade. Des lanternes sont
 espacées de 18 m, chacune avec le halo des lampadaires et aucune vraie lumière
 (`theme.tunnelLights`) : une lumière allumée à l'approche recompilait tout le décor.
@@ -658,6 +683,8 @@ butte d'un mètre au-dessus de l'extrados (`structure.cover`, appliquée par
 `transportEarthworks`), arrêtée au plan des portails ; sur les 24 premiers
 mètres derrière une tête, le déblai d'un accès ne creuse pas plus bas. Le radier
 qui ferme le dégagement devant un seuil ne remonte jamais au-dessus du sol affiché.
+Devant le seuil, le plancher de la découpe suit la montée de l'accès : un sol qui
+monte reste en place, et les coutures ne ferment que ce qui est découpé.
 
 ### Le trottoir (`streetLayer`)
 
@@ -744,7 +771,7 @@ un tiers par rapport aux minimums réglementaires (un plan large paraît saturé
 | panneau | major 620 m, minor 900 m | — |
 | feu tricolore | major et minor, en agglomération | aux carrefours, sauf giratoire |
 | haie | minor, lane et track hors agglomération | continue, une portion sur deux en bocage, une sur dix en openfield et en pays de barrière de bois, jamais en openfield du Midi, en pierre sèche ni sans clôture |
-| haie basse de bas-côté | toute route hors agglomération sauf voie rapide, piste cyclable et sentier | continue, d'un seul côté : 34 % des portions en bocage, 10 % en barrière de bois, 6 % en openfield, 5 % en pierre sèche, 0 en openfield du Midi et sans clôture |
+| haie de bas-côté | toute route hors agglomération sauf voie rapide, piste cyclable et sentier | continue, d'un seul côté : 34 % des portions en bocage, 10 % en barrière de bois, 6 % en openfield, aucune ailleurs |
 | muret de pierre sèche | minor, lane et track hors agglomération | continu, chaque côté tiré à part, à 1,2 m de la rive, là où ne court pas déjà une haie : 55 % des côtés en pierre sèche, 20 % en openfield du Midi, 10 % sans clôture, jamais ailleurs |
 
 Le **lampadaire** posé dépend du lieu : le modèle courant partout, sauf à
@@ -786,9 +813,14 @@ pente en long, le tracé longe une paroi plutôt qu'il ne la parcourt, et n'en a
 pas. Les protections
 s'interrompent aux bouches des carrefours et devant une chaussée voisine.
 
-La **haie basse de bas-côté** (le talus enherbé) suit, comme la haie de bocage, le
-style de limite du pays (`BOUNDARY_MIXES[…].roadside`) : la parcelle et la route
-d'un même pays se closent de la même façon. Le **muret de bord de route** aussi :
+Une haie n'est pas un balayage mais une chaîne de lobes de feuillage, éclairée
+comme les buissons. Elle s'interrompt là où rien ne s'enracine
+(`BARREN_SURFACES` : pierrier, rocher, glace, sable, vase, sol nu, revêtement,
+eau), contrairement au muret.
+
+Les **haies de bord de route** suivent le style de limite du pays
+(`BOUNDARY_MIXES[…].roadside`) : la parcelle et la route d'un même pays se
+closent de la même façon. Le **muret de bord de route** aussi :
 en pays de pierre sèche, il tient la place de la haie de bocage, souvent des deux
 côtés d'un chemin, et s'interrompt aux carrefours et aux bois comme elle.
 
@@ -848,11 +880,11 @@ pâturées :
 
 | Style | Labour | Pâture |
 | --- | --- | --- |
-| bocage | haie 40 %, haie basse 22 %, rien 38 % | haie 20 %, barrière 38 %, barbelé 42 % |
-| openfield | **rien 82 %**, haie 10 % | barbelé 50 %, barrière 30 % |
+| bocage | haie 62 %, rien 38 % | haie 20 %, barrière 38 %, barbelé 42 % |
+| openfield | **rien 82 %**, haie 18 % | barbelé 50 %, barrière 30 % |
 | dry_openfield | **rien 82 %**, mur de pierre sèche 18 % | barbelé 50 %, barrière 30 % |
-| drystone | **mur de pierre sèche 50 %**, rien 40 %, haie basse 10 % | mur 60 %, barbelé 25 % |
-| wood_fence | rien 75 %, haie basse 15 % | **barrière de bois 60 %**, barbelé 25 % |
+| drystone | **mur de pierre sèche 50 %**, rien 50 % | mur 60 %, barbelé 25 % |
+| wood_fence | rien 75 %, haie 25 % | **barrière de bois 60 %**, barbelé 25 % |
 | none | rien 85 %, mur 15 % | rien 60 %, barbelé 25 %, mur 15 % |
 
 Deux règles priment sur le tirage : au-delà d'un certain **dévers** (de 5 % en
@@ -1044,7 +1076,7 @@ d'acier, plus sommaire, hors agglomération.
 | spectateurs | 96 au plus, 24 par groupe | seulement sur demande de l'application (`world.cheer`) : rangés sur l'accotement face à la chaussée, sautillent et agitent les bras ; un groupe s'oublie à 600 m de l'observateur |
 | trains | 4 en circulation au plus, une locomotive et 3 voitures | naît à 350 m en amont de l'observateur sur une voie à moins de 500 m, roule à 22 m/s jusqu'au bout de la voie ou à 1,4 km de l'observateur |
 | oiseaux | 22 | dérivent entre 16 et 52 m au-dessus de l'observateur, 3 à 9 m/s |
-| montgolfières | 5 | dérivent entre 90 et 240 m au-dessus de l'observateur, 0,5 à 1,6 m/s, chacune avec ses deux couleurs propres |
+| montgolfières | 5 | dérivent entre 90 et 240 m au-dessus de l'observateur, 0,5 à 1,6 m/s, chacune avec ses deux couleurs propres et l'un des 5 motifs de toile (fuseaux, bandes, spirale, zigzag, damier) ; fuseaux bombés, bouche ouverte, nacelle suspendue avec brûleur (`models/balloon.js`) |
 | chauves-souris | 6, de nuit | un passage de 13 s dans 60 % des fenêtres de 40 s, en troupe à 3–9 m au-dessus de l'observateur et à moins de 10 m de lui, vol heurté |
 | lucioles | 180 au plus, de nuit | une maille de 4 m sur 2,5 dans le bois (part ≥ 0,5), à moins de 45 m de l'observateur, ancrées au sol ; un bref éclat toutes les 2,5 à 6 s |
 | étourneaux | 48, de jour | un dortoir par maille de 120 m sur 3 environ, à la lisière du bois qui fait face à la route la plus proche (à moins de 150 m) ; levé quand l'observateur passe à moins de 45 m du point de route qui lui fait face, le vol fuit en montant pendant 14 s ; le même dortoir se repose 10 min. Aussi sur demande de l'application (`world.raiseStarlings`) : le dortoir le plus proche à 450 m, sinon la lisière boisée la plus proche, de préférence dans le regard |
@@ -1213,7 +1245,7 @@ chance de trouver dans un champ tiré au hasard. Le nôtre est la liste `farming
 du dossier de région, ordonnée du plus répandu au moins répandu.
 
 **Balayage** (`appendProfile`) — construire un volume en promenant une section
-constante le long d'une ligne. C'est ainsi que sont faits les haies, les murets,
+constante le long d'une ligne. C'est ainsi que sont faits les murets,
 les glissières et les murs : une forme en travers, répétée tout du long.
 
 **Bocage / openfield** — les deux trames agraires opposées. Le bocage

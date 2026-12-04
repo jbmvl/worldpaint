@@ -91,7 +91,8 @@ export const FURNITURE_LIMITS = {
   // hectare au plus dense, ce plafond n'est là que pour la maille la plus
   // riche, jamais atteint en pratique sur le reste.
   biomeDebris: 60,
-  vineRows: 90,
+  // Tronçons de rang de lavande et tunnels de serre.
+  plantedRows: 90,
   // Arbres de verger (`parcels.js`), posés des plus proches aux plus lointains
   // sur `ORCHARD_RADIUS_M` ; garde-fou, qu'un pays de vergers n'atteint pas.
   orchardTrees: 40000,
@@ -230,7 +231,6 @@ export const POINT_ITEMS = [
 /** Matières linéaires : une géométrie fusionnée par matière. */
 export const LINEAR_KINDS = [
   'hedge',
-  'lowHedge',
   'vineRow',
   'lavenderRow',
   'dryStoneWall',
@@ -249,13 +249,15 @@ export const LINEAR_KINDS = [
  */
 export const FLAT_SHADED_LINEAR_KINDS = new Set([
   'hedge',
-  'lowHedge',
   'vineRow',
   'lavenderRow',
   'dryStoneWall',
   'rockCut',
   'fillWall',
 ]);
+
+/** Feuillages en rang (`hedgeGeometry.appendFoliageRow`), éclairés comme les buissons. */
+export const FOLIAGE_LINEAR_KINDS = new Set(['hedge', 'vineRow']);
 
 /**
  * Objets de biome semés sur grille, une entrée par matière (`buildBiomeDebris`,

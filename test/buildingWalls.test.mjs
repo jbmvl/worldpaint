@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {isWallFootprint,facadeThickness,isTransitStop,isTransitShelter} from '../src/layers/buildingInterpretation.js';
+import {isWallFootprint,facadeThickness,isTransitStop,isTransitShelter,isolatedTinyFootprintsSteps} from '../src/layers/buildingInterpretation.js';
 import {buildingPersonalityFor,appendOpenings,personalityLookFor} from '../src/layers/buildingLayer.js';
 import {createLocalFrame} from '../src/core/tileMath.js';
 import { testFrame } from './testFrame.mjs';
@@ -56,4 +56,22 @@ test('une petite emprise au bord d’un arrêt est son abri, pas un bâtiment',(
   assert.equal(isTransitShelter({x:8,z:3,area:60},stops),false);
   assert.equal(isTransitShelter({x:80,z:3,area:10},stops),false);
   assert.equal(isTransitShelter({x:8,z:3,area:10},[]),false);
+});
+
+test('une emprise minuscule n’est écartée qu’isolée, basse et relevée', () => {
+  const square = (x, side, properties = {}) => ({
+    footprint: [{x, z: 0}, {x: x + side, z: 0}, {x: x + side, z: side}, {x, z: side}],
+    properties, area: side * side, minX: x, maxX: x + side, minZ: 0, maxZ: side,
+  });
+  const alone = square(0, 3);
+  const house = square(100, 10);
+  const annex = square(110.5, 3);
+  const inner = square(103, 3);
+  const tower = square(200, 3, {render_height: 20});
+  const sown = square(300, 3, {synthetic: true});
+  const small = square(400, 5);
+  const steps = isolatedTinyFootprintsSteps([alone, house, annex, inner, tower, sown, small]);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  assert.deepEqual([...step.value], [alone]);
 });

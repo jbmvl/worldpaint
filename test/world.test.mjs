@@ -252,7 +252,7 @@ import {
   BRIDGE_RAMP_GRADE,
   BRIDGE_FREEBOARD_M,
 } from '../src/layers/roadWorks.js';
-import { BridgeLayer, deckProfile, vaultProfile } from '../src/layers/bridgeLayer.js';
+import { BridgeLayer, bridgeKindFor, deckProfile, vaultProfile } from '../src/layers/bridgeLayer.js';
 import {
   CORRIDOR_MARGIN_M,
   CORRIDOR_PROBE_M,
@@ -466,11 +466,9 @@ import {
 import {
   HEDGE_STYLES,
   HEDGE_SAMPLE_M,
-  HEDGE_NOSE_FLOOR,
+  appendFoliageRow,
+  distanceAlong,
   hedgeModulation,
-  hedgeNosePath,
-  hedgeEndTaper,
-  hedgeNoseFactor,
   hedgeFacets,
 } from '../src/layers/hedgeGeometry.js';
 import {
@@ -568,7 +566,6 @@ import {
   birdAt,
   createBirdGeometry,
   balloonAt,
-  createBalloonGeometry,
   raptorAt,
   createRaptorGeometry,
   RAPTOR_SLOPE_THRESHOLD,
@@ -576,6 +573,7 @@ import {
   birdSpeciesFor,
   GULL_SEA_DISTANCE_M,
 } from '../src/layers/lifeLayer.js';
+import { balloonRadiusAt, createBalloonGeometry, BALLOON_PATTERNS, BALLOON_GORES } from '../src/models/balloon.js';
 import { seaDistance } from '../src/layers/coast.js';
 import { lighthouseAngle } from '../src/layers/lighthouseLight.js';
 import { lighthouseSite, LIGHTHOUSE_SHORE_M } from '../src/layers/furniture/landmarks.js';
@@ -4016,6 +4014,16 @@ test('la place libre d’une rive s’arrête à la chaussée d’à côté', ()
   }
 });
 
+test('une haie s’arrête au pierrier, pas un muret', () => {
+  const layer = Object.create(FurnitureLayer.prototype);
+  layer.groundClass = { woodAt: () => 0, coverAt: (x) => (x > 40 && x < 60 ? 'scree' : 'grass') };
+  const path = resamplePath([{ x: 0, z: 0 }, { x: 100, z: 0 }], 2);
+  const hedge = layer._borderRuns(path, 'hedge', { rooted: true });
+  assert.equal(hedge.length, 2);
+  assert.ok(hedge.flat().every((p) => p.x <= 40 || p.x >= 60), 'rien sur l’éboulis');
+  assert.deepEqual(layer._borderRuns(path, 'dryStoneWall'), [path], 'la pierre y a sa place');
+});
+
 test('un muret de pierre est facetté sur un pas fin, sans raccourcir', () => {
   const layer = Object.create(FurnitureLayer.prototype);
   layer.bubble = { frame: testFrame };
@@ -4096,7 +4104,7 @@ test('le mobilier de bord de route se pose sans variable libre', () => {
     buildRoadsideContext(layer, { ...context, here: { x: 200, z } }, shifted, moved, []);
 
     verges += layer.verges.size;
-    hedgeTriangles += buffers.hedge.indices.length / 3 + buffers.lowHedge.indices.length / 3;
+    hedgeTriangles += buffers.hedge.indices.length / 3;
     for (const list of placements.values()) points += list.length;
   }
 
@@ -4154,47 +4162,41 @@ test('un bois interrompt l’alignement au lieu de l’effacer selon d’où l�
   }
 });
 
-test('une haie ne s’arrête plus au couteau : elle rentre en museau', () => {
-  // Une haie finissait sur un bouchon plat — sa section entière tranchée net,
-  // ce qui se lit comme un tube coupé. Elle rentre maintenant sur sa dernière
-  // longueur de museau, en quart d'ellipse.
+const rangDeHaie = (frame, path, options = {}) => {
+  const buffer = createProfileBuffer();
   const style = HEDGE_STYLES.hedge;
-  const fine = resamplePath([{ x: 0, z: 0 }, { x: 60, z: 0 }], HEDGE_SAMPLE_M);
+  appendFoliageRow(buffer, {
+    frame, path, foliage: style.foliage, salt: style.salt,
+    profile: FURNITURE_SPECS.profiles.hedge, sampleElevation: () => 0, ...options,
+  });
+  return buffer;
+};
 
-  // Le museau est d'abord une question de lignes : à soixante-quinze
-  // centimètres de pas, l'arrondi tiendrait sur une ligne et demie.
-  const dense = hedgeNosePath(fine, style.noseM);
-  assert.ok(dense.length > fine.length, 'les bouts sont densifiés');
-  const dansLeMuseau = dense.filter((p) => p.distance < style.noseM).length;
-  assert.ok(dansLeMuseau >= 5, `${dansLeMuseau} lignes dans le museau`);
-  // Et rien n'a bougé ailleurs : même longueur, mêmes distances croissantes.
-  close(dense[dense.length - 1].distance, fine[fine.length - 1].distance, 1e-9, 'même longueur');
-  for (let r = 1; r < dense.length; r++) {
-    assert.ok(dense[r].distance > dense[r - 1].distance, 'aucune ligne confondue');
-  }
+test('une haie tronquée par la portée ne fait pas glisser ses lobes', () => {
+  const chain = resamplePath([{ x: 0, z: 0 }, { x: 60, z: 0 }], HEDGE_SAMPLE_M);
+  const from = chain[20].distance;
+  const cut = chain.slice(20).map((p) => ({ x: p.x, z: p.z, distance: p.distance - from }));
+  close(distanceAlong(chain, cut[0]), from, 1e-9, 'abscisse du point de coupe');
 
-  const taper = hedgeEndTaper(dense, style.noseM);
-  assert.ok(taper[0] <= HEDGE_NOSE_FLOOR + 1e-9, 'la pointe ne garde presque rien de la section');
-  assert.ok(taper[0] > 0, 'mais pas rien du tout : un anneau nul rend des triangles plats');
-  close(taper[taper.length - 1], taper[0], 1e-6, 'les deux bouts se valent');
-  const cœur = taper[Math.floor(taper.length / 2)];
-  assert.equal(cœur, 1, 'le corps de la haie garde sa section');
+  const whole = rangDeHaie(testFrame, chain, { start: 0 }).positions;
+  const part = rangDeHaie(testFrame, cut, { start: from }).positions;
+  assert.ok(part.length > 0 && part.length < whole.length);
+  // Loin des deux bouts coupés, la géométrie est la même au vertex près.
+  const inner = (positions) => {
+    const kept = [];
+    for (let i = 0; i < positions.length; i += 3) {
+      if (positions[i] > from + 6 && positions[i] < 50) kept.push(positions.slice(i, i + 3).map((v) => v.toFixed(4)).join());
+    }
+    return kept;
+  };
+  assert.ok(inner(whole).length > 0);
+  assert.deepEqual(inner(part), inner(whole));
+});
 
-  // Rond, pas conique : la courbe monte plus vite qu'une rampe près du bout,
-  // c'est ce qui distingue une haie taillée d'un crayon.
-  const moitie = hedgeNoseFactor(style.noseM * 0.5, style.noseM);
-  assert.ok(moitie > 0.8, `à mi-museau la section vaut déjà ${moitie.toFixed(2)}`);
-  assert.equal(hedgeNoseFactor(style.noseM * 2, style.noseM), 1, 'au-delà, plus d’arrondi');
-
-  // Sans museau au thème, rien ne rentre : un thème qui ne le décrit pas garde
-  // le bout franc d'avant.
-  assert.equal(hedgeNoseFactor(0, 0), 1);
-  assert.deepEqual(hedgeNosePath(fine, 0), fine);
-
-  // Une haie trop courte pour deux museaux n'est pas retournée pour autant.
-  const courte = resamplePath([{ x: 0, z: 0 }, { x: 1.2, z: 0 }], HEDGE_SAMPLE_M);
-  const petit = hedgeEndTaper(hedgeNosePath(courte, style.noseM), style.noseM);
-  assert.ok(petit.every((v) => v > 0 && v <= 1), 'facteurs bornés même sur un bout de haie');
+test('une haie coûte au plus les triangles d’un balayage', () => {
+  const chain = resamplePath([{ x: 0, z: 0 }, { x: 300, z: 0 }], HEDGE_SAMPLE_M);
+  const perMeter = rangDeHaie(testFrame, chain, { start: 0 }).indices.length / 3 / 300;
+  assert.ok(perMeter > 10 && perMeter < 18.7, `${perMeter.toFixed(2)} triangles par mètre`);
 });
 
 test('une haie respire en hauteur et en largeur, d’où qu’on la regarde', () => {
@@ -4384,7 +4386,7 @@ test('la trame agraire n’est pas la même d’un pays à l’autre', () => {
     return compte / 20;
   };
 
-  const haies = ['hedge', 'lowHedge'];
+  const haies = ['hedge'];
   assert.ok(partDe(haies, labour, 'bocage') > 0.5, 'le bocage clôt ses labours');
   assert.ok(partDe(haies, labour, 'openfield') < 0.25, 'l’openfield, non');
   assert.equal(partDe(haies, labour, 'none'), 0, 'rien n’entretient une haie en désert');
@@ -4420,7 +4422,7 @@ test('sans région, la trame agraire est celle d’avant', () => {
   // réel n'atteint jamais une borne au bit près.
   for (let i = 0; i < 50; i++) {
     const variant = (i + 0.5) / 50;
-    const attenduLabour = variant < 0.4 ? 'hedge' : variant < 0.62 ? 'lowHedge' : null;
+    const attenduLabour = variant < 0.62 ? 'hedge' : null;
     const attenduPature = variant < 0.2 ? 'hedge' : variant < 0.58 ? 'woodFence' : 'barbedWire';
     assert.equal(boundaryFurnitureFor(labour, { steepness: 0.02, variant }), attenduLabour, `labour ${variant}`);
     assert.equal(boundaryFurnitureFor(pature, { steepness: 0.02, variant }), attenduPature, `pâture ${variant}`);
@@ -6090,22 +6092,47 @@ test('une montgolfière reste dans sa boîte de dérive et finit par y boucler',
   assert.ok(sawWrap, 'le survol est assez long pour boucler au moins une fois');
 });
 
-test('l’enveloppe de la montgolfière alterne ses deux couleurs par fuseau', () => {
+const balloonVertices = (pattern) => {
   const geometry = createBalloonGeometry(stubWorksTHREE(), {
     radius: 8,
     height: 20,
     colorA: [1, 0, 0],
     colorB: [0, 0, 1],
     basket: [0.3, 0.2, 0.1],
+    pattern,
   });
-  const colors = geometry.attributes.color.array;
-  let reds = 0;
-  let blues = 0;
-  for (let i = 0; i < colors.length; i += 3) {
-    if (colors[i] === 1 && colors[i + 1] === 0 && colors[i + 2] === 0) reds++;
-    if (colors[i] === 0 && colors[i + 1] === 0 && colors[i + 2] === 1) blues++;
+  const { position, normal, color } = geometry.attributes;
+  const read = (a, i) => [a.array[i * 3], a.array[i * 3 + 1], a.array[i * 3 + 2]];
+  return Array.from({ length: position.array.length / 3 }, (_, i) => ({ p: read(position, i), n: read(normal, i), c: read(color, i) }));
+};
+const isCloth = ({ c }, rgb) => c.every((v, i) => Math.abs(v - rgb[i]) < 1e-6);
+
+test('chaque motif de montgolfière porte ses deux couleurs, et tous diffèrent', () => {
+  const weaves = BALLOON_PATTERNS.map((pattern) => {
+    const vertices = balloonVertices(pattern);
+    assert.ok(vertices.some((v) => isCloth(v, [1, 0, 0])) && vertices.some((v) => isCloth(v, [0, 0, 1])), pattern);
+    return vertices.map((v) => v.c.join()).join('|');
+  });
+  assert.equal(new Set(weaves).size, BALLOON_PATTERNS.length);
+});
+
+test('l’enveloppe de la montgolfière regarde dehors et tient dans son profil', () => {
+  const cloth = balloonVertices('gores').filter((v) => isCloth(v, [1, 0, 0]) || isCloth(v, [0, 0, 1]));
+  assert.ok(cloth.length > BALLOON_GORES * 6);
+  for (const { p: [x, y, z], n: [nx, , nz] } of cloth) {
+    const r = Math.hypot(x, z);
+    assert.ok(r <= balloonRadiusAt(y / 20) * 8 + 1e-6, 'la banderole du profil reste dehors');
+    if (r > 0.5) assert.ok(x * nx + z * nz > 0, 'face tournée vers l’extérieur');
   }
-  assert.ok(reds > 0 && blues > 0, 'les deux couleurs sont bien présentes dans l’enveloppe');
+});
+
+test('la nacelle est petite et pend sous une bouche ouverte à fond sombre', () => {
+  const vertices = balloonVertices('gores');
+  const below = vertices.filter((v) => v.p[1] < -0.3 * 8);
+  assert.ok(below.length > 0, 'la nacelle pend à distance de la bouche');
+  assert.ok(below.every((v) => Math.hypot(v.p[0], v.p[2]) < 0.25 * 8), 'et reste menue');
+  assert.ok(balloonRadiusAt(0) > 0.2, 'la bouche est ouverte');
+  assert.ok(vertices.some((v) => v.n[1] < -0.999 && v.p[1] > 0 && v.c[0] < 0.2), 'son fond regarde le sol');
 });
 
 test('un rapace tourne en rond autour d’un centre fixe, sans dériver', () => {
@@ -9091,6 +9118,48 @@ test('un ponceau de rase campagne ne se met pas sur pilotis', () => {
   layer.dispose();
 });
 
+test('la forme d’un pont se lit à la voie et à la travée', () => {
+  const light = { shortSpanM: 30, lowRiseM: 6, endRiseM: 1.5 };
+  const span = (length, rise, more = {}) => ({ length, rise, endRise: 0.5, overRoad: false, ...more });
+  assert.equal(bridgeKindFor('path', span(120, 20), light), 'footbridge');
+  assert.equal(bridgeKindFor('cycleway', span(10, 1), light), 'footbridge');
+  assert.equal(bridgeKindFor('minor', span(12, 3), light), 'culvert');
+  assert.equal(bridgeKindFor('minor', span(12, 9), light), 'road', 'un ravin profond garde ses culées');
+  assert.equal(bridgeKindFor('major', span(60, 3), light), 'road', 'une longue travée aussi');
+  assert.equal(bridgeKindFor('minor', span(12, 3, { endRise: 3 }), light), 'road', 'des bouts en l’air gardent leurs culées');
+  assert.equal(bridgeKindFor('minor', span(12, 3, { overRoad: true }), light), 'road', 'un passage supérieur reste un ouvrage');
+  assert.equal(bridgeKindFor('express', span(12, 3), light), 'road', 'une voie rapide garde le sien');
+});
+
+test('passerelle et petit pont n’ont ni culée ni parapet plein', () => {
+  const scene = { add() {}, remove() {} };
+  const span = (profile, halfWidth, rows, height) => ({
+    profile, halfWidth,
+    path: Array.from({ length: rows }, (_, i) => ({ x: i * 5, z: 0, distance: i * 5 })),
+    platform: new Float32Array(rows).fill(height),
+    works: Uint8Array.from({ length: rows }, () => WORK_BRIDGE),
+  });
+
+  // Rives à 2,9 m, ravin à 0 au milieu : un petit pont posé sur ses bouts.
+  const banks = { ...stubBubble(0), surfaceElevationAtLocal: (x) => (x <= 0 || x >= 20 ? 2.9 : 0) };
+  const culvert = new BridgeLayer({ THREE: stubWorksTHREE(), scene, bubble: banks });
+  culvert.rebuild([span('minor', 2.5, 5, 3)], { x: 10, z: 0 });
+  assert.equal(culvert.counts.spans, 1);
+  assert.equal(culvert.counts.piers, 0, 'le petit pont repose sur ses rives');
+  const low = worksHeights(culvert);
+  close(Math.min(...low), 3 - culvert.light.culvert.deck.thickness, 0.1, 'rien sous le tablier mince');
+  const { railing } = culvert.light;
+  close(Math.max(...low), 3.02 + railing.height, 0.01, 'un garde-corps à hauteur de lisse, pas de parapet');
+  culvert.dispose();
+
+  const foot = new BridgeLayer({ THREE: stubWorksTHREE(), scene, bubble: stubBubble(0) });
+  foot.rebuild([span('path', 0.7, 21, 12)], { x: 50, z: 0 });
+  const piers = Math.floor((100 - 9) / 18);
+  assert.equal(foot.counts.piers, piers, 'des fûts, sans culée');
+  close(Math.min(...worksHeights(foot)), 0, 1e-4, 'les fûts se fondent au sol');
+  foot.dispose();
+});
+
 test('sur un versant, un voile de pile se fonde sur son propre terrain', () => {
   // Un voile est balayé en travers de l'ouvrage : ses deux bouts ne sont pas
   // sur la même courbe de niveau. Fondés tous les deux au plus bas des deux,
@@ -9294,7 +9363,7 @@ test('le panneau posé dépend de ce qui se passe à cet endroit', () => {
   }
 });
 
-test('la haie basse de bas-côté reste minoritaire', () => {
+test('la haie de bas-côté reste minoritaire', () => {
   // Elle est reconnaissable *parce qu'elle n'est pas partout*. Appliquée à
   // toutes les routes, elle fait un décor de circuit.
   let verged = 0;
@@ -9319,10 +9388,10 @@ test('la haie de bord de route suit le style de limite du pays', () => {
   assert.equal(count('none'), 0);
   assert.ok(roadsideHedgeShares('openfield').hedge < roadsideHedgeShares('bocage').hedge / 3);
   assert.equal(roadsideHedgeShares('drystone').hedge, 0);
-  assert.equal(count('drystone'), 0, 'pays de pierre : aucune haie basse');
+  assert.equal(count('drystone'), 0, 'pays de pierre : aucune haie de bas-côté');
   for (let i = 0; i < 100; i++) {
     const kind = boundaryFurnitureFor({ class: 'farmland' }, { variant: i / 100, boundary: 'drystone' });
-    assert.ok(kind !== 'hedge' && kind !== 'lowHedge', `labour en pays de pierre : ${kind}`);
+    assert.ok(kind !== 'hedge', `labour en pays de pierre : ${kind}`);
   }
   assert.deepEqual(roadsideHedgeShares('dry_openfield'), { verge: 0, hedge: 0, wall: 0.2 });
   assert.equal(roadsideHedgeShares('style inconnu'), roadsideHedgeShares('bocage'));
@@ -13064,12 +13133,12 @@ test('les limites de surfaces : la frange, les matières interpolées et la rive
   // Tranché, pas fondu : la matière la plus forte l'emporte sur la largeur
   // d'un pixel.
   assert.match(source, /float keep = smoothstep\(-1\.0, 1\.0, edge \/ clamp\(0\.5 \* fwidth\(edge\)/);
-  // La limite de la roche est tranchée de la même façon, sur la pente.
-  assert.match(source, /float rockEdge = max\(fwidth\(vSteep\)/);
+  // La roche se décide par triangle entier : aucune limite à lisser.
+  assert.match(source, /float rock = step\(0\.999, vRockFill\) \* step\(uRockFillStart,/);
   assert.equal(
     (source.match(/fwidth\(/g) || []).length,
-    2,
-    'la largeur du trait et celle de la roche, et rien d’autre'
+    1,
+    'la largeur du trait, et rien d’autre'
   );
   // La dérivée d'écran est revenue, mais pour la raison inverse de celle qui
   // l'avait fait bannir : la position est **réellement** bosselée au sommet
@@ -13077,7 +13146,7 @@ test('les limites de surfaces : la frange, les matières interpolées et la rive
   // reste interdit, c'est d'inventer une normale depuis une texture sans
   // relevé d'altitude — d'où la garde : la dérivée ne vaut que là où le grain
   // a bougé la géométrie, sinon elle ne rendrait que le facettage de la maille.
-  assert.match(source, /float facet = max\(max\(grainFade, max\(vSteep, vRockFill\)\), vShell\);/, 'la facette est gardée par le grain, la paroi, la facette comblée ou le couvert relevé');
+  assert.match(source, /float facet = max\(max\(grainFade, step\(0\.999, vRockFill\) \* step\(uRockFillStart, 1\.0 - abs\(gFacet\.y\)\)\), vShell\);/, 'la facette est gardée par le grain, la facette de roche ou le couvert relevé');
   assert.equal(
     (source.match(/dFdx\(|dFdy\(/g) || []).length,
     2,
@@ -13225,7 +13294,7 @@ test('le sol ne lit plus qu’un grain : ni motif, ni relevé anti-répétition'
   // Seule survit la dérivée de la facette, gardée par le grain : elle lit une
   // bosse réellement portée par la géométrie, pas une normale tirée d'une
   // texture — c'est cette seconde-là qui faisait fourmiller le sol.
-  assert.match(source, /float facet = max\(max\(grainFade, max\(vSteep, vRockFill\)\), vShell\);/, 'la facette est gardée par le grain, la paroi, la facette comblée ou le couvert relevé');
+  assert.match(source, /float facet = max\(max\(grainFade, step\(0\.999, vRockFill\) \* step\(uRockFillStart, 1\.0 - abs\(gFacet\.y\)\)\), vShell\);/, 'la facette est gardée par le grain, la facette de roche ou le couvert relevé');
   assert.ok(!/uGrainContrast|grainHeight/.test(source), 'aucun relief tiré d’une texture');
   for (const key of ['grainScaleM', 'grainPixels', 'grainContrast', 'grainRelief']) {
     assert.equal(defaultTheme.terrain[key], undefined, `${key} n'a plus d'objet`);

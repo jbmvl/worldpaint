@@ -75,6 +75,8 @@ import {
   SHADOW_MIN_SUN_Y,
 } from './shadowFrame.js';
 import { NIGHT_TRAFFIC_GLSL, updateNightTraffic } from './nightTraffic.js';
+import { SunShadowChunks } from './sunShadowChunks.js';
+import { reliefShadowHeights } from '../terrain/reliefShadow.js';
 import { defaultTheme } from '../themes/default.js';
 
 // Ré-exportés pour que la scène n'ait qu'un seul point d'entrée sur l'ambiance.
@@ -93,6 +95,8 @@ export const SKY_RADIUS = 8000;
 export const SKY_LAYER = 31;
 /** Rang de dessin du dôme : après le sol, dernier des opaques. */
 const SKY_RENDER_ORDER = 30;
+/** Cosinus du quart de degré dont la lumière tourne avant que l'ombre du relief se recalcule. */
+const RELIEF_TURN_COS = Math.cos((0.25 * Math.PI) / 180);
 /**
  * Octaves du bruit des nuages au niveau économe, sur les cinq de `Sky.js` : les
  * deux dernières ne portent qu'un huitième puis un seizième de l'amplitude, le
@@ -522,6 +526,11 @@ export class SceneEnvironment {
     }
     skyMaterial.needsUpdate = true;
 
+    /** Greffé avant la première compilation, comme la perspective aérienne. */
+    this.sunShadow = new SunShadowChunks(THREE);
+    this._relief = null;
+    this._reliefDir = null;
+
     this.sun = new THREE.DirectionalLight(0xffffff, 1.6);
     this.sun.name = 'sun';
     this.sun.castShadow = true;
@@ -630,6 +639,32 @@ export class SceneEnvironment {
       this.shadowMapSize
     );
     this._placeSun();
+  }
+
+  /**
+   * Relief qui porte ombre sur toute son étendue (`FarRelief.shadowGrid`), ou `null`.
+   * @param {{heights: Float32Array, side: number, step: number, x: number, z: number}|null} grid
+   */
+  setReliefGrid(grid) {
+    if (grid === this._relief) return;
+    this._relief = grid;
+    this._reliefDir = null;
+    this._shadeRelief();
+  }
+
+  /** Recalcule les cotes d'ombre quand la grille change ou que la lumière a tourné d'un quart de degré. */
+  _shadeRelief() {
+    const grid = this._relief;
+    const dir = this._lightDir;
+    if (!grid || !dir) {
+      this.sunShadow.setRelief(null);
+      return;
+    }
+    const last = this._reliefDir;
+    if (last && last.x * dir.x + last.y * dir.y + last.z * dir.z > RELIEF_TURN_COS) return;
+    this._reliefOut = reliefShadowHeights(grid, dir, this._reliefOut?.length === grid.heights.length ? this._reliefOut : undefined);
+    this.sunShadow.setRelief(this._reliefOut, grid);
+    this._reliefDir = { ...dir };
   }
 
   /**
@@ -764,6 +799,7 @@ export class SceneEnvironment {
     const moonlit = americanNight > 0 && dir.y < 0;
     this._lightDir = moonlit ? { x: -dir.x, y: -dir.y, z: -dir.z } : dir;
     this.sun.castShadow = this._lightDir.y > SHADOW_MIN_SUN_Y && castsShadow(this.weather);
+    this._shadeRelief();
 
     const clearLight = lightingFor(dir.y, americanNight);
     const light = weatherLighting(clearLight, this.weather);
@@ -891,6 +927,7 @@ export class SceneEnvironment {
     this.sky.geometry.dispose();
     this.sky.material.dispose();
     this.sun.dispose?.();
+    this.sunShadow.dispose();
     this.ambient.dispose?.();
     this.scene.fog = null;
   }

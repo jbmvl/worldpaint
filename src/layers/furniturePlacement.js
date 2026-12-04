@@ -142,14 +142,14 @@ export function realBoundaryRuns(ring, bounds, minPoints = 2) {
  * - `plough` et `pasture` — parts cumulées (voir `pickShare`), `null` valant
  *   « rien du tout », qui est le cas le plus fréquent en openfield ;
  * - `roadside` — part des portions de route hors agglomération qui portent une
- *   haie basse de bas-côté (`verge`), une haie de bocage (`hedge`) et un muret
+ *   haie de bas-côté (`verge`), une haie de bocage (`hedge`) et un muret
  *   de pierre sèche par côté (`wall`, nul s'il est absent) : ce qui borde une
  *   route suit le pays comme ce qui borde une parcelle.
  */
 export const DEFAULT_BOUNDARY_MIX = {
   stoneSlope: 0.2,
   stoneSlopeTilled: 0.12,
-  plough: [['hedge', 0.4], ['lowHedge', 0.22], [null, 0.38]],
+  plough: [['hedge', 0.62], [null, 0.38]],
   pasture: [['hedge', 0.2], ['woodFence', 0.38], ['barbedWire', 0.42]],
   roadside: { verge: 0.34, hedge: 0.5 },
 };
@@ -176,7 +176,7 @@ export const BOUNDARY_MIXES = {
   openfield: {
     stoneSlope: 0.24,
     stoneSlopeTilled: 0.2,
-    plough: [[null, 0.82], ['hedge', 0.1], ['lowHedge', 0.08]],
+    plough: [[null, 0.82], ['hedge', 0.18]],
     pasture: [['barbedWire', 0.5], ['woodFence', 0.3], [null, 0.15], ['hedge', 0.05]],
     roadside: { verge: 0.06, hedge: 0.1 },
   },
@@ -194,7 +194,7 @@ export const BOUNDARY_MIXES = {
   drystone: {
     stoneSlope: 0.05,
     stoneSlopeTilled: 0.04,
-    // Aucune haie, même basse : sur un causse, elle ferait un bocage.
+    // Aucune haie : sur un causse, elle ferait un bocage.
     plough: [['dryStoneWall', 0.5], [null, 0.5]],
     pasture: [['dryStoneWall', 0.6], ['barbedWire', 0.25], [null, 0.15]],
     roadside: { verge: 0, hedge: 0, wall: 0.55 },
@@ -203,7 +203,7 @@ export const BOUNDARY_MIXES = {
   wood_fence: {
     stoneSlope: 0.28,
     stoneSlopeTilled: 0.24,
-    plough: [[null, 0.75], ['lowHedge', 0.15], ['hedge', 0.1]],
+    plough: [[null, 0.75], ['hedge', 0.25]],
     pasture: [['woodFence', 0.6], ['barbedWire', 0.25], [null, 0.15]],
     roadside: { verge: 0.1, hedge: 0.1 },
   },
@@ -412,7 +412,6 @@ export const CROP_KINDS = [
   'wheatSprouts',
   'sunflowerResidue',
   'coverCrop',
-  'rootCrop',
 ];
 
 /**
@@ -428,11 +427,11 @@ export const CROP_STAGE_OF = {
 };
 
 /**
- * Pas entre deux identifiants dans le canal vert : quatorze cultures tiennent
- * à 17 (14 × 17 = 238), avec dix-sept de marge à l'arrondi de la texture. Un
- * quinzième identifiant exige de baisser le pas.
+ * Pas entre deux identifiants dans le canal vert : treize cultures tiennent à
+ * 19 (13 × 19 = 247), avec huit de marge à l'arrondi de la texture. Un
+ * quatorzième identifiant exige de baisser le pas.
  */
-export const CROP_ID_STEP = 17;
+export const CROP_ID_STEP = 19;
 
 /** Identifiant d'une culture dans la carte, ou 0. Fonction pure. */
 export function cropId(crop) {
@@ -463,6 +462,19 @@ export function cropOf(kind) {
 export function cropStageFor(crop, variant, stages = null) {
   const mix = crop ? stages?.[crop] : null;
   return mix?.length ? pickShare(mix, variant) : crop;
+}
+
+/**
+ * Ce qui se voit sur une parcelle, tiré de sa seule forme : la carte des
+ * cultures et le mobilier l'appellent tous deux, et disent la même chose. Le
+ * mobilier ne le relit pas dans la carte, où un polygone peint par-dessus
+ * (verger au milieu d'un grand champ) répondrait à la place de la parcelle.
+ *
+ * @param {{x:number,z:number}} centre `ringCentroid` de l'anneau extérieur.
+ */
+export function parcelCropLook(frame, properties, centre, farming, stages) {
+  const crop = cropFor(properties, randomAt(frame, centre.x, centre.z, 43), farming);
+  return cropStageFor(crop, randomAt(frame, centre.x, centre.z, 44), stages);
 }
 
 /**
@@ -1211,9 +1223,9 @@ export function isPathProfile(profile) {
 }
 
 /**
- * Ce qui garnit le bas-côté d'une portion de route : une haie basse d'un seul
- * côté, ou rien (le cas le plus fréquent, et voulu — sinon un décor de
- * circuit). Un tirage ancré au nœud de la chaîne la donne à une portion sur trois
+ * Ce qui garnit le bas-côté d'une portion de route : une haie d'un seul côté,
+ * ou rien (le cas le plus fréquent, et voulu — sinon un décor de circuit).
+ * Un tirage ancré au nœud de la chaîne la donne à une portion sur trois
  * environ en bocage, presque jamais en openfield ou en pays de pierre sèche.
  *
  * @returns {{verge:string|null, vergeSide:number}}
@@ -1224,7 +1236,7 @@ export function roadsideVergeFor(profile, { builtUp = false, variant = 0, bounda
   if (profile === 'cycleway' || profile === 'path' || profile === 'express') return none;
 
   const share = roadsideHedgeShares(boundary).verge;
-  if (variant < share) return { verge: 'lowHedge', vergeSide: variant < share / 2 ? 1 : -1 };
+  if (variant < share) return { verge: 'hedge', vergeSide: variant < share / 2 ? 1 : -1 };
   return none;
 }
 
@@ -1384,27 +1396,6 @@ export function pointInRing(ring, x, z) {
     }
   }
   return inside;
-}
-
-/**
- * Un point dans l'anneau, tiré de sa seule forme : le centre s'il y tombe,
- * sinon le milieu du plus large passage de l'anneau sur l'horizontale du
- * centre. Le centre lui-même si l'horizontale ne coupe rien. Fonction pure.
- */
-export function ringInteriorPoint(ring, centre) {
-  if (pointInRing(ring, centre.x, centre.z)) return centre;
-  const crossings = [];
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[j];
-    const b = ring[i];
-    if (a.z > centre.z !== b.z > centre.z) crossings.push(a.x + ((centre.z - a.z) / (b.z - a.z)) * (b.x - a.x));
-  }
-  crossings.sort((p, q) => p - q);
-  let best = null;
-  for (let k = 0; k + 1 < crossings.length; k += 2) {
-    if (!best || crossings[k + 1] - crossings[k] > best[1] - best[0]) best = [crossings[k], crossings[k + 1]];
-  }
-  return best ? { x: (best[0] + best[1]) / 2, z: centre.z } : centre;
 }
 
 /**

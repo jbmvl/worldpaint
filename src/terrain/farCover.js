@@ -14,6 +14,10 @@
  * de la tuile et celui de la bulle sont tous deux Mercator, un sommet de la
  * grille y est un point exact. Chaque sommet prend la matière du polygone qui
  * le contient (pair-impair, trous compris).
+ *
+ * Une rivière plus étroite qu'une maille ne touche que quelques sommets et se
+ * peindrait en pointillé : son polygone n'est pas peint, `farRivers.js` trace
+ * son trait. Toute autre eau l'est.
  */
 
 import { surfaceFor, waterSurfaceFor, CLASS_SOURCE_LAYERS, WATER_SOURCE_LAYER } from './surfaceClassification.js';
@@ -24,6 +28,9 @@ import { finishGeneration } from '../core/generationSteps.js';
 
 /** Couches lues, dans l'ordre où elles se recouvrent. */
 const FAR_COVER_LAYERS = [...CLASS_SOURCE_LAYERS, WATER_SOURCE_LAYER];
+
+/** Largeur moyenne, en mailles, sous laquelle un polygone de rivière n'est pas peint. */
+const FAR_RIVER_MIN_CELLS = 0.9;
 
 /**
  * Ce que le pays met là où la carte se tait.
@@ -52,7 +59,7 @@ export function farGapRules(matrix, terrain) {
  *        Coin de la grille en tuiles de la bulle, zoom de la bulle, mailles par tuile, sommets par côté.
  */
 export function* paintFarCoverSteps(kinds, tiles, grid) {
-  const scratch = { points: new Float64Array(8192), rings: new Int32Array(64), crossings: new Float64Array(4096), limit: grid.side - 1 };
+  const scratch = ringScratch(grid.side - 1);
   for (const sourceLayer of FAR_COVER_LAYERS) {
     for (const entry of tiles) {
       const layer = entry?.tile?.layers?.[sourceLayer];
@@ -70,11 +77,26 @@ export function* paintFarCoverSteps(kinds, tiles, grid) {
         const id = surfaceId(kind);
         if (!id) continue;
         const ringCount = readRings(feature, scratch, ox, oy, scale);
-        if (ringCount) fillRings(kinds, grid.side, scratch, ringCount, id);
+        const thin = sourceLayer === WATER_SOURCE_LAYER && feature.properties.class === 'river'
+          && ringCount && meanWidth(scratch, ringCount) < FAR_RIVER_MIN_CELLS;
+        if (ringCount && !thin) fillRings(kinds, grid.side, scratch, ringCount, id);
         yield;
       }
     }
   }
+}
+
+/** Largeur moyenne d'un polygone allongé : deux fois son aire sur son périmètre. */
+function meanWidth({ points, rings }, ringCount) {
+  let area = 0, perimeter = 0;
+  for (let r = 0; r < ringCount; r++) {
+    const first = rings[r], last = rings[r + 1] - 2;
+    for (let a = first, b = last; a <= last; b = a, a += 2) {
+      area += (points[b] * points[a + 1] - points[a] * points[b + 1]) / 2;
+      perimeter += Math.hypot(points[a] - points[b], points[a + 1] - points[b + 1]);
+    }
+  }
+  return (2 * Math.abs(area)) / (perimeter || 1);
 }
 
 /** `paintFarCoverSteps` d'une traite. */
@@ -82,12 +104,17 @@ export function paintFarCover(kinds, tiles, grid) {
   finishGeneration(paintFarCoverSteps(kinds, tiles, grid));
 }
 
+/** Tampons de `readRings` ; `limit` : dernier indice de la grille. */
+export function ringScratch(limit) {
+  return { points: new Float64Array(8192), rings: new Int32Array(64), crossings: new Float64Array(4096), limit };
+}
+
 /**
- * Anneaux d'une entité, en coordonnées de grille, dans `scratch.points`
+ * Anneaux (ou traits) d'une entité, en coordonnées de grille, dans `scratch.points`
  * (x, y alternés) ; `scratch.rings` porte le début de chacun, puis la fin.
  * Rend le nombre d'anneaux, zéro si l'entité est hors de la grille.
  */
-function readRings(feature, scratch, ox, oy, scale) {
+export function readRings(feature, scratch, ox, oy, scale) {
   const pbf = feature._pbf;
   pbf.pos = feature._geometry;
   const end = pbf.readVarint() + pbf.pos;

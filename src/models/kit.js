@@ -221,7 +221,8 @@ export class Kit {
     const ring = (radius, y) => {
       const out = [];
       for (let i = 0; i < radial; i++) {
-        const angle = (i / radial) * Math.PI * 2;
+        // Sens horaire vu de dessus : les faces regardent dehors.
+        const angle = -(i / radial) * Math.PI * 2;
         out.push(p(Math.cos(angle) * radius, y, Math.sin(angle) * radius));
       }
       return out;

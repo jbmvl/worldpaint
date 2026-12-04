@@ -162,7 +162,7 @@ test('sans carte, chaque sommet prend le trou du pays ; une matrice boisée plan
   const { far } = farWith(8000);
   far.setGapRules(farGapRules('broadleaf_woodland', { unclassified: 'grass' }));
   await far.sync();
-  const kinds = far.mesh.geometry.attributes.aKind.array;
+  const kinds = far._palette.uFarKinds.value.image.data;
   const heights = far._heights;
   for (let v = 0; v < kinds.length; v += 97) {
     if (!Number.isFinite(heights[v])) continue;
@@ -197,4 +197,23 @@ test('la pose lointaine ignore les trous maillés par la bulle et la nappe cach�
   assert.equal(far.positionAt(0, 0), null);
   far.mesh.visible = false;
   assert.equal(far.positionAt(5000, 5000), null);
+});
+
+test('la grille d’ombre : cotes de la nappe affichée, mer à zéro, exagération comprise, même objet tant que rien ne bouge', async () => {
+  const bubble = bubbleAt();
+  bubble.verticalScale = 2;
+  const { far } = farWith(8000, bubble);
+  assert.equal(far.shadowGrid, null, 'pas de nappe, pas d’ombre');
+  await far.sync();
+  const grid = far.shadowGrid;
+  const side = 15 * FAR_CELLS_PER_TILE + 1;
+  assert.equal(grid.side, side);
+  assert.equal(grid.heights.length, side * side);
+  const i = side * 3 + 7;
+  const raw = far._heights[i];
+  assert.equal(grid.heights[i], Math.max(raw, 0) * 2);
+  assert.equal(far.shadowGrid, grid);
+  // Une lecture neuve sans nappe neuve ne déplace pas l'ombre.
+  far._heights = new Float32Array(far._heights.length);
+  assert.equal(far.shadowGrid, grid);
 });

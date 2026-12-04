@@ -18,9 +18,11 @@ function clip(polygon, distance) {
 }
 
 export function appendTunnelSeams(buffer, mouth, profile, tiles, floorDrop=0) {
-  const {x,z,y,dx,dz,slope,apron}=mouth;
-  const at=(p,along)=>({x:x+dx*along-dz*p.across,z:z+dz*along+dx*p.across,y:y+slope*along+p.up});
-  const section=profile.map((p,i)=>({...p,up:i===0||i===profile.length-1?-floorDrop:p.up}));
+  const {x,z,y,dx,dz,slope,apron,rise=-slope}=mouth;
+  // Devant le seuil (`along` négatif), le plancher suit l'accès, la voûte le tunnel.
+  const at=(p,along)=>({x:x+dx*along-dz*p.across,z:z+dz*along+dx*p.across,
+    y:y+(p.floor&&along<0?-rise*along:slope*along)+p.up});
+  const section=profile.map((p,i)=>i===0||i===profile.length-1?{...p,up:-floorDrop,floor:true}:p);
   const faces=[];
   for(let i=1;i<section.length;i++) faces.push([at(section[i-1],-apron),at(section[i],-apron),at(section[i],0),at(section[i-1],0)]);
   faces.push(section.map(p=>at(p,-apron)));
@@ -48,7 +50,10 @@ export function appendTunnelSeams(buffer, mouth, profile, tiles, floorDrop=0) {
           polygon=clip(polygon,v=>sign*((q.x-p.x)*(v.z-p.z)-(q.z-p.z)*(v.x-p.x)));
         }
         if(polygon.length<3)continue;
-        polygon=clip(polygon,v=>a.y+gx*(v.x-a.x)+gz*(v.z-a.z)-v.y);
+        const ground=v=>a.y+gx*(v.x-a.x)+gz*(v.z-a.z);
+        polygon=clip(polygon,v=>ground(v)-v.y);
+        // Là où le masque n'ôte rien, une couture dessinerait son contour sur le sol.
+        polygon=clip(polygon,v=>ground(v)-y+rise*((v.x-x)*dx+(v.z-z)*dz)-0.02);
         if(polygon.length<3)continue;
         const base=buffer.positions.length/3;
         for(const p of polygon){buffer.positions.push(p.x,p.y,p.z);buffer.colors.push(...profile[0].color);}

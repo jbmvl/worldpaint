@@ -79,6 +79,18 @@ test('un lac incomplet attend les morceaux voisins au lieu de choisir une cote l
   close(height(r,-25,0,35),10);close(height(r,25,0,35),10);
 });
 
+test('un grand lac tronqué et plat prend la même cote d’une fenêtre à l’autre, ouvrage compris',()=>{
+  // Une digue relevée sur un bord, des trous de MNT au-delà du relief chargé.
+  const elevation=(x)=>x<-150 ? 12 : x>350 ? NaN : x<0 ? 0.25 : 0.5;
+  const part=(x0,x1)=>relief([lake([rect(x0,-200,x1,200)],1,'lake',{west:x0,east:x1,north:-200,south:200})],elevation);
+  for(const r of [part(-200,200),part(0,400)]) close(height(r,100,0,35),0);
+});
+
+test('un lac tronqué au relief bosselé garde son terrain',()=>{
+  const r=relief([lake([rect(-200,-200,200,200)],1,'lake',{west:-200,east:200,north:-200,south:200})],(x)=>x*0.1);
+  close(height(r,0,0,35),35);
+});
+
 test('la mer a une cote nulle, les eaux intermittentes et souterraines restent exclues',()=>{
   close(height(relief([lake([rect(-80,-80,80,80)],1,'ocean')],()=>12),0,0),0);
   const pond=lake([rect(-80,-80,80,80)]);pond.properties.intermittent=1;

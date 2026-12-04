@@ -151,6 +151,9 @@ export function surfaceFor(sourceLayer, properties = {}) {
   return null;
 }
 
+/** Matières où rien ne s'enracine assez pour faire une haie. */
+export const BARREN_SURFACES = new Set(['scree', 'rock', 'ice', 'sand', 'mud', 'bare', 'pavement', 'water']);
+
 /** Anneaux d'une géométrie surfacique. */
 export function classPolygons(geometry) {
   if (!geometry) return [];

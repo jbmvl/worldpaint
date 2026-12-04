@@ -900,7 +900,8 @@ export class World {
 
   /**
    * Avance l'heure du ciel et rend de quoi peindre le reste de l'image. Les
-   * gestes vont dans cet ordre : dôme recalé sur la caméra, soleil replacé,
+   * gestes vont dans cet ordre : dôme recalé sur la caméra, relief lointain
+   * remis à l'ombre (`FarRelief.shadowGrid`), soleil replacé,
    * nuit propagée aux fenêtres/lampadaires, vent et mouillé propagés au
    * décor, puis boîte d'ombre posée devant l'observateur.
    *
@@ -924,6 +925,7 @@ export class World {
     const env = this.environment;
     if (!env) return null;
     env.followCamera(camera);
+    env.setReliefGrid(this.composer.far?.shadowGrid ?? null);
     // L'air n'a pas la même couleur partout : laiteux et bleu sur une côte
     // atlantique, chaud et poussiéreux en Castille, presque transparent en
     // altitude. C'est la couleur la plus déterminante du décor, donc elle suit

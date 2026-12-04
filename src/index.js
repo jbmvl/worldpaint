@@ -120,7 +120,7 @@ export { createFurnitureGeometries, createFurnitureMaterial } from './layers/fur
 
 // La montgolfière du ciel, pour qui veut en poser une à un endroit précis
 // plutôt qu'en vol libre ; le profil permet d'y ceinturer une banderole.
-export { createBalloonGeometry, balloonRadiusAt } from './layers/lifeLayer.js';
+export { createBalloonGeometry, balloonRadiusAt } from './models/balloon.js';
 
 // La silhouette des spectateurs de `world.cheer`, pour qui veut en poser ailleurs.
 export { createPersonBodyGeometry, createPersonArmGeometry, composeOutfits, SHOULDER } from './models/people.js';

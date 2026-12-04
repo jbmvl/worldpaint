@@ -22,8 +22,8 @@ import {
   spacedAlongPath,
   pickShare,
   pathTurn,
-  roadsideVergeFor,
   roadsideFurnitureFor,
+  roadsideVergeFor,
   roadsideHedgeShares,
   signKindFor,
   streetLampKindFor,
@@ -534,20 +534,21 @@ export function applyRoadsidePlan(layer, {
     }
   }
 
-  // Bas-côté : haie basse, haie de bocage, dans les parts que le pays leur
-  // donne. Appliqué partout, le motif transforme la campagne en circuit.
+  // Haies de bas-côté et de bocage, dans les parts que le pays leur donne.
+  // Appliqué partout, le motif transforme la campagne en circuit.
   const boundary = boundaryForMatrix(layer.region?.matrix);
   const verge = roadsideVergeFor(profile, { builtUp: inTown, variant: randomAt(frame, side.x, side.z, 83), boundary });
   if (verge.verge) {
-    layer._appendHedgerow(buffers.lowHedge, 'lowHedge', path, sampleElevation, {
+    layer._appendHedgerow(buffers.hedge, 'hedge', path, sampleElevation, {
       offset: verge.vergeSide * (halfWidth + 2.6),
       openGround: true,
       verge: true,
       own: segment,
+      startDistance: spacing.startDistance,
     });
   }
 
-  // Jamais du côté où court déjà la haie basse du bas-côté.
+  // Jamais du côté où court déjà la haie du bas-côté.
   let hedgeSide = 0;
   if (plan.hedge && randomAt(frame, side.x, side.z, 29) < roadsideHedgeShares(boundary).hedge) {
     hedgeSide = verge.verge
@@ -558,6 +559,7 @@ export function applyRoadsidePlan(layer, {
       openGround: true,
       verge: true,
       own: segment,
+      startDistance: spacing.startDistance,
     });
   }
 
@@ -576,7 +578,7 @@ export function applyRoadsidePlan(layer, {
     taken.push(wallSide);
   }
 
-  // La canne prend un côté que ni la haie basse, ni la haie, ni le muret n'occupent.
+  // La canne prend un côté que ni les haies ni le muret n'occupent.
   if (caneClumps) {
     appendRoadsideCane(layer, caneClumps, { path, halfWidth, profile, inTown, taken, startDistance: spacing.startDistance, segment });
   }

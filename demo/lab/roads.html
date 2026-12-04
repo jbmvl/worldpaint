@@ -65,6 +65,7 @@ function heightAt(x, z) {
   h += 12 * sig((-450 - z) / 4) * sig((x + 350) / 10) * sig((-50 - x) / 10);
   h += .32 * softRamp(x - 420, 20) * sig((z - 375) / 15);
   h -= 14 * Math.exp(-(((x - 565) / 45) ** 2)) * sig((z - 375) / 15);
+  h -= 4 * Math.exp(-(((x - 350) / 5) ** 2)) * sig((z + 420) / 8) * sig((-280 - z) / 8);
   return h;
 }
 
@@ -120,6 +121,8 @@ const way = (properties, ...points) => ({
  * ras de l'arase, et une rampe qui les relie à travers la paroi.
  * « chemin » : un chemin d'exploitation à flanc du versant à 25 %, et un
  * sentier qui y monte dans la pente, aplanis sans falaise ni mur.
+ * « passerelle » : un sentier et une piste cyclable franchissent l'autoroute.
+ * « ponceau » : une route et un sentier franchissent un ravin de quatre mètres.
  */
 const FEATURES = [
   ...[['secondary', 350], ['service', 630]].map(([classe, z]) =>
@@ -151,6 +154,16 @@ const FEATURES = [
   way({ class: 'minor', brunnel: 'bridge', layer: 1 }, [82, -260], [118, -260]),
   way({ class: 'minor' }, [118, -260], [240, -260]),
   way({ class: 'path' }, [30, -250], [75, -250]),
+  ...[['path', -380], ['cycleway', -400]].flatMap(([classe, z]) => [
+    way({ class: classe }, [40, z], [84, z]),
+    way({ class: classe, brunnel: 'bridge', layer: 1 }, [84, z], [116, z]),
+    way({ class: classe }, [116, z], [160, z]),
+  ]),
+  ...[['minor', -340], ['path', -370]].flatMap(([classe, z]) => [
+    way({ class: classe }, [260, z], [342, z]),
+    way({ class: classe, brunnel: 'bridge', layer: 1 }, [342, z], [358, z]),
+    way({ class: classe }, [358, z], [440, z]),
+  ]),
 
   way({ class: 'secondary' }, [0, -350], [0, 800]),
 
@@ -195,6 +208,8 @@ const SCENES = {
   rail: { x: -180, z: -220, yawDeg: 225, pitchDeg: 32, distance: 105 },
   passage: { x: -180, z: -100, yawDeg: 225, pitchDeg: 32, distance: 70 },
   autoroute: { x: 100, z: -260, yawDeg: 215, pitchDeg: 28, distance: 115 },
+  passerelle: { x: 100, z: -390, yawDeg: 215, pitchDeg: 24, distance: 70 },
+  ponceau: { x: 350, z: -355, yawDeg: 200, pitchDeg: 18, distance: 45 },
   pont: { x: 30, z: 0, yawDeg: 215, pitchDeg: 28, distance: 90 },
   'pont-large': { x: 20, z: 500, yawDeg: 215, pitchDeg: 28, distance: 75 },
   classe: { x: 30, z: 250, yawDeg: 215, pitchDeg: 28, distance: 75 },

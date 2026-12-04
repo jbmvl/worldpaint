@@ -72,6 +72,31 @@ test('paintFarCover : un bois troué d une clairière, sous un lac lu ensuite', 
   assert.equal(at(52, 52), surfaceId('water'), 'l eau passe après le landcover');
 });
 
+test('paintFarCover : une rivière plus étroite qu une maille ne laisse pas de pointillé', () => {
+  const grid = { x0: 0, y0: 0, zoom: 15, cells: 2, side: 65 };
+  // Un ruban oblique de 40 unités de tuile, quand une maille en fait 64.
+  const river = [[0, 1000], [4096, 1700], [4096, 1740], [0, 1040], [0, 1000]];
+  const tile = fakeTile(10, 0, 0, {
+    landcover: [{ properties: { class: 'wood' }, rings: [square(-64, 4160)] }],
+    water: [{ properties: { class: 'river' }, rings: [river] }],
+  });
+  const kinds = new Uint8Array(grid.side * grid.side);
+  paintFarCover(kinds, [tile], grid);
+  assert.ok(kinds.every((k) => k === surfaceId('wood')), 'le sol sous la rivière reste');
+});
+
+test('paintFarCover : une rivière d une maille et un étang étroit restent peints', () => {
+  const grid = { x0: 0, y0: 0, zoom: 15, cells: 2, side: 65 };
+  const band = (y, h) => [[0, y], [4096, y], [4096, y + h], [0, y + h], [0, y]];
+  const tile = fakeTile(10, 0, 0, {
+    water: [{ properties: { class: 'river' }, rings: [band(630, 70)] }, { properties: { class: 'lake' }, rings: [band(1910, 40)] }],
+  });
+  const kinds = new Uint8Array(grid.side * grid.side);
+  paintFarCover(kinds, [tile], grid);
+  assert.equal(kinds[10 * grid.side + 5], surfaceId('water'), 'rivière large');
+  assert.equal(kinds[30 * grid.side + 5], surfaceId('water'), 'étang étroit');
+});
+
 test('fillFarGap : un versant raide cède à la matière de pente de la matrice', () => {
   const side = 9;
   const step = 150;

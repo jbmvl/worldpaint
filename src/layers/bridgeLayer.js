@@ -34,6 +34,11 @@ import { TunnelLighting } from './tunnelLighting.js';
  *     enfoncée de quelques mètres — sans quoi la chaussée s'arrêterait net au
  *     pied de la colline.
  *
+ * Ce sont les ouvrages d'une route. La passerelle d'un sentier ou d'une piste
+ * cyclable, et le petit pont d'une route courte et basse (`bridgeKindFor`),
+ * prolongent la voie sans culée ni parapet plein : tablier mince et
+ * garde-corps à potelets et lisse ; la passerelle seule a des fûts.
+ *
  * Tout est balayé avec `appendVariableWall` (hauteur variable : une pile fait
  * douze mètres au milieu du gave et deux à la culée) sauf le tablier et la
  * voûte, qui ont une section constante et passent par `appendProfile`.
@@ -62,6 +67,7 @@ import { facetJitter } from './facetJitter.js';
 import { defaultTheme } from '../themes/default.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
 import { createFurnitureMaterial } from './furnitureKit.js';
+import { srgb } from '../core/color.js';
 
 /** Portée des ouvrages autour du point de reconstruction, en mètres (celle de la voirie). */
 export const BRIDGE_RADIUS_M = DECOR_STABLE_RADIUS_M;
@@ -71,6 +77,10 @@ export const BRIDGE_MIN_RISE_M = 1.1;
 
 /** Enfoncement du radier sous le sol affiché, là où celui-ci le recouvre. */
 const FLOOR_SINK_M = 0.3;
+/** Pas des relevés du sol devant un seuil. */
+const APRON_STEP_M = 1;
+/** Pente au-delà de laquelle un sol devant un seuil n'est plus son accès. */
+const APRON_MAX_RISE = 0.25;
 
 /** Profondeur de la voûte enfoncée derrière une tête de tunnel, en mètres. */
 export const PORTAL_DEPTH_M = 18;
@@ -78,6 +88,29 @@ export const PORTAL_DEPTH_M = 18;
 
 /** Sel du grain d'un parapet plein (`facetJitter`). */
 const PARAPET_SEED = 6143;
+
+/** Profils de voie dont l'ouvrage est une passerelle. */
+const FOOT_PROFILES = new Set(['path', 'cycleway', 'steps']);
+
+/**
+ * Forme d'une travée : `footbridge` pour une voie piétonne ou cyclable,
+ * `culvert` pour une route courte et basse, posée sur ses deux rives et qui ne
+ * passe au-dessus d'aucune voie, `road` pour l'ouvrage de la famille. Une voie
+ * rapide garde toujours le sien.
+ *
+ * @param {string} profile Profil de la voie (`roadNetwork.ROAD_CLASSES`).
+ * @param {{length:number, rise:number, endRise:number, overRoad:boolean}} span
+ *   Longueur, plus grande hauteur au-dessus du terrain, plus grande des deux
+ *   hauteurs aux bouts, et présence d'une voie dessous.
+ * @param {Object} [light] Tranche `theme.lightWorks`.
+ * @returns {'footbridge'|'culvert'|'road'}
+ */
+export function bridgeKindFor(profile, { length, rise, endRise, overRoad }, light = defaultTheme.lightWorks) {
+  if (FOOT_PROFILES.has(profile)) return 'footbridge';
+  if (profile === 'express' || overRoad) return 'road';
+  if (length <= light.shortSpanM && rise <= light.lowRiseM && endRise <= light.endRiseM) return 'culvert';
+  return 'road';
+}
 
 /**
  * Section d'un tablier, dans le repère (travers, hauteur) d'`appendProfile`.
@@ -128,6 +161,8 @@ export class BridgeLayer {
     this.counts = { spans: 0, piers: 0, portals: 0 };
     this.tunnelMouths = [];
     this.tunnelFixtures = [];
+    const light = theme.lightWorks ?? defaultTheme.lightWorks;
+    this.light = { ...light, railing: { ...light.railing, color: srgb(light.railing.color), colorTop: srgb(light.railing.colorTop) } };
 
     // Une seule matière, celle du mobilier (un programme GPU partagé) : tout
     // est coloré au sommet, en `DoubleSide` parce qu'on regarde une voûte de
@@ -223,54 +258,106 @@ export class BridgeLayer {
     return out;
   }
 
-  /** Tablier, parapets, piles et culées d'une travée. */
+  /** Tablier, garde-corps et appuis d'une travée, selon sa forme. */
   _buildSpan(buffer, segment, run, sampleElevation) {
     const path = this._runPath(segment, run);
     if (path.length < 2) return;
 
     const { halfWidth } = segment;
-    const style = worksStyleAt(this.bubble.frame, path[0].x, path[0].z, this.theme.works);
+    const family = worksStyleAt(this.bubble.frame, path[0].x, path[0].z, this.theme.works);
     // Surface de la chaussée : le ruban est décollé de `ROAD_LIFT_M` au-dessus
     // de la plate-forme, et une corniche arasée sur la plate-forme laisserait
     // une saignée le long de la rive.
     const surface = new Float32Array(path.length);
-    for (let i = 0; i < path.length; i++) surface[i] = segment.platform[run.from + i] + ROAD_LIFT_M;
+    let rise = 0;
+    for (let i = 0; i < path.length; i++) {
+      surface[i] = segment.platform[run.from + i] + ROAD_LIFT_M;
+      rise = Math.max(rise, surface[i] - sampleElevation(path[i].x, path[i].z));
+    }
+    const ends = Math.max(surface[0] - sampleElevation(path[0].x, path[0].z),
+      surface[path.length - 1] - sampleElevation(path[path.length - 1].x, path[path.length - 1].z));
+    const kind = bridgeKindFor(segment.profile, {
+      length: path[path.length - 1].distance, rise, endRise: ends, overRoad: this._overRoad(path, surface),
+    }, this.light);
+    const style = this._styleOf(kind, family);
+    const frames = segment.frames?.slice(run.from * 4, (run.to + 1) * 4);
 
     appendProfile(buffer, {
       path,
       profile: deckProfile(halfWidth, style.deck),
       sampleElevation,
       baseHeights: surface,
-      frames: segment.frames?.slice(run.from * 4, (run.to + 1) * 4),
+      frames,
       closed: true,
       // Déjà tendue par `levelWorkSpans` : relisser courberait le tablier.
       smoothRadius: 0,
     });
     this.counts.spans++;
 
-    this._buildParapets(buffer, path, surface, halfWidth, style, segment.frames?.slice(run.from * 4, (run.to + 1) * 4));
-    this._buildSupports(buffer, path, surface, halfWidth, style, sampleElevation);
+    if (kind === 'road') {
+      this._buildParapets(buffer, path, surface, halfWidth, style, frames);
+      this._buildSupports(buffer, path, surface, halfWidth, style, sampleElevation);
+      return;
+    }
+    this._buildRailings(buffer, path, surface, halfWidth, style.deck, frames);
+    // Le petit pont repose sur ses rives ; la passerelle n'a que des fûts.
+    if (kind === 'footbridge') this._buildSupports(buffer, path, surface, halfWidth, style, sampleElevation, false);
+  }
+
+  /** Vrai si une voie passe sous la travée, plus d'un mètre sous sa chaussée. */
+  _overRoad(path, surface) {
+    const index = this._roadIndex;
+    if (!index) return false;
+    for (let i = 0; i < path.length - 1; i++) {
+      const a = path[i], b = path[i + 1];
+      const steps = Math.max(1, Math.ceil((b.distance - a.distance) / 2));
+      for (let j = 0; j < steps; j++) {
+        const t = j / steps;
+        const y = surface[i] + (surface[i + 1] - surface[i]) * t;
+        const hits = index.queryAll(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, 1);
+        if (hits.some(hit => index.deckAt(hit) < y - 1)) return true;
+      }
+    }
+    return false;
+  }
+
+  /** La famille du pays, avec le tablier et les piles d'un ouvrage léger. */
+  _styleOf(kind, family) {
+    if (kind === 'road') return family;
+    const light = this.light[kind];
+    return {
+      ...family,
+      deck: { ...family.deck, ...light.deck },
+      pier: { ...family.pier, ...light.pier },
+    };
   }
 
   _buildJunctionSupport(buffer, area, sampleElevation) {
-    const style = worksStyleAt(this.bubble.frame, area.x, area.z, this.theme.works);
+    const family = worksStyleAt(this.bubble.frame, area.x, area.z, this.theme.works);
+    const foot = FOOT_PROFILES.has(area.profile);
+    const style = foot ? this._styleOf('footbridge', family) : family;
     const slab = junctionSurface(area, ROAD_LIFT_M - style.deck.thickness, { base: buffer.positions.length / 3 });
     if (!slab) return;
     buffer.positions.push(...slab.positions);
     for (let i = 0; i < slab.positions.length / 3; i++) buffer.colors.push(...style.deck.color);
     buffer.indices.push(...slab.indices);
     for (const edge of area.edges) {
-      const path = edge.points.map((p, i) => ({ ...p, distance: i ? Math.hypot(p.x - edge.points[0].x, p.z - edge.points[0].z) : 0 }));
+      let run = 0;
+      const path = edge.points.map((p, i) => {
+        if (i) run += Math.hypot(p.x - edge.points[i - 1].x, p.z - edge.points[i - 1].z);
+        return { ...p, distance: run };
+      });
       const surface = Float32Array.from(path, p => p.y + ROAD_LIFT_M);
       appendVariableWall(buffer, { path, base: surface.map(y => y - style.deck.thickness), top: surface,
         thickness: style.parapet.thickness, coping: 0, colorFoot: style.deck.color, colorTop: style.deck.edge });
-      appendVariableWall(buffer, { path, base: surface, top: surface.map(y => y + style.parapet.height),
+      if (foot) this._buildRailings(buffer, path, surface, 0, null, null, [0]);
+      else appendVariableWall(buffer, { path, base: surface, top: surface.map(y => y + style.parapet.height),
         thickness: style.parapet.thickness, coping: style.parapet.coping,
         colorFoot: style.parapet.color, colorTop: style.parapet.colorTop });
     }
     const path = [{ x: area.x - 1, z: area.z, distance: 0 }, { x: area.x + 1, z: area.z, distance: 2 }];
     const surface = Float32Array.from(path, p => (junctionDeckAt(area, p.x, p.z) ?? area.deck) + ROAD_LIFT_M);
-    this._buildSupports(buffer, path, surface, 1, style, sampleElevation);
+    this._buildSupports(buffer, path, surface, 1, style, sampleElevation, !foot);
     this.counts.spans++;
   }
 
@@ -318,6 +405,48 @@ export class BridgeLayer {
   }
 
   /**
+   * Garde-corps d'un ouvrage léger : une lisse sur des potelets. Les potelets
+   * se comptent depuis le début de la travée, un point du sol.
+   *
+   * `sides` vaut `[1, -1]` sur une travée ; une rive de dalle de carrefour,
+   * déjà posée sur son bord (`deck` nul), n'en porte qu'un, sans décalage.
+   */
+  _buildRailings(buffer, path, surface, halfWidth, deck, frames = null, sides = [1, -1]) {
+    const { railing } = this.light;
+    const used = frames ?? pathFrames(path);
+    const offset = deck ? halfWidth + deck.overhang - railing.post / 2 : 0;
+    const top = surface.map(y => y + railing.height);
+    const length = path[path.length - 1].distance;
+    const count = Math.max(1, Math.round(length / railing.spacing));
+
+    for (const side of sides) {
+      appendVariableWall(buffer, {
+        path, frames, base: top.map(y => y - railing.rail), top, offset: side * offset,
+        thickness: railing.rail, coping: 0, minHeight: railing.rail / 2,
+        colorFoot: railing.colorTop, colorTop: railing.colorTop,
+      });
+      let i = 0;
+      for (let k = 0; k <= count; k++) {
+        const d = (length * k) / count;
+        while (i < path.length - 2 && path[i + 1].distance < d) i++;
+        const a = path[i], b = path[i + 1];
+        const t = b.distance > a.distance ? Math.min(1, Math.max(0, (d - a.distance) / (b.distance - a.distance))) : 0;
+        const row = t < 0.5 ? i : i + 1;
+        const tx = used[row * 4], tz = used[row * 4 + 1];
+        const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+        const y = surface[i] + (surface[i + 1] - surface[i]) * t;
+        const h = railing.post / 2;
+        appendVariableWall(buffer, {
+          path: [{ x: x - tx * h, z: z - tz * h, distance: 0 }, { x: x + tx * h, z: z + tz * h, distance: railing.post }],
+          base: new Float32Array([y, y]), top: new Float32Array([y + railing.height - railing.rail, y + railing.height - railing.rail]),
+          offset: side * offset, thickness: railing.post, coping: 0,
+          colorFoot: railing.color, colorTop: railing.color,
+        });
+      }
+    }
+  }
+
+  /**
    * Piles et culées : des voiles en travers de l'ouvrage, du terrain jusqu'à
    * la sous-face du tablier.
    *
@@ -329,7 +458,7 @@ export class BridgeLayer {
    * L'espacement se compte depuis le début de la travée, qui est un point du
    * sol : deux reconstructions posent les piles au même endroit.
    */
-  _buildSupports(buffer, path, surface, halfWidth, style, sampleElevation) {
+  _buildSupports(buffer, path, surface, halfWidth, style, sampleElevation, abutments = true) {
     const { pier, abutment, deck } = style;
     const frames = pathFrames(path);
     const length = path[path.length - 1].distance;
@@ -391,7 +520,7 @@ export class BridgeLayer {
     // La culée est au front du creux : le bout cartographié du pont peut
     // encore reposer sur la rive. On avance jusqu'au premier appui visible.
     const middle = (path.length - 1) / 2;
-    for (const side of [1, -1]) {
+    for (const side of abutments ? [1, -1] : []) {
       const start = side > 0 ? 0 : path.length - 1;
       for (let i = start; side > 0 ? i < middle : i > middle; i += side) {
         if (blade(i, 1, abutment.thickness, abutment.colorFoot, abutment.colorTop)) {
@@ -456,23 +585,47 @@ export class BridgeLayer {
     // Le radier ferme aussi le dégagement du masque devant les seuils.
     const floorPath=path.map(p=>({...p,distance:p.distance+apron}));
     const floorHeights=Array.from(surface,h=>h-ROAD_LIFT_M);
+    const across=halfWidth+PORTAL_CLEARANCE_M;
+    // Montée de l'accès devant chaque seuil, par mètre en s'éloignant : le
+    // masque et le radier la suivent, sans quoi un accès qui monte est découpé
+    // et laisse voir le radier en langue noire.
+    const rises=[0,0];
+    let seamDrop=ROAD_LIFT_M;
     for(const end of [0,1]) {
       if (segment.tunnelPortals ? !segment.tunnelPortals[end] : end ? run.to===segment.path.length-1 : run.from===0) continue;
       const i=end?path.length-1:0,j=end?i-1:1;
       const length=Math.hypot(path[i].x-path[j].x,path[i].z-path[j].z);
       if(!length) continue;
-      const p={x:path[i].x+(path[i].x-path[j].x)*apron/length,z:path[i].z+(path[i].z-path[j].z)*apron/length,
-        distance:end?total+2*apron:0};
-      const h=surface[i]-ROAD_LIFT_M+(surface[i]-surface[j])*apron/length;
-      if(end){floorPath.push(p);floorHeights.push(h);}else{floorPath.unshift(p);floorHeights.unshift(h);}
+      const ox=(path[i].x-path[j].x)/length,oz=(path[i].z-path[j].z)/length;
+      const distances=[];
+      for(let d=APRON_STEP_M;d<apron;d+=APRON_STEP_M) distances.push(d);
+      distances.push(apron);
+      const grounds=distances.map(d=>sampleElevation(path[i].x+ox*d,path[i].z+oz*d));
+      const steepest=Math.max(...distances.map((d,k)=>(grounds[k]-surface[i])/d));
+      const rise=rises[end]=Math.max(-APRON_MAX_RISE,Math.min(APRON_MAX_RISE,steepest));
+      distances.forEach((d,k)=>{
+        const p={x:path[i].x+ox*d,z:path[i].z+oz*d,distance:end?total+apron+d:apron-d};
+        // Sous le sol sur toute la largeur, et sous la maille affichée : sa
+        // corde passe parfois plus bas que le relevé.
+        let h=surface[i]-ROAD_LIFT_M+rise*d;
+        for(const side of [-across,0,across]) {
+          const x=p.x-oz*side,z=p.z+ox*side;
+          h=Math.min(h,(side?sampleElevation(x,z):grounds[k])-FLOOR_SINK_M);
+          const mesh=this.bubble.renderedSupportAtLocal?.(x,z);
+          // La maille qui déborde du portail est au-dessus : elle ne borne rien.
+          if(mesh) h=Math.min(h,mesh.y-ROAD_LIFT_M);
+        }
+        seamDrop=Math.max(seamDrop,surface[i]+rise*d-h);
+        if(end){floorPath.push(p);floorHeights.push(h);}else{floorPath.unshift(p);floorHeights.unshift(h);}
+      });
     }
     // Le radier ne ferme que ce que le masque a creusé : là où le sol affiché
     // est plus bas que lui (accès qui tourne ou change de pente), il passerait
     // au jour en tache sombre.
     for(let i=0;i<floorPath.length;i++) floorHeights[i]=Math.min(floorHeights[i],sampleElevation(floorPath[i].x,floorPath[i].z)-FLOOR_SINK_M);
     appendProfile(buffer, { path:floorPath, profile: [
-      { across: -halfWidth-PORTAL_CLEARANCE_M, up: 0, color: style.portal.arch },
-      { across: halfWidth+PORTAL_CLEARANCE_M, up: 0, color: style.portal.arch },
+      { across: -across, up: 0, color: style.portal.arch },
+      { across, up: 0, color: style.portal.arch },
     ], sampleElevation, baseHeights: Float32Array.from(floorHeights), closed:false, smoothRadius:0 });
     for(const mouth of [run.from,run.to]) {
       // Une limite de streaming n'est pas une entrée de tunnel.
@@ -481,9 +634,9 @@ export class BridgeLayer {
       const p=segment.path[mouth], q=segment.path[mouth+inward];
       const length=Math.hypot(q.x-p.x,q.z-p.z);
       if(!length)continue;
-      const opening = {x:p.x,z:p.z,y:segment.platform[mouth]+ROAD_LIFT_M,radius:halfWidth+PORTAL_CLEARANCE_M,steps:PORTAL_ARC_STEPS,apron,roofHeight:segment.kind==='underpass'?segment.roofHeight:0,dx:(q.x-p.x)/length,dz:(q.z-p.z)/length,slope:(segment.platform[mouth+inward]-segment.platform[mouth])/length};
+      const opening = {x:p.x,z:p.z,y:segment.platform[mouth]+ROAD_LIFT_M,radius:halfWidth+PORTAL_CLEARANCE_M,steps:PORTAL_ARC_STEPS,apron,roofHeight:segment.kind==='underpass'?segment.roofHeight:0,dx:(q.x-p.x)/length,dz:(q.z-p.z)/length,slope:(segment.platform[mouth+inward]-segment.platform[mouth])/length,rise:rises[mouth===run.from?0:1]};
       this.tunnelMouths.push(opening);
-      appendTunnelSeams(buffer, opening, profile, this.bubble.plantSupportTiles?.(p.x,p.z,apron+halfWidth+PORTAL_CLEARANCE_M) ?? [], ROAD_LIFT_M);
+      appendTunnelSeams(buffer, opening, profile, this.bubble.plantSupportTiles?.(p.x,p.z,apron+halfWidth+PORTAL_CLEARANCE_M) ?? [], seamDrop);
       this._buildPortalFace(buffer,path,surface,halfWidth,style,mouth===run.from?0:path.length-1,sampleElevation,profile);
       this.counts.portals++;
     }

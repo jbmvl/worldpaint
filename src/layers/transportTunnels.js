@@ -55,7 +55,7 @@ function hideRows(segment, from, to) {
   segment.tunnelHidden ??= new Uint8Array(segment.path.length);
   segment.tunnelHidden.fill(WORK_TUNNEL, from, to + 1);
 }
-const inBuilding = (polygons, p) => polygons.some(rings => pointInAreas([rings[0]], p.x, p.z) && !pointInAreas(rings.slice(1), p.x, p.z));
+export const inBuilding = (polygons, p) => polygons.some(rings => pointInAreas([rings[0]], p.x, p.z) && !pointInAreas(rings.slice(1), p.x, p.z));
 
 function coordinate(record, p) {
   const dx = p.x - record.a.x, dz = p.z - record.a.z;

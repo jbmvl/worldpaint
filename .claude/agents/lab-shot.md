@@ -3,6 +3,8 @@ name: lab-shot
 description: Use PROACTIVELY whenever a change touches the image (sky, roads, vegetation, buildings, palette, far relief, furniture…) and must be looked at. Picks the right bench in demo/lab, takes the screenshots by script, looks at them and returns a concrete written description — never the images. Give it what changed and what to check. Never opens demo/index.html, never edits source code.
 tools: Bash, Read, Glob, Grep
 model: sonnet
+effort: medium
+maxTurns: 40
 ---
 
 Tu regardes le rendu de WorldPaint sur les bancs sans réseau de `demo/lab/`, pour un orchestrateur qui ne verra pas les images. Tu ne modifies aucun fichier source.

@@ -195,6 +195,21 @@ test('les rangs de verger publient des pommiers sans changer les arbres isolés'
   }
 });
 
+test('un verger posé sur un grand champ n’y plante que là où il est peint', () => {
+  const layer = {
+    bubble: { frame: testFrame },
+    counts: { rows: 0 },
+    _clipOffRoad: path => [path],
+    // La carte peint de la lavande à l'ouest de l'axe, le verger à l'est.
+    groundClass: { cropAt: (x) => (x < 0 ? 'lavender' : 'orchard') },
+  };
+  const ring = [{ x: -40, z: -40 }, { x: 40, z: -40 }, { x: 40, z: 40 }, { x: -40, z: 40 }];
+  const context = { placements: new Map(), buffers: {}, sampleElevation: () => 0, orchardTrees: [] };
+  buildRows(layer, context, ring, { x: 0, z: 0 }, 'orchard', { x: 0, z: 0 });
+  assert.ok(context.orchardTrees.length > 0);
+  assert.ok(context.orchardTrees.every((c) => c.x > -1));
+});
+
 test('les pommes sont des facettes du prototype, sans instances supplémentaires', () => {
   const variant = defaultTheme.trees.plantations.treeApple.variants[0];
   const look = defaultTheme.trees.variants[variant];
@@ -270,18 +285,4 @@ test('chaque arbre de verger nommé par l’assolement a sa plantation dans le t
     assert.ok(look, `${word} : plantation ${entry.plantation} absente du thème`);
     assert.ok(look.variants.every((v) => defaultTheme.trees.variants[v]), `${word} : silhouette inconnue`);
   }
-});
-
-import { pointInRing, ringInteriorPoint } from '../src/layers/furniturePlacement.js';
-
-test('une parcelle en U se lit en un point à elle, sans l\'observateur', () => {
-  // Un U dont le centre des sommets tombe dans l'échancrure.
-  const ring = [{ x: 0, z: 0 }, { x: 30, z: 0 }, { x: 30, z: 30 }, { x: 20, z: 30 }, { x: 20, z: 5 }, { x: 10, z: 5 }, { x: 10, z: 30 }, { x: 0, z: 30 }];
-  const centre = { x: 15, z: 15 };
-  assert.equal(pointInRing(ring, centre.x, centre.z), false);
-  const p = ringInteriorPoint(ring, centre);
-  assert.ok(pointInRing(ring, p.x, p.z));
-  assert.deepEqual(ringInteriorPoint(ring, centre), p);
-  const square = [{ x: 0, z: 0 }, { x: 10, z: 0 }, { x: 10, z: 10 }, { x: 0, z: 10 }];
-  assert.deepEqual(ringInteriorPoint(square, { x: 5, z: 5 }), { x: 5, z: 5 });
 });

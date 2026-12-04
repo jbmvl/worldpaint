@@ -17,6 +17,8 @@
  *   - `levelWorkSpans` remplace la plate-forme d'une travée par une corde
  *     tendue entre ses deux appuis, relevée si elle ne dégage pas ce qu'elle
  *     franchit ;
+ *   - `groundedBridgeRuns` rend au sol ce qu'un pont trop long pour une
+ *     corde ne franchit pas ;
  *   - `raiseApproaches` tire le remblai d'accès d'une travée relevée sur le
  *     **réseau** qui y aboutit, et non sur la seule chaîne du pont : une
  *     branche posée sur le remblai, une route qui change de classe en chemin,
@@ -168,9 +170,10 @@ export function bridgeFreeboardFor(span) {
 export const BRIDGE_CROSSING_COS = 0.87;
 
 /**
- * Portée au-delà de laquelle on renonce à tendre une corde et on laisse la
- * chaussée suivre le terrain. Un `brunnel` mal posé sur des kilomètres (ça
- * existe) lancerait sinon un viaduc à travers toute la bulle.
+ * Portée au-delà de laquelle on renonce à tendre une corde. Un `brunnel` posé
+ * sur des kilomètres (une route de corniche, ça existe) lancerait sinon un
+ * viaduc à travers toute la bulle : `groundedBridgeRuns` n'y garde l'ouvrage
+ * que sur les creux qu'il franchit.
  */
 export const BRIDGE_MAX_SPAN_M = 420;
 
@@ -487,6 +490,93 @@ export function levelWorkSpans(
   }
 
   return levelled;
+}
+
+/**
+ * Lignes d'un pont trop long pour une corde qui ne franchissent aucun creux.
+ *
+ * Au-delà de `maxSpan`, `levelWorkSpans` ne tend plus de corde : la chaussée
+ * resterait un tablier posé au ras du relief, sans entaille ni aplanissement.
+ * On n'y garde l'ouvrage que là où la **rive amont** passe d'au moins `depth`
+ * sous la plus haute corde, longue d'au plus `maxSpan / 2`, tendue entre deux
+ * de ses points de part et d'autre — la rive amont, pas l'axe : à flanc de
+ * versant, l'axe d'une corniche est sous son talus sans rien franchir. Une
+ * corde et non le plus bas des deux sommets : sur une route qui descend, le
+ * ravin se mesure à la pente qu'elle suit. Un creux s'étend jusqu'à ses appuis,
+ * là où la rive remonte à `rise` de la corde ; deux creux à moins de `gap`
+ * n'en font qu'un, et un creux plus court que `minLength` n'en est pas un.
+ * L'appui ne se pose pas sur le flanc : il avance tant que l'axe monte plus
+ * raide que `grade`, que la chaussée au sol suivrait sinon. Une ligne marquée
+ * dans `crossed` passe au-dessus d'une autre voie : elle compte comme un creux,
+ * quelle que soit sa longueur — le MNT ne voit pas la route d'en dessous.
+ *
+ * @param {Array<{distance:number}>} path
+ * @param {Uint8Array|number[]|null} works Un code par ligne.
+ * @param {ArrayLike<number>} upper Altitude de la rive amont, par ligne.
+ * @param {ArrayLike<number>} axis Altitude du terrain sous l'axe, par ligne.
+ * @param {Object} options `rise` et `minLength` sont les seuils d'une portion
+ *        suspendue (`ROAD_SUPPORT_DROP_M`, `ROAD_SUPPORT_LENGTH_M`) : un creux
+ *        plus faible n'aurait pas d'appui à montrer ; `grade` est la pente
+ *        cible des chaussées (`ROAD_MAX_GRADE`) ; `crossed`, facultatif, un
+ *        drapeau par ligne qui passe au-dessus d'une autre voie.
+ * @returns {Array<{from:number, to:number}>} plages de lignes à rendre au sol.
+ */
+export function groundedBridgeRuns(
+  path,
+  works,
+  upper,
+  axis,
+  { rise, minLength, grade, maxSpan = BRIDGE_MAX_SPAN_M, depth = BRIDGE_CLEARANCE_M, gap = BRIDGE_RAMP_M, crossed = null }
+) {
+  const grounded = [];
+  const rows = path?.length ?? 0;
+  const reach = maxSpan / 2;
+  const at = (r) => path[r].distance;
+
+  for (const run of workRuns(works, WORK_BRIDGE)) {
+    const low = Math.max(0, run.from - 1);
+    const high = Math.min(rows - 1, run.to + 1);
+    if (!(at(high) - at(low) > maxSpan)) continue;
+
+    const hollow = new Float32Array(run.to - run.from + 1);
+    for (let r = run.from; r <= run.to; r++) {
+      let chord = upper[r];
+      for (let a = r - 1; a >= 0 && at(r) - at(a) < reach; a--) {
+        for (let b = r + 1; b < rows && at(b) - at(a) <= reach; b++) {
+          chord = Math.max(chord, upper[a] + ((upper[b] - upper[a]) * (at(r) - at(a))) / (at(b) - at(a)));
+        }
+      }
+      hollow[r - run.from] = crossed?.[r] ? Math.max(depth, chord - upper[r]) : chord - upper[r];
+    }
+
+    const kept = [];
+    for (let i = 0; i < hollow.length; i++) {
+      if (hollow[i] < depth) continue;
+      let j = i;
+      while (j + 1 < hollow.length && hollow[j + 1] >= depth) j++;
+      const last = kept[kept.length - 1];
+      if (last && at(run.from + i) - at(run.from + last.to) < gap) last.to = j;
+      else kept.push({ from: i, to: j });
+      i = j;
+    }
+    let cursor = 0;
+    for (const span of kept) {
+      let over = false;
+      for (let i = span.from; i <= span.to && !over; i++) over = !!crossed?.[run.from + i];
+      if (!over && at(run.from + span.to) - at(run.from + span.from) < minLength) continue;
+      let { from, to } = span;
+      while (from > cursor && hollow[from - 1] > rise) from--;
+      while (to < hollow.length - 1 && hollow[to + 1] > rise) to++;
+      const steep = (r, next) => axis[next] - axis[r] > grade * Math.abs(at(next) - at(r));
+      while (from > cursor && steep(run.from + from, run.from + from - 1)) from--;
+      while (to < hollow.length - 1 && steep(run.from + to, run.from + to + 1)) to++;
+      if (from > cursor) grounded.push({ from: run.from + cursor, to: run.from + from - 1 });
+      cursor = Math.max(cursor, to + 1);
+    }
+    if (cursor < hollow.length) grounded.push({ from: run.from + cursor, to: run.to });
+  }
+
+  return grounded;
 }
 
 /** Deux bouts de chaîne plus proches que ça sont une même route (nœud commun). */

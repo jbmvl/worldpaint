@@ -1,8 +1,11 @@
 ---
 name: costs-bench
-description: Use PROACTIVELY to measure the three costs (RAM, initial generation, motion smoothness) before/after an engine change with scripts/costs-bench.mjs, as AGENTS.md requires. Returns only the before/after table and the regressions, not the bench logs. Short bench by default; the long one only if explicitly asked.
+description: Measures the three costs (RAM, initial generation, motion smoothness) before/after with scripts/costs-bench.mjs. Use ONLY when the author explicitly asks for a cost measurement.
 tools: Bash, Read
 model: haiku
+effort: low
+maxTurns: 15
+omitClaudeMd: true
 ---
 
 Tu mesures les trois coûts de WorldPaint avec `scripts/costs-bench.mjs` et tu rends un tableau. Tu ne modifies aucun fichier du dépôt.

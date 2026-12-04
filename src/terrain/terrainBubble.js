@@ -1049,7 +1049,7 @@ export class TerrainBubble {
       yield;
     }
 
-    markRockFill(positions, normals, n, this._rockLook ?? defaultTheme.terrain, roadMask);
+    markRockFill(positions, n, this._rockLook ?? defaultTheme.terrain, roadMask);
     if (!cached && revision != null) tile.demCache = { signature, samples, source: this.elevation };
     const previousGeometry = tile.mesh?.geometry;
     const reuse = previousGeometry?.getAttribute('position').count === count;

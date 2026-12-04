@@ -162,7 +162,7 @@ export function appendRetailSign(walls, labels, atlas, a, b, nx, nz, floor, name
 /**
  * Pilotis d'un raccard : un pied de pierre à chaque angle du rectangle
  * orienté (et au milieu des grands côtés passé six mètres), du sol à
- * `floor`, coiffé d'une dalle ronde plus large que lui — c'est elle qui se lit.
+ * `floor`.
  * Coordonnées absolues : le kit se pousse à l'origine.
  */
 export function stiltsKit(box, floor, groundAt, barn) {
@@ -172,17 +172,56 @@ export function stiltsKit(box, floor, groundAt, barn) {
   const along = Math.max(0, box.long - 0.35);
   const across = Math.max(0, box.short - 0.35);
   const steps = box.long * 2 > 6 ? [-1, 0, 1] : [-1, 1];
-  const slabM = 0.12;
   for (const s of steps) {
     for (const t of [-1, 1]) {
       const x = box.cx + ux * along * s - uz * across * t;
       const z = box.cz + uz * along * s + ux * across * t;
       const foot = groundAt(x, z) - 0.3;
-      const height = floor - slabM - foot;
+      const height = floor - foot;
       if (height <= 0) continue;
       kit.box({ width: 0.34, height, depth: 0.34, x, y: foot, z, yaw: -box.angle, color: barn.stilt });
-      kit.cylinder({ radiusBottom: 0.42, radiusTop: 0.38, height: slabM, radial: 8, x, y: floor - slabM, z, color: barn.slab });
     }
   }
   return kit;
+}
+
+/**
+ * Pans de bois d'un pan de mur : un poteau à chaque bout et entre deux travées,
+ * une sablière sous l'égout, une lisse sous et sur chaque rang de baies, une
+ * écharpe dans les travées de rive. Posés sous le nu des encadrements : portes,
+ * baies et volets les recouvrent, aucune pièce n'a à les contourner.
+ *
+ * @param {Object} walls Accumulateur de la géométrie opaque.
+ * @param {Object} span  `{a, b, nx, nz, floor, eaves, posts, rails}` : `floor`
+ *        le bas du colombage, `posts` les abscisses des poteaux intermédiaires,
+ *        `rails` les cotes basses des lisses.
+ * @param {Object} frame `theme.timberFrame`, couleur linéaire.
+ * @param {Function} push `pushBand`.
+ */
+export function appendTimberFrame(walls, { a, b, nx, nz, floor, eaves, posts, rails }, frame, push) {
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  const w = frame.beamM;
+  const top = eaves - w;
+  if (length < 1.5 || top - floor < 1) return;
+  const ux = (b.x - a.x) / length;
+  const uz = (b.y - a.y) / length;
+  const at = (along) => ({ x: a.x + ux * along + nx * frame.liftM, y: a.y + uz * along + nz * frame.liftM });
+  const band = (from, to, y0, y1) => push(walls, at(from), at(to), y0, y1, y0 + w, y1 + w, nx, nz, frame.color);
+  const post = (from) => push(walls, at(from), at(from + w), floor, floor, eaves, eaves, nx, nz, frame.color);
+
+  const inner = posts.filter((along) => along > w * 2 && along < length - w * 2);
+  for (const along of [0, ...inner.map((v) => v - w / 2), length - w]) post(along);
+  const levels = [floor, ...rails.filter((y) => y > floor + w && y < top - w), top];
+  for (const y of levels) band(0, length, y, y);
+
+  // Écharpes : dans les deux travées de rive, d'une lisse haute à la suivante.
+  const first = inner[0] ?? length / 2;
+  const last = inner[inner.length - 1] ?? length / 2;
+  for (let i = 0; i < levels.length - 1; i++) {
+    const low = levels[i];
+    const high = levels[i + 1];
+    if (high - low < 1) continue;
+    band(w, first, low, high - w);
+    band(last, length - w, high - w, low);
+  }
 }

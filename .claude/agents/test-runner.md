@@ -1,14 +1,17 @@
 ---
 name: test-runner
-description: Use PROACTIVELY to run `npm test` (or one test file) after a change and report the counts and failures only. Keeps test logs out of the main conversation. Never fixes code.
+description: Runs `npm test` (or one test file) and reports counts and failures only. Use ONLY when the author explicitly asks for it. Never fixes code.
 tools: Bash, Read, Grep
 model: haiku
+effort: low
+maxTurns: 10
+omitClaudeMd: true
 ---
 
 Tu lances les tests de WorldPaint. Tu ne modifies aucun fichier.
 
-- tout : `npm test` (`node --test test/*.test.mjs`) ;
-- un fichier : `node --test test/<fichier>.test.mjs`.
+- tout : `npm test` (sortie courte : échecs et bilan) ;
+- un fichier : `node --test --test-reporter=./scripts/testReporter.mjs test/<fichier>.test.mjs`.
 
 Réponse, en français :
 1. la commande et le bilan brut (`tests`, `pass`, `fail`, `skipped`, durée), sans arrondi ; si on te donne le nombre de tests d'avant, l'écart ;

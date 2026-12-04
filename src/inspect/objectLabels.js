@@ -148,7 +148,6 @@ export const LABEL_FURNITURE = {
   stadium: 'stade',
   // Balayé le long d'une polyligne
   hedge: 'haie',
-  lowHedge: 'haie basse',
   caneClump: 'canne de Provence',
   pricklyPear: 'figuier de Barbarie',
   treeSpurge: 'euphorbe arborescente',
@@ -320,7 +319,6 @@ export const LABEL_CROPS = {
   maize: 'maïs',
   sunflower: 'tournesol',
   plough: 'labour',
-  rootCrop: 'betteraves ou pommes de terre',
   vineyard: 'vigne',
   orchard: 'verger',
   lavender: 'lavande',

@@ -12,6 +12,68 @@ export const TRANSIT_SHELTER_MAX_AREA_M2 = 15;
 /** Distance d'un arrêt en deçà de laquelle une petite emprise est son abri, en mètres. */
 export const TRANSIT_SHELTER_REACH_M = 25;
 
+/** Emprise au-dessous de laquelle un bâti isolé n'est pas construit, en mètres carrés. */
+export const TINY_FOOTPRINT_MAX_AREA_M2 = 20;
+/** Écart en deçà duquel deux emprises se touchent, en mètres. */
+export const TINY_FOOTPRINT_TOUCH_M = 1;
+/** Hauteur relevée au-delà de laquelle une petite emprise reste une tour, en mètres. */
+export const TINY_FOOTPRINT_MAX_HEIGHT_M = 8;
+
+function nearRing(ring, p, margin) {
+  return pointInRing(ring, p.x, p.z) || ring.some((a, i) => {
+    const b = ring[(i + 1) % ring.length];
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+    return Math.hypot(p.x - a.x - t * dx, p.z - a.z - t * dz) <= margin;
+  });
+}
+
+/**
+ * Les emprises minuscules et isolées : transformateurs, cabanons, édicules, que
+ * les tuiles servent comme du bâti. Une petite emprise accolée à une autre est
+ * une annexe ou un morceau de bâtisse coupée, et reste. Pure.
+ *
+ * @param {Array<{footprint:Array<{x:number,z:number}>|null, properties:Object, area:number,
+ *   minX:number, maxX:number, minZ:number, maxZ:number}>} candidates
+ * @returns {Generator<void, Set<Object>>}
+ */
+export function* isolatedTinyFootprintsSteps(candidates, cellM = 25) {
+  const tiny = new Set();
+  const cells = new Map();
+  const cellsOf = (c, margin, visit) => {
+    for (let i = Math.floor((c.minX - margin) / cellM); i <= Math.floor((c.maxX + margin) / cellM); i++) {
+      for (let j = Math.floor((c.minZ - margin) / cellM); j <= Math.floor((c.maxZ + margin) / cellM); j++) visit(`${i},${j}`);
+    }
+  };
+  for (const c of candidates) {
+    if (!c.footprint || c.properties.synthetic || !(c.area > 0) || c.area >= TINY_FOOTPRINT_MAX_AREA_M2) continue;
+    if (c.properties.render_height > TINY_FOOTPRINT_MAX_HEIGHT_M) continue;
+    tiny.add(c);
+    cellsOf(c, 0, (key) => {
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(c);
+    });
+  }
+  const margin = TINY_FOOTPRINT_TOUCH_M;
+  const attached = new Set();
+  let visited = 0;
+  for (const other of candidates) {
+    if (++visited % 256 === 0) yield;
+    if (!other.footprint) continue;
+    cellsOf(other, margin, (key) => {
+      for (const c of cells.get(key) ?? []) {
+        if (c === other || attached.has(c)) continue;
+        if (other.minX > c.maxX + margin || other.maxX < c.minX - margin) continue;
+        if (other.minZ > c.maxZ + margin || other.maxZ < c.minZ - margin) continue;
+        if (c.footprint.some((p) => nearRing(other.footprint, p, margin)) ||
+          other.footprint.some((p) => nearRing(c.footprint, p, margin))) attached.add(c);
+      }
+    });
+  }
+  for (const c of attached) tiny.delete(c);
+  return tiny;
+}
+
 /** Vrai pour un point `poi` qui est un arrêt de bus ou de tramway. */
 export function isTransitStop(properties) {
   const { class: klass, subclass } = properties ?? {};
@@ -69,6 +131,8 @@ export function facadeThickness(footprint, a, b, share = 0.5) {
 
 /** Emprise au-dessous de laquelle, dans un pays à raccards, un bâti est un grenier sur pilotis, en mètres carrés. */
 export const RACCARD_MAX_AREA_M2 = 40;
+/** Part des petites emprises du bourg qui sont des raccards : le reste est remise ou garage. */
+export const RACCARD_VILLAGE_SHARE = 1 / 3;
 /** Emprise d'une grange hors du bourg, en mètres carrés : en deçà un abri, au-delà une exploitation. */
 export const GRANGE_AREA_M2 = Object.freeze([20, 320]);
 
@@ -76,16 +140,43 @@ export const GRANGE_AREA_M2 = Object.freeze([20, 320]);
  * Dépendance de montagne que devient un bâti sans fonction connue, d'après le
  * pays (`region.barns`) et l'emprise seule : la couche `building` ne dit pas
  * qu'un bâtiment est une grange. Le raccard est un petit volume compact, au
- * village comme au pré ; la grange, un volume moyen hors du bourg.
+ * pré et, pour une part (`draw`), au village ; la grange, un volume moyen hors
+ * du bourg.
  *
- * @param {{area:number, fill:number, builtUp:boolean}} candidate Aire, remplissage du rectangle orienté, dans le bourg.
+ * @param {{area:number, fill:number, builtUp:boolean, draw?:number}} candidate Aire, remplissage du rectangle orienté,
+ *        dans le bourg, tirage du lieu dans [0, 1[.
  * @param {Object|null} region
  * @returns {'grange'|'raccard'|null}
  */
-export function barnFor({ area, fill, builtUp }, region) {
+export function barnFor({ area, fill, builtUp, draw = 0 }, region) {
   const word = region?.barns;
   if (!word) return null;
-  if (word === 'raccard' && area <= RACCARD_MAX_AREA_M2 && fill >= 0.75) return 'raccard';
+  if (word === 'raccard' && area <= RACCARD_MAX_AREA_M2 && fill >= 0.75 && (!builtUp || draw < RACCARD_VILLAGE_SHARE)) {
+    return 'raccard';
+  }
   if (!builtUp && area >= GRANGE_AREA_M2[0] && area <= GRANGE_AREA_M2[1]) return 'grange';
   return null;
+}
+
+/** Longueur au-delà de laquelle une voie couverte n'est plus un passage sous un bâtiment, en mètres. */
+const PASSAGE_MAX_M = 40;
+
+/**
+ * Milieu d'une voie couverte assez courte pour passer sous un bâtiment, `null`
+ * sinon : l'emprise qui le contient est traversée par la rue. Pur.
+ *
+ * @param {Array<{x:number,z:number}>} points Tracé, en mètres locaux.
+ */
+export function passageMiddle(points) {
+  const run = (i) => Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z);
+  let length = 0;
+  for (let i = 1; i < points.length; i++) length += run(i);
+  if (!(length > 0) || length > PASSAGE_MAX_M) return null;
+  let left = length / 2;
+  let i = 1;
+  while (left > run(i)) left -= run(i++);
+  const a = points[i - 1];
+  const b = points[i];
+  const t = left / (run(i) || 1);
+  return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
 }

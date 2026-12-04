@@ -97,7 +97,10 @@ export const TERRAIN_LOOK = {
     maize: [0.123, 0.251, 0.027],
     sunflower: [0.258, 0.243, 0.022],
     plough: [0.22, 0.13, 0.06],
-    vineyard: [0.168, 0.246, 0.069],
+    // La vigne vue de loin : ses rangs (`vineLeaf`) aux deux tiers, sur son
+    // inter-rang (`cropNear`). C'est la couleur que garde la parcelle là où
+    // ses rangs ne sont plus posés.
+    vineyard: [0.184, 0.217, 0.046],
     orchard: [0.153, 0.219, 0.061],
     // Un champ de lavande vu de loin n'est pas violet vif : c'est un gris
     // bleuté que le feuillage tire vers le vert entre les rangs.
@@ -116,9 +119,6 @@ export const TERRAIN_LOOK = {
     sunflowerResidue: [0.19, 0.14, 0.07],
     // Couvert d'interculture : le vert d'un pré (`SURFACE_LOOK.grass`).
     coverCrop: [0.051, 0.135, 0.017],
-    // Betterave, pomme de terre : la feuille large et sombre d'un champ sarclé,
-    // plus froide que le pré et que le maïs.
-    rootCrop: [0.045, 0.11, 0.035],
   },
   /**
    * Lame d'eau par culture, sur le modèle de `standingWater` (`SURFACE_LOOK`)
@@ -128,6 +128,20 @@ export const TERRAIN_LOOK = {
    */
   cropStandingWater: {
     rice: 0.55,
+  },
+  /**
+   * Le sol entre les rangs d'une culture, vu de près : il remplace
+   * `cropAlbedo` autour de l'observateur et lui rend la main sur
+   * `cropNear.rangeM`. La rampe s'achève bien avant que les rangs posés
+   * (`ROW_CROP_RADIUS_M`) ne s'arrêtent : là où il n'y a plus de
+   * rang, la parcelle garde sa couleur de loin. À hauteur d'œil, un rang
+   * cache l'inter-rang dès trois mètres en travers : cette couleur ne se lit
+   * que de près, dans l'axe des rangs ou d'en haut.
+   */
+  cropNear: {
+    rangeM: [30, 50],
+    // Inter-rang mi-enherbé, mi-terre. Une seule culture : voir `cropNearOf`.
+    albedo: { vineyard: [0.16, 0.14, 0.055] },
   },
   slopeStart: 0.22,
   slopeEnd: 0.62,
@@ -186,8 +200,8 @@ export const TREE_VARIANTS = [
   { aspect: 0.8, kind: 'broadleaf', hue: { r: 0.62, g: 1, b: 0.46 }, trunk: 0.075, crownBase: 0.6, spread: 0.34, volume: { crownY: .59, spread: 1.2, rise: .85, colorVariation: .09 }, bark: [.105, .068, .035] },
   { aspect: 0.95, kind: 'broadleaf', hue: { r: 0.5, g: 1, b: 0.4 }, trunk: 0.095, crownBase: 0.68, spread: 0.36, volume: { crownY: .55, spread: 1.35, rise: .75, colorVariation: .11 }, bark: [.15, .12, .08] },
   { aspect: 0.58, kind: 'broadleaf', hue: { r: 0.72, g: 1, b: 0.5 }, trunk: 0.06, crownBase: 0.55, spread: 0.28, volume: { crownY: .68, spread: .8, rise: 1.15, colorVariation: .06 }, bark: [.38, .36, .3] },
-  { aspect: 0.3, kind: 'column', hue: { r: 0.56, g: 1, b: 0.42 }, trunk: 0.05, crownBase: 0.9, spread: 0.16, volume: { rise: 1.15, colorVariation: .06 }, bark: [.18, .16, .12] },
-  { aspect: 0.24, kind: 'column', hue: { r: 0.68, g: 1, b: 0.52 }, trunk: 0.045, crownBase: 0.88, spread: 0.13, volume: { rise: 1.3, colorVariation: .04 }, bark: [.12, .09, .06] },
+  { aspect: 0.46, kind: 'column', hue: { r: 0.56, g: 1, b: 0.42 }, trunk: 0.05, crownBase: 0.9, spread: 0.16, volume: { rise: 1.05, colorVariation: .09 }, bark: [.3, .27, .2] },
+  { aspect: 0.42, kind: 'column', hue: { r: 0.68, g: 1, b: 0.52 }, trunk: 0.045, crownBase: 0.88, spread: 0.13, volume: { rise: 1.15, colorVariation: .08 }, bark: [.26, .22, .16] },
   // Sapin : un cône large et bleuté, quatre étages francs.
   { aspect: 0.6, kind: 'conifer', hue: { r: 0.36, g: 0.92, b: 0.52 }, trunk: 0.06, crownBase: 0.86, spread: 0.3, volume: { tiers: 4, taper: .3 } },
   // Épicéa : plus sombre, plus d'étages, une pointe plus fine.
@@ -315,7 +329,7 @@ export const TREE_SPECIES = {
   holm_oak: { variants: [22], stand: 'chênaie verte', planted: { height: 5, aspect: .9 } },
   cork_oak: { variants: [22], stand: 'chênaie verte', planted: { height: 5, aspect: .9 } },
   birch: { variants: [21], stand: 'bétulaie', planted: { height: 9, aspect: .5 } },
-  poplar: { variants: [3, 4], stand: 'futaie', planted: { height: 9, aspect: .3 } },
+  poplar: { variants: [3, 4], stand: 'futaie', planted: { height: 9, aspect: .45 } },
   eucalyptus: { variants: [23], stand: 'futaie', planted: { height: 9, aspect: .55 } },
   scots_pine: { variants: [28], stand: 'pinède', planted: { height: 9, aspect: .6 } },
   maritime_pine: { variants: [18], stand: 'pinède', planted: { height: 9, aspect: .55 } },
@@ -692,7 +706,7 @@ export const SOIL_LOOK = {
  * Deux choses la montrent, et elles doivent s'accorder : les matières minérales
  * du sol (celles que `SURFACE_LOOK` marque `stone`), que les fortes pentes et
  * les falaises reprennent, et ce qui est **bâti** dedans ou posé dessus —
- * muret de pierre sèche, mur de soutènement, paroi de déblai, rochers. Un causse blanc dont les
+ * muret de pierre sèche, mur de soutènement, paroi de déblai, rochers, église, château. Un causse blanc dont les
  * murets seraient gris se lirait comme deux pays superposés.
  *
  * ## Des facteurs, pas des couleurs
@@ -1146,15 +1160,18 @@ export const BELFRIES = {
   },
 };
 
+/** Pans de bois d'un mur à colombage : teinte, largeur des pièces, saillie sous l'encadrement des baies. */
+export const TIMBER_FRAME = Object.freeze({ color: '#4e3a2b', beamM: 0.14, liftM: 0.02 });
+
 /**
  * Les dépendances de montagne d'un pays (`region.barns`) : `wall` le bois des
  * murs, sans baies. La grange pose ses murs sur une étable de pierre `base`
- * haute de `baseM` (moins de la moitié du mur au plus) ; le raccard sur des pilotis `stilt` de `stiltM`, coiffés
- * chacun d'une dalle `slab`. Le toit reste celui du pays.
+ * haute de `baseM` (moins de la moitié du mur au plus) ; le raccard sur des pilotis `stilt` de `stiltM`.
+ * Le toit reste celui du pays.
  */
 export const BARNS = {
   grange: { wall: '#6b4a32', base: '#a49c8e', baseM: 2.3 },
-  raccard: { wall: '#4e3523', stilt: '#8f877b', slab: '#a7a091', stiltM: 1.1 },
+  raccard: { wall: '#4e3523', stilt: '#8f877b', stiltM: 1.1 },
 };
 
 /**
@@ -1183,6 +1200,17 @@ export const FORTRESSES = {
 
 // --- Les bâtiments qui ont une fonction ----------------------------------------
 /**
+ * Murs dans la pierre du pays (`region.stone`), toit de sa couverture
+ * (`region.building`), sauf chaume et terrasse : église et château.
+ */
+const COUNTRY_MATERIALS = {
+  keepRoofFor: [
+    'light_stone_thatch', 'red_brick_thatch', 'rendered_thatch',
+    'light_stone_terrace', 'dark_stone_terrace', 'whitewash_terrace', 'concrete_terrace',
+  ],
+};
+
+/**
  * Ce qu'un bâtiment devient quand on sait à quoi il sert (la fonction vient
  * de la couche `poi`, nommée par `buildingLayer.buildingPersonalityFor`).
  *
@@ -1191,7 +1219,10 @@ export const FORTRESSES = {
  * grande surface) ; `front` ne remplace rien, c'est le bandeau de
  * rez-de-chaussée d'un commerce ; `spire`/`dome`/`minaret` sont des volumes
  * ajoutés à l'empreinte. `windows` règle les baies propres à la fonction,
- * `minHeightM` son volume minimal, `towers` les tours d'un château.
+ * `minHeightM` son volume minimal, `towers` les tours d'un château ;
+ * `country` accorde au pays les murs et le toit, que `wall`/`roof` ne font
+ * alors que baser (`keepRoofFor` : les clés de bâti dont la couverture ne
+ * monte ni sur une église ni sur un château).
  * `frontWithoutStreet` permet une entrée au-delà d'un parking ; `sign`
  * dimensionne l’enseigne de grande surface.
  */
@@ -1201,12 +1232,14 @@ export const BUILDING_PERSONALITIES = {
     wall: '#d3ccba', roof: '#4f555d', shape: 'gable', minHeightM: 10,
     windows: { widthM: 1.4, heightM: 4, sillM: 2, spacingM: 6, glass: '#536b80' },
     spire: { wall: '#d3ccba', roof: '#4f555d' },
+    country: COUNTRY_MATERIALS,
     far: { lengthM: 30, widthM: 12, eavesM: 12 },
   },
   castle: {
     wall: '#d3ccba', roof: '#4f555d', shape: 'hip', minHeightM: 9,
     windows: { widthM: 0.65, heightM: 1.5, sillM: 1.8, levelM: 3.5, spacingM: 5 },
     towers: { radiusRatio: 0.22, minRadiusM: 1.4, maxRadiusM: 3, riseM: 3, roofRatio: 2 },
+    country: COUNTRY_MATERIALS,
     far: { lengthM: 40, widthM: 26, eavesM: 14 },
   },
   ruin: { wall: '#d9c8a0', roof: '#b5a27c', shape: 'flat', windows: false, far: { lengthM: 24, widthM: 14, eavesM: 5 } }, // calcaire au soleil ; `roof` = pierre ombrée (degrés, tambours)
@@ -1497,6 +1530,32 @@ export const WORKS_STYLES = [
   },
 ];
 
+/**
+ * Les ouvrages légers, qui gardent les couleurs de la famille du pays mais
+ * pas sa silhouette : la **passerelle** d'un sentier ou d'une piste cyclable,
+ * et le **petit pont** d'une route — portée courte, faible hauteur — qui
+ * prolonge la chaussée sans culée ni muret.
+ *
+ * Tablier mince, garde-corps à potelets et lisse (`railing`) au lieu du
+ * parapet plein. `shortSpanM` et `lowRiseM` bornent le petit pont, et
+ * `endRiseM` la hauteur de ses bouts, qui reposent sur les rives : au-delà,
+ * la route reprend l'ouvrage de sa famille. La passerelle
+ * n'a pas de culée ; ses piles sont des fûts minces.
+ */
+export const LIGHT_WORKS = {
+  shortSpanM: 30,
+  lowRiseM: 6,
+  endRiseM: 1.5,
+  footbridge: {
+    deck: { thickness: 0.35, overhang: 0.12, edgeDepth: 0.28 },
+    pier: { spacing: 18, thickness: 0.35, span: 0.55 },
+  },
+  culvert: {
+    deck: { thickness: 0.6, overhang: 0.25, edgeDepth: 0.45 },
+  },
+  railing: { height: 1.05, spacing: 2, post: 0.07, rail: 0.07, color: '#6b706d', colorTop: '#8b908c' },
+};
+
 // --- La voirie -----------------------------------------------------------------
 /** Bordure affleurante de section 20 × 20 cm et caniveau incliné vers le support. */
 export const STREET_LOOK = {
@@ -1652,8 +1711,8 @@ export const LIFE_COLORS = {
   balloonBasket: srgb('#7a5c3c'),
   /**
    * Couples de couleurs des montgolfières — enveloppe en fuseaux de deux
-   * teintes alternées (voir `lifeLayer.createBalloonGeometry`). Chaque ballon
-   * en tire un au sort une fois pour toutes : c'est ce qui fait qu'un vol en
+   * teintes alternées (voir `models/balloon.js`). Les couples sont mélangés et
+   * distribués sans répétition : c'est ce qui fait qu'un vol en
    * porte plusieurs différentes plutôt qu'une flotte identique.
    */
   balloonColors: [
@@ -1867,7 +1926,11 @@ export const FURNITURE_COLORS = {
 
   // --- Cultures ------------------------------------------------------------
   vineWood: srgb('#6b5540'),
-  vineLeaf: srgb('#72884a'),
+  // Vert olive de la vigne, plus jaune que celui des haies : un vignoble ne
+  // doit pas se lire comme un bocage.
+  vineLeafDeep: srgb('#637131'),
+  vineLeaf: srgb('#7a8a3c'),
+  vineLeafLight: srgb('#8c9a47'),
   // La lavande : un feuillage gris-vert bas, et l'épi qui le dépasse.
   lavenderLeaf: srgb('#6e7a5a'),
   lavenderBloom: srgb('#7f6ab6'),
@@ -1966,28 +2029,25 @@ export const SKY_PALETTE = {
 };
 
 /**
- * Ce qui fait la silhouette d'une haie, par famille, en plus de sa section
- * (`furnitureKit`). La géométrie exécute ces cotes (`hedgeGeometry`).
+ * Ce qui fait la forme d'un feuillage en rang, par famille, en plus de sa
+ * section (`furnitureKit`). La géométrie exécute ces cotes
+ * (`hedgeGeometry.appendFoliageRow`) : pas des lobes et demi-longueur d'un lobe
+ * en mètres, côtés, anneaux [hauteur, rayon], écart de clarté, quinconce, et
+ * au besoin les hauteurs hors sol extrêmes.
  */
 export const HEDGE_SHAPES = {
   /** Haie de bocage. */
   hedge: {
-    /**
-     * Longueur du bout arrondi, en mètres, en quart d'ellipse
-     * (`hedgeGeometry.hedgeEndTaper`). À peu près la largeur de la haie :
-     * c'est le rayon d'un bout taillé.
-     */
-    noseM: 1.1,
     /** Sel des tirages : deux familles ne doivent pas tirer la même chose. */
     salt: 601,
+    foliage: { spacingM: 1.5, lengthM: 1.3, segments: 5, rings: [[0, 0.9], [0.45, 1.12], [0.82, 0.72]], shade: 0.14, stagger: 0.3, heightM: [0.6, 2] },
   },
 
-  /** Haie basse de ronces et de fougères : le bord de fossé et de chemin. */
-  lowHedge: {
-    noseM: 0.7,
-    salt: 617,
+  /** Rang de vigne. */
+  vineRow: {
+    salt: 733,
+    foliage: { spacingM: 1.55, lengthM: 1.2, segments: 4, rings: [[0, 0.9], [0.45, 1.15], [0.82, 0.8]], shade: 0.07, stagger: 0.2 },
   },
-
 };
 
 /**
@@ -2034,6 +2094,7 @@ export const defaultTheme = Object.freeze({
   personalities: BUILDING_PERSONALITIES,
   belfries: BELFRIES,
   barns: BARNS,
+  timberFrame: TIMBER_FRAME,
   fortresses: FORTRESSES,
   roofs: { pitch: ROOF_PITCH, maxRiseM: ROOF_MAX_RISE_M, pitchFactors: ROOF_PITCH_FACTORS },
   windows: {
@@ -2077,6 +2138,7 @@ export const defaultTheme = Object.freeze({
     markingColor: ROAD_MARKING_COLOR,
   },
   works: WORKS_STYLES,
+  lightWorks: LIGHT_WORKS,
   streets: STREET_LOOK,
   water: { waterways: WATERWAY_CLASSES, riparianBufferM: RIPARIAN_BUFFER_M, steps: WATER_STEPS },
   furniture: { placeNameSign: PLACE_NAME_SIGN, colors: FURNITURE_COLORS, hedges: HEDGE_SHAPES, hedgeTints: null, pumpkins: null, lighthouse: LIGHTHOUSE_LIGHT, radioMast: RADIO_MAST, obstacleLight: OBSTACLE_LIGHT, ghost: CEMETERY_GHOST },

@@ -3,8 +3,10 @@
 | Fichier | Ce qu'il fait |
 | --- | --- |
 | `terrainBubble.js` | la bulle de terrain : maillage, anneaux, marche des falaises et déblai de la chaussée |
-| `farRelief.js` | le relief lointain : une nappe grossière au-delà de la bulle, une matière par sommet en aplat, montée seulement là où le relief a de l'amplitude |
+| `farRelief.js` | le relief lointain : une nappe grossière au-delà de la bulle, une matière par sommet, en aplat aux lisières coupées dans les mailles, montée seulement là où le relief a de l'amplitude |
 | `farCover.js` | la matière de chaque sommet du lointain : occupation du sol des tuiles au zoom du MNT lointain, sinon le trou du pays par les règles de la carte du sol |
+| `reliefShadow.js` | l'ombre que le relief porte, sur toute l'étendue du lointain : pour chaque sommet de sa grille, la cote au-dessus de laquelle on voit le soleil, lue au fragment par `environment/sunShadowChunks.js` |
+| `farRivers.js` | les rivières du lointain : un ruban continu posé sur la nappe, tiré des traits `waterway` |
 | `terrainMaterial.js` | le shader du sol — il lit la carte des matières |
 | `canopyRise.js` | le couvert relevé au loin : la hauteur moutonneuse qu'un bois prend au-delà de quelques centaines de mètres, lue par le sol et par les arbres qui s'y plantent |
 | `lowPolyGrain.js` | le grain low poly géométrique du sol (bruit, fondu de distance, bosse le long de la normale) — câblé par matière dans `terrainMaterial.js`, réglages dans `SURFACE_LOOK` |
@@ -16,7 +18,7 @@
 | `groundClassMap.js` | la carte des matières et des cultures, rasterisée pour toute la scène |
 | `surfaceContours.js` | les limites de la carte redessinées en traits : chaînes, simplification, distance au trait |
 | `surfaceClassification.js` | ce qu'une entité de tuile **dit** du sol |
-| `rockFill.js` | les facettes raides prises entre deux facettes de roche, que la pente lue aux sommets laissait en herbe sur une paroi plus étroite qu'une maille : marquées à la construction, passées au shader dans `roadMask` au-delà de 1 |
+| `rockFill.js` | quels triangles de la bulle sont de la roche, triangle entier, par la pente de leur facette (et les facettes raides prises entre deux de roche) : marqués à la construction, passés au shader dans `roadMask` au-delà de 1 |
 | `steepGap.js` | le versant que la matrice sèche cède à sa matière de pente : pente du MNT pur, seuil bruité ancré au monde, isoligne peinte par `groundClassMap` |
 
 ## Avant de modifier `groundClassMap.js` (~1000 lignes)
@@ -71,9 +73,10 @@ Deux pièges :
   depuis ce liseré, donc s'étire. Ce qu'une surface raide doit porter se décide
   par la **pente** (`slopeStart`, `slopeEnd` dans le thème), qui la décrit
   exactement : c'est par là qu'arrivent la teinte de roche et son grain.
-  Lue aux sommets, cette pente se moyenne avec le plat voisin sur une paroi
-  qu'une maille ne tient pas, et la coupe dessine des dents : `rockFill.js`
-  passe en roche les facettes raides qu'elles laissent entre elles.
+  La teinte se décide par triangle entier, sur sa facette (`rockFill.js`) :
+  lue aux sommets, la pente se moyenne avec le plat voisin sur une paroi
+  qu'une maille ne tient pas, et une coupe dans le triangle y dessine des
+  dents. Le grain de roche, lui, suit encore la pente aux sommets.
 
 ## Ce qui déforme le relief lu
 

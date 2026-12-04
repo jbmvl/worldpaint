@@ -29,17 +29,19 @@ import { finishGeneration } from '../core/generationSteps.js';
 import { lngToTileX, latToTileY, tileXToLng, tileYToLat } from '../core/tileMath.js';
 import { planInfillSteps, infillDimensionsFor } from './buildingInfill.js';
 import { srgb } from '../core/color.js';
-import { buildingStyleAt, roofsFor, townHeightFor } from './townStyle.js';
-import { isWallFootprint, facadeThickness, isTransitStop, isTransitShelter, barnFor } from './buildingInterpretation.js';
+import { buildingStyleAt, roofsFor, townHeightFor, townPaletteFor } from './townStyle.js';
+import { isWallFootprint, facadeThickness, isTransitStop, isTransitShelter, isolatedTinyFootprintsSteps, barnFor, passageMiddle } from './buildingInterpretation.js';
+import { stoneTintFor } from '../core/regionInterpretation.js';
 import { orientedBox, roofTriangles, roofRise, ringArea, roofClutterFor, ridgeStacksFor } from './roofGeometry.js';
 import { windowFamilyFor, windowLookFor } from './windowFamilies.js';
 import { pointInRing } from './furniturePlacement.js';
 import { randomAt } from '../core/groundSeed.js';
-import { pointInAreas } from './settlement.js';
+import { pointInAreas, nearestNamedPlace } from './settlement.js';
 import { clipPolygonOutsideCorridor } from './roadCorridor.js';
+import { roadStyleFor, hiddenInTown } from './roadNetwork.js';
 import { Kit } from './furnitureKit.js';
 import { FLOODLIT_KINDS, createFloodlights, installFloodlight, aimFloodlights, setFloodlightNight, markFloodlit } from '../materials/landmarkFloodlight.js';
-import { appendChurchWindows, castleTowers, appendBattlements, appendRetailSign, stiltsKit } from './buildingCharacterGeometry.js';
+import { appendChurchWindows, castleTowers, appendBattlements, appendRetailSign, stiltsKit, appendTimberFrame } from './buildingCharacterGeometry.js';
 import { isAncientName, loneRuinGabarit, ruinFormByName, ruinFormFor, ruinGabaritIn, ruinKit } from './ruinGeometry.js';
 import { defaultTheme } from '../themes/default.js';
 import { LabelAtlas, pushLabelQuad, labelFontPxForCellHeight, LABEL_PX_PER_M } from '../materials/labelAtlas.js';
@@ -382,7 +384,7 @@ function barnLookFor(word, barns) {
   let out = LINEAR_BARNS.get(barn);
   if (!out) {
     out = { ...barn };
-    for (const key of ['wall', 'base', 'stilt', 'slab']) if (barn[key]) out[key] = srgb(barn[key]);
+    for (const key of ['wall', 'base', 'stilt']) if (barn[key]) out[key] = srgb(barn[key]);
     LINEAR_BARNS.set(barn, out);
   }
   return out;
@@ -396,14 +398,39 @@ function regionalOverride(kind, region, theme) {
   return null;
 }
 
+const COUNTRY_LOOKS = new WeakMap();
+
+/** `base` dans la pierre et sous la couverture du pays (`personalities.<kind>.country`). */
+function countryLook(base, country, region, theme) {
+  let memo = COUNTRY_LOOKS.get(region);
+  if (memo?.base !== base || memo.theme !== theme) {
+    const tint = stoneTintFor(region.stone, theme.stones);
+    const ownRoof = !theme.towns?.[region.building] || country.keepRoofFor.includes(region.building);
+    const roof = ownRoof ? base.roof : townPaletteFor(theme.towns, region).roof;
+    let value = base;
+    if (!ownRoof || tint.some((c) => c !== 1)) {
+      const wall = base.wall.map((c, i) => Math.min(1, c * tint[i]));
+      value = { ...base, wall, roof, spire: base.spire && { ...base.spire, wall, roof } };
+    }
+    memo = { base, theme, value };
+    COUNTRY_LOOKS.set(region, memo);
+  }
+  return memo.value;
+}
+
 /**
  * Comme `personalityLookFor`, le pays surchargeant l'église, le château et
- * l'enceinte (`regionalOverride`) ; tout le reste est inchangé.
+ * l'enceinte (`regionalOverride`) ou, à défaut, donnant à l'église et au
+ * château sa pierre et sa couverture (`countryLook`) ; tout le reste est
+ * inchangé.
  */
 export function regionalLookFor(kind, region = null, theme = defaultTheme) {
   const base = personalityLookFor(kind, theme.personalities);
   const over = base && regionalOverride(kind, region, theme);
-  if (!over) return base;
+  if (!over) {
+    const country = region && base && theme.personalities[kind].country;
+    return country ? countryLook(base, country, region, theme) : base;
+  }
   // Mémorisé par surcharge : la tranche du thème est figée.
   let memo = LINEAR_REGIONAL.get(over);
   if (!memo || memo.personalities !== theme.personalities) {
@@ -618,6 +645,52 @@ export function pushPanel(buffer, a, b, bottom, top, nx, nz, low, high) {
   pushValues(buffer.positions, setPanelPositions(a, b, bottom, bottom, top, top));
   pushValues(buffer.normals, setPanelNormals(nx, nz));
   pushValues(buffer.colors, setPanelColors(low, high));
+}
+
+const LINEAR_TIMBER = new WeakMap();
+
+/** `theme.timberFrame`, couleur linéaire. */
+function timberLook(frame) {
+  let out = LINEAR_TIMBER.get(frame);
+  if (!out) LINEAR_TIMBER.set(frame, (out = { ...frame, color: srgb(frame.color) }));
+  return out;
+}
+
+/** Hors ville et village, part des maisons éligibles à colombage : les autres sont crépies. */
+export const TIMBER_SHARE = 0.5;
+/** Portée d'un village autour de son point, en mètres : les tuiles n'en donnent pas le contour. */
+export const VILLAGE_REACH_M = 600;
+/** Sous cette emprise, c'est une remise ou un garage. */
+export const TIMBER_MIN_AREA_M2 = 30;
+
+/** Seule une maison traditionnelle est à colombage : ni annexe, ni toit plat, ni baies modernes, ni fonction reconnue. */
+export function hasTimberFrame(style, shape, look, windows, { area, annex = false, settled = false, draw }) {
+  return Boolean(style.timber && style.house && shape !== 'flat' && !look && !windows.kind &&
+    !annex && area >= TIMBER_MIN_AREA_M2 && (settled || draw < TIMBER_SHARE));
+}
+
+/** Travée d'un colombage sans baies pour la donner, en mètres. */
+const TIMBER_BAY_M = 2.2;
+
+/** Poteaux et lisses d'un pan à colombage, calés sur la grille des baies. */
+export function timberSpan(a, b, nx, nz, base, eaves, minHeight, look, profile, clearAbove = -Infinity) {
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  const grid = windowGrid(length, eaves - base - minHeight, look);
+  const posts = [];
+  for (let c = 1; c < grid.columns; c++) posts.push((gridAlong(grid, c - 1) + gridAlong(grid, c)) / 2);
+  // Pignon ou mur presque aveugle : des poteaux réguliers, sinon les écharpes s'étirent.
+  if (!posts.length) {
+    const bays = Math.round(length / TIMBER_BAY_M);
+    for (let k = 1; k < bays; k++) posts.push((length * k) / bays);
+  }
+  const rails = [];
+  for (let level = 0; level < grid.levels; level++) {
+    const sill = base + minHeight + look.sillM + gridLevelOffset(grid, level);
+    rails.push(sill - WINDOW_FRAME_M * 2 - 0.12, sill + look.heightM + WINDOW_FRAME_M);
+  }
+  // Au-dessus du soubassement (au point haut du pan) ou de la devanture.
+  const floor = Math.max(clearAbove, base + minHeight, profile ? Math.max(...profile.y) + PLINTH_HEIGHT_M : -Infinity);
+  return { a, b, nx, nz, floor, eaves, posts, rails };
 }
 
 /**
@@ -2026,6 +2099,8 @@ export class BuildingLayer {
    * @param {Array|null} [options.builtUp] Emprises habitées
    *        (`settlement.readSettlement`) — distingue une maison de ville d'une
    *        maison isolée pour le balcon. Absent, aucune maison n'en reçoit.
+   * @param {Array|null} [options.places] Lieux nommés (`settlement.readSettlement`) : les
+   *        villages, où toutes les maisons d'un pays à colombage le sont.
    * @param {Object|null} [options.infill] Semis du bâti mal relevé
    *        (`buildingInfill`) : `{streets, builtUpClasses, greens, blocked}`. Absent, seules
    *        les empreintes des tuiles sont bâties.
@@ -2033,11 +2108,12 @@ export class BuildingLayer {
    */
   rebuild(...args) { return finishGeneration(this.rebuildSteps(...args)); }
 
-  *rebuildSteps(source, tiles, here, { roadIndex = null, builtUp = null, infill = null, surfaceAt = null } = {}) {
+  *rebuildSteps(source, tiles, here, { roadIndex = null, builtUp = null, places = null, infill = null, surfaceAt = null } = {}) {
     if (this.disposed || !this.bubble?.frame || !source) return false;
     this._roadIndex = roadIndex;
     this._surfaceAt = surfaceAt;
     this._builtUp = builtUp;
+    this._villages = places?.filter((place) => place.class === 'village') ?? [];
     this._infill = infill;
     // Les pièces partagées ne vivent que le temps d'une reconstruction : gardées, elles pèseraient sur le tas retenu.
     this._kits = new Map();
@@ -2143,6 +2219,18 @@ export class BuildingLayer {
       box: orientedBox(e.rings.flat()),
     }));
 
+    // Rues qui passent sous un bâtiment. La voirie ne les dessine pas en ville,
+    // le rabotage ne les voit donc pas.
+    const passages = [];
+    yield* visitFeatures(source, 'transportation', tiles, (geometry, properties) => {
+      const style = roadStyleFor(properties, this.theme.roads.profiles);
+      if (!style || hiddenInTown(properties, { ...style, works: undefined })) return;
+      for (const line of geometry.type === 'MultiLineString' ? geometry.coordinates : [geometry.coordinates]) {
+        const middle = passageMiddle(line.map(([lng, lat]) => ({ x: (lngToTileX(lng, zoom) - origin.x) * scale, z: (latToTileY(lat, zoom) - origin.y) * scale })));
+        if (middle) passages.push(middle);
+      }
+    }, (properties) => properties.brunnel === 'tunnel');
+
     // Le tri est ce qui rend le plafond acceptable : ce qui saute est toujours
     // le plus lointain, jamais ce qui est sous les yeux.
     candidates.sort((a, b) => a.distance - b.distance);
@@ -2177,6 +2265,9 @@ export class BuildingLayer {
     const kept = (yield* dropTwinFootprintsSteps(candidates)).filter((candidate) => !isTransitShelter(candidate, stops));
     candidates.length = 0;
     candidates.push(...kept);
+    // Écartées du dessin seulement : elles tiennent toujours leur place face au semis.
+    const tiny = yield* isolatedTinyFootprintsSteps([...candidates, ...outlines]);
+    const crossed = new Set(candidates.filter((c) => c.footprint && passages.some((p) => pointInRing(c.footprint, p.x, p.z))));
     for (const gabarit of ruinGabarits(personalities, [...candidates, ...outlines], enclosures)) {
       const ring = gabarit.footprint.map((p) => [tileXToLng(origin.x + p.x / scale, zoom), tileYToLat(origin.y + p.z / scale, zoom)]);
       ring.push(ring[0]);
@@ -2231,6 +2322,9 @@ export class BuildingLayer {
     const footprints = [];
     for (const candidate of candidates) {
       yield;
+      // Un point d'intérêt fait d'une petite emprise une chapelle ou une échoppe.
+      if (tiny.has(candidate) && !owners.has(candidate)) continue;
+      if (crossed.has(candidate)) continue;
       // Deux portées, et elles ne sont pas les mêmes : de jour la baie n'est
       // qu'un contraste dans un mur, de nuit c'est une lumière dans le noir. La
       // seconde porte donc bien plus loin que la première.
@@ -2425,7 +2519,12 @@ export class BuildingLayer {
 
     // Grange ou raccard : bois sans baies, sur étable de pierre ou sur pilotis.
     const barn = !look && !inTown && box
-      ? barnLookFor(barnFor({ area: ground, fill: box.fill, builtUp: pointInAreas(this._builtUp, box.cx, box.cz) }, this.region), this.theme.barns)
+      ? barnLookFor(barnFor({
+        area: ground,
+        fill: box.fill,
+        builtUp: pointInAreas(this._builtUp, box.cx, box.cz),
+        draw: randomAt(this.bubble.frame, box.cx, box.cz, 1449),
+      }, this.region), this.theme.barns)
       : null;
     // Le plancher d'un raccard se cale sur le sol le plus haut : les pilotis allongent vers l'aval.
     const wallBottom = barn?.stiltM ? crest + barn.stiltM : bottom;
@@ -2468,6 +2567,14 @@ export class BuildingLayer {
       ? { ...style, shutters: false }
       : windowLook.shutters === true ? { ...style, shutters: true } : style;
     const roofEaves = Math.max(wallBottom + 2.4, top - rise);
+
+    const timbered = hasTimberFrame(style, shape, look, windowLook, {
+      // `inTown` ne vaut que près d'une `city` ou d'une `town` ; un village se lit à son point.
+      settled: inTown || nearestNamedPlace(this._villages ?? [], box?.cx ?? footprint[0].x, box?.cz ?? footprint[0].z, VILLAGE_REACH_M) !== null,
+      area: ground,
+      annex: properties.infill === 'annex',
+      draw: randomAt(this.bubble.frame, box?.cx ?? footprint[0].x, box?.cz ?? footprint[0].z, 1459),
+    });
 
     // Façade principale : le pan le plus long, qui reçoit la porte et le
     // balcon — et la devanture quand il n'y a pas d'index des chaussées pour
@@ -2587,6 +2694,12 @@ export class BuildingLayer {
               door: i === frontIndex && !devanture ? style.shutter : null,
               sink: i === shopIndex && shopfrontTop !== null ? shopWindows : null,
             });
+        }
+
+        // Colombage, au même rayon que les baies.
+        if (timbered) {
+          appendTimberFrame(walls, timberSpan(a, b, nx, nz, base, eaves, minHeight, windowLook, profile,
+            shopfrontTop !== null ? shopfrontTop : -Infinity), timberLook(this.theme.timberFrame), pushBand);
         }
 
         // Enseigne en drapeau : indépendante de la devanture au sol — une

@@ -83,7 +83,7 @@
  *            (la liste exacte des combinaisons est `BUILDING_KINDS`)
  *
  *   farming  cereal · maize · sunflower · rapeseed · vineyard · orchard ·
- *            olive · almond · citrus · lavender · fallow · root_crop · rice* ·
+ *            olive · almond · citrus · lavender · fallow · rice* ·
  *            greenhouse* · cotton* · sugarcane* · tea* · coffee* · oil_palm*
  *
  *   trees    oak · beech · chestnut · ash · hornbeam · alder · holm_oak ·
@@ -3952,7 +3952,7 @@ export const REGIONS = [
     matrix: 'openfield_cropland',
     stone: 'clay',
     building: 'red_brick_curved_tile',
-    farming: ['cereal', 'root_crop', 'fallow', 'maize'],
+    farming: ['cereal', 'fallow', 'maize'],
     trees: ['poplar', 'ash', 'alder'],
   },
   {
@@ -3972,7 +3972,7 @@ export const REGIONS = [
     matrix: 'openfield_cropland',
     stone: 'loess',
     building: 'red_brick_flat_tile',
-    farming: ['cereal', 'root_crop', 'maize', 'rapeseed'],
+    farming: ['cereal', 'maize', 'rapeseed'],
     trees: ['beech', 'oak', 'poplar'],
   },
   {
@@ -3982,7 +3982,7 @@ export const REGIONS = [
     matrix: 'openfield_cropland',
     stone: 'loess',
     building: 'red_brick_flat_tile',
-    farming: ['cereal', 'root_crop', 'orchard', 'maize'],
+    farming: ['cereal', 'orchard', 'maize'],
     trees: ['poplar', 'oak', 'ash'],
   },
   {
@@ -4116,7 +4116,7 @@ export const REGIONS = [
     matrix: 'openfield_cropland',
     stone: 'clay',
     building: 'red_brick_curved_tile',
-    farming: ['cereal', 'root_crop', 'fallow', 'rapeseed'],
+    farming: ['cereal', 'fallow', 'rapeseed'],
     trees: ['poplar', 'ash', 'alder'],
   },
   {
@@ -4126,7 +4126,7 @@ export const REGIONS = [
     matrix: 'openfield_cropland',
     stone: 'clay',
     building: 'red_brick_curved_tile',
-    farming: ['fallow', 'cereal', 'root_crop', 'maize'],
+    farming: ['fallow', 'cereal', 'maize'],
     trees: ['ash', 'poplar', 'alder'],
   },
   {
@@ -4136,7 +4136,7 @@ export const REGIONS = [
     matrix: 'openfield_cropland',
     stone: 'clay',
     building: 'red_brick_curved_tile',
-    farming: ['root_crop', 'cereal', 'fallow', 'rapeseed'],
+    farming: ['cereal', 'fallow', 'rapeseed'],
     trees: ['poplar', 'ash', 'alder'],
   },
   {
@@ -4147,7 +4147,7 @@ export const REGIONS = [
     stone: 'granite',
     building: 'red_brick_curved_tile',
     roofs: ['hip', 'gable'],
-    farming: ['cereal', 'root_crop', 'maize', 'fallow'],
+    farming: ['cereal', 'maize', 'fallow'],
     trees: ['scots_pine', 'birch', 'oak'],
   },
   {
@@ -4313,7 +4313,7 @@ export const REGIONS = [
     stone: 'loess',
     building: 'rendered_flat_tile',
     walls: ['rendered', 'red_brick'],
-    farming: ['cereal', 'root_crop', 'rapeseed', 'maize'],
+    farming: ['cereal', 'rapeseed', 'maize'],
     trees: ['oak', 'ash', 'poplar'],
   },
   {
@@ -4343,7 +4343,7 @@ export const REGIONS = [
     matrix: 'openfield_cropland',
     stone: 'loess',
     building: 'red_brick_flat_tile',
-    farming: ['cereal', 'root_crop', 'maize', 'rapeseed'],
+    farming: ['cereal', 'maize', 'rapeseed'],
     trees: ['oak', 'beech', 'poplar'],
   },
   {
@@ -4625,7 +4625,7 @@ export const REGIONS = [
     stone: 'loess',
     building: 'rendered_flat_tile',
     belfry: 'bulb',
-    farming: ['maize', 'cereal', 'root_crop', 'rapeseed'],
+    farming: ['maize', 'cereal', 'rapeseed'],
     trees: ['spruce', 'oak', 'beech'],
   },
   {

@@ -264,8 +264,11 @@ berge déborde dans l’eau. Le masque du relief contraint éteint le déplaceme
 procédural sur cette emprise. Dans le lit, un remblai voisin ne peut relever
 la surface ; les lectures CPU et les sommets appliquent la même priorité.
 
-Un lac tronqué par la limite des tuiles disponibles conserve son relief tant
-que son contour n’est pas complet : une cote calculée sur un fragment
+Un lac tronqué par la limite des tuiles disponibles ne prend de cote que si le
+relief sous sa partie visible est plat (au moins 256 sondes, la moitié centrale
+dans 1 m) ; elle est alors arrondie au mètre inférieur. Un estuaire plus grand
+que la fenêtre n’est jamais complet, et ses ouvrages, relevés par le MNT, ne
+doivent pas dresser l’eau. Un fragment bosselé conserve son relief : sa cote
 changerait avec la fenêtre chargée. Une rivière surfacique sans axe reconnu
 conserve également son relief. Les eaux intermittentes, piscines et cours
 d’eau souterrains ne participent pas à cette correction. Les cascades, seuils
@@ -320,6 +323,20 @@ lame franche, assez haute pour se voir entre les rangs — et elle remplace
 celle de `farmland` au même texel, sur le même principe de substitution que
 l'albédo de la culture : la quatrième composante de son albédo (`uCropLook`), pas un
 canal de plus dans la carte des matières.
+
+### L'inter-rang de la vigne
+
+`cropAlbedo.vineyard` est la vigne **vue de loin** : ses rangs mêlés à leur
+inter-rang. C'est la couleur que garde la parcelle là où ses rangs ne sont
+plus posés, et c'est elle qui fait lire un coteau de vigne de loin. De près,
+l'inter-rang (`cropNear`, mi-herbe mi-terre) la remplace, et lui rend la main
+sur `cropNear.rangeM` (30–50 m). La rampe est courte exprès : elle doit finir
+bien avant les derniers rangs posés (`ROW_CROP_RADIUS_M`), sinon un
+sol d'inter-rang nu apparaîtrait entre les rangs et le lointain. À hauteur
+d'œil, un rang cache l'inter-rang dès trois mètres en travers : cette couleur
+ne se lit que de près, dans l'axe des rangs ou d'en haut. Une seule culture
+peut porter un inter-rang (`uCropNear`, un vecteur) : une entrée par culture
+dépasserait le plafond d'uniformes des GPU mobiles.
 
 ### Le couvert vu de loin
 

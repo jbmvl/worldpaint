@@ -16,12 +16,15 @@ Bancs sans réseau, pilotables depuis la console ou par script. Règles d'emploi
   un bois) ; `swallows: 'perched' | <secondes après l'envol>` des hirondelles
   sur une ligne aérienne ; `aim` (`'bats'`, `'fireflies'`, `'starlings'`,
   `'swallowsPerched'`, `'swallowsFlying'`) vise leur centre.
+  `balloons: { distance, y, count, first }` aligne les montgolfières, une par
+  motif.
 - `demo/lab/roads.html` — chaussées, ponts, carrefours et falaises construits
   par les vraies couches sur un relief et des tuiles synthétiques : pont relevé
   avec un T et un X sur son remblai, pont dont la branche est plus large,
   changement de classe sur un remblai, carrefour en pente, route à flanc de
   versant, falaise longée au pied et à l'arase et franchie par une rampe,
-  chemin et sentier sur un versant ;
+  chemin et sentier sur un versant, passerelles sur l'autoroute, petit pont
+  et passerelle sur un ravin (`passerelle`, `ponceau`) ;
   `roadsLab.set({ scene, yawDeg, pitchDeg, distance, stone })` et `roadsLab.info()`
   (cotes des bouches), ou `node scripts/roads-shot.mjs <dossier> '<réglages
   JSON>'`. Le mobilier de rase campagne y est posé (murs, glissières,
@@ -96,10 +99,12 @@ Bancs sans réseau, pilotables depuis la console ou par script. Règles d'emploi
 - `demo/lab/far.html` — le relief lointain et le brouillard qui le suit, par
   `createWorld` sur un relief calculé (vallée de montagne, collines, plaine) ;
   `await farLab.set({ relief, far, x, z, yawDeg, pitchDeg, height, dx, dz,
-  matrix, wood })` et `farLab.info()` (amplitude, part du lointain, rayon du
+  matrix, wood, cover })` et `farLab.info()` (amplitude, part du lointain, rayon du
   brouillard, durée du recalage). `wood: 'conifer_forest' | 'macchia'` impose
   ce mot de matrice sur des tuiles vides : tout le relief se couvre, arbres et
-  buissons semés — c'est le banc du couvert vu de loin ; `?lng=&lat=` déplace
+  buissons semés — c'est le banc du couvert vu de loin ; `cover: true` pose
+  des tuiles calculées au zoom lointain (lisières découpées, rivière étroite,
+  lac) ; `?lng=&lat=` déplace
   le relief pour la région (essences). `node scripts/far-shot.mjs <dossier>
   '<réglages JSON>' [lng=…&lat=…]`, une page par appel : d'une vue à la
   suivante dans la même page, le brouillard garde l'état de la précédente.
@@ -126,8 +131,8 @@ Bancs sans réseau, pilotables depuis la console ou par script. Règles d'emploi
 - `demo/lab/crops.html` — la `CropLayer` réelle sur un champ plat traversé par
   une route sinueuse, avec une lisière entre deux cultures ;
   `cropLab.set({ crop, next, height, pitchDeg })` dans la console.
-- `demo/lab/hedge.html` — quelques haies sur un sol plat, bâties par
-  `FurnitureLayer` ; `hedgeLab.set({ x, y, z, lookX, lookY, lookZ })`.
+- `demo/lab/hedge.html` — haies et une parcelle de vigne sur un sol plat, bâtis par
+  `FurnitureLayer` et `buildRows`, avec des buissons témoins ; `?nuit`, `?saison=automne` ; `hedgeLab.set({ x, y, z, lookX, lookY, lookZ })`.
 - `demo/lab/verge.html` — un champ plat traversé par une route droite et sa
   haie de bas-côté, avec la vraie `CropLayer` et la vraie `VergeStrips` ;
   `vergeLab.set({ crop, hedge, lookDeg, pitchDeg, height, x })` dans la console.

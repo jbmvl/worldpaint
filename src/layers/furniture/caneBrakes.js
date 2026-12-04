@@ -40,7 +40,7 @@ const CANE_PRESENCE_CELL_M = 240;
  * Massifs le long d'une portion de route hors agglomération. Le côté et la
  * présence se tirent par maille du sol (`CANE_PRESENCE_CELL_M`) : rien ne
  * dépend de la chaîne, que le réseau chargé recoud autrement d'une fois sur
- * l'autre. Un côté déjà pris (`taken` : haie, haie basse, muret) n'en porte
+ * l'autre. Un côté déjà pris (`taken` : haie, muret) n'en porte
  * pas. `startDistance` : l'abscisse stable du point 0 de `path`.
  */
 export function appendRoadsideCane(layer, clumps, { path, halfWidth, profile, inTown, taken, startDistance = 0, segment }) {

@@ -21,7 +21,7 @@ son état.
 | `transportCrossings.js` | profils routiers et ferroviaires aux franchissements ; préserve les accès et les passages à niveau |
 | `tunnelSeams.js` | fermeture des dégagements des portails par intersection avec les triangles du terrain publié |
 | `transportTunnels.js`, `tunnelGeometry.js` | interprétation des passages, regroupement des galeries voisines et section de voûte partagée |
-| `roadWorks.js`, `bridgeLayer.js` | ponts et tunnels : un état de la chaussée, pas une classe de route |
+| `roadWorks.js`, `bridgeLayer.js` | ponts et tunnels : un état de la chaussée, pas une classe de route ; la voie et la travée ne choisissent que l'habillage (passerelle, petit pont, ouvrage) |
 | `roadMarkings.js`, `roadBundles.js` | marquage au sol, voies qui se longent |
 | `railwayLayer.js` | la voie ferrée et sa caténaire ; publie sa propre emprise et les voies que parcourent les trains |
 | `buildingLayer.js`, `buildingInterpretation.js`, `roofGeometry.js`, `buildingCharacterGeometry.js` | le bâti, la reconnaissance des murailles, les toitures, les baies religieuses et les tours de château |

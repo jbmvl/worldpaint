@@ -7,9 +7,11 @@
  *
  * Chaque sommet porte une matière (`farCover.js`) : l'occupation du sol des
  * tuiles vectorielles au zoom du MNT lointain, sinon le trou du pays, par les
- * mêmes règles que la carte du sol de la bulle. La matière ne s'interpole pas
- * (`flat`) : un triangle prend celle d'un de ses sommets, en aplat, comme ses
- * facettes. Sa couleur est celle que la bulle donne à la matière vue de loin,
+ * mêmes règles que la carte du sol de la bulle. Les matières sont dans une
+ * texture, un texel par sommet, que le shader ne mélange pas : chaque fragment
+ * prend, en aplat, celle qui pèse le plus parmi les quatre sommets qui
+ * l'entourent, et les lisières coupent les mailles au lieu d'en suivre les
+ * triangles. L'eau n'entre pas dans ce vote, la côte est celle d'`aSea`. Sa couleur est celle que la bulle donne à la matière vue de loin,
  * couvert compris (`TerrainMaterials.farAlbedos`) ; une facette assez raide
  * vire à la roche, au même seuil que dans la bulle (`slopeStart`, `slopeEnd`).
  * Les tuiles vectorielles ne se chargent que si la nappe se monte : en plaine,
@@ -21,6 +23,10 @@
  * (`FAR_EDGE_DROP_M`) pour ne pas la percer entre deux de ses sommets, puis
  * passe d'une maille sous la bulle en plongeant (`FAR_SKIRT_DROP_M`). Le
  * raccord est fermé sans être cousu.
+ *
+ * Les rivières sont un ruban à part, enfant de la nappe (`farRivers.js`), de la
+ * même eau que la mer ; son décalage de profondeur le tient devant la nappe aux
+ * distances où quelques mètres ne s'y distinguent plus.
  *
  * La mer est la seule exception à la couleur unique : là où le MNT est à
  * zéro ou dessous (il n'a pas de bathymétrie), la nappe prend l'eau du sol de
@@ -37,6 +43,7 @@
 import { tilesCovering } from '../core/tileMath.js';
 import { SURFACE_KINDS, surfaceId } from './groundClassMap.js';
 import { paintFarCoverSteps, fillFarGap } from './farCover.js';
+import { readFarRiversSteps, farRiverRibbon, heightOn } from './farRivers.js';
 import { GenerationBudget } from '../core/generationBudget.js';
 
 const ROCK_ID = surfaceId('rock');
@@ -135,6 +142,9 @@ export class FarRelief {
     this.material = new THREE.MeshLambertMaterial({ flatShading: true });
     /** Albédo linéaire par matière (`SURFACE_KINDS`), et la roche des facettes raides. */
     this._palette = {
+      /** Matière par sommet de la grille, et son coin (x, z) avec l'inverse du pas. */
+      uFarKinds: { value: null },
+      uFarGrid: { value: new THREE.Vector3() },
       uFarAlbedo: { value: SURFACE_KINDS.map(() => new THREE.Vector3(0.1, 0.1, 0.1)) },
       uFarSlope: { value: new THREE.Vector3(1, 1, 0) },
     };
@@ -155,7 +165,17 @@ export class FarRelief {
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.material);
     this.mesh.name = 'relief lointain';
     this.mesh.visible = false;
+    // L'ombre du relief n'atteint que ce qui reçoit les ombres.
+    this.mesh.receiveShadow = true;
     scene.add(this.mesh);
+    const riverMaterial = new THREE.MeshLambertMaterial({ flatShading: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+    riverMaterial.onBeforeCompile = this.material.onBeforeCompile;
+    this.rivers = new THREE.Mesh(new THREE.BufferGeometry(), riverMaterial);
+    this.rivers.name = 'rivières lointaines';
+    this.rivers.visible = false;
+    this.rivers.receiveShadow = true;
+    this.mesh.add(this.rivers);
+    this._riverLines = [];
 
     this._abort = new AbortController();
     /** Ce que la nappe montée reflète, et ce qu'un chargement en vol prépare. */
@@ -212,10 +232,10 @@ export class FarRelief {
     this._rulesKey = key;
     if (this._coverKinds) {
       this._fillGap();
-      const attribute = this.mesh.geometry.getAttribute('aKind');
-      if (attribute) {
-        attribute.array.set(this._kinds);
-        attribute.needsUpdate = true;
+      const texture = this._palette.uFarKinds.value;
+      if (texture) {
+        texture.image.data.set(this._kinds);
+        texture.needsUpdate = true;
       }
     }
   }
@@ -229,12 +249,13 @@ export class FarRelief {
   _patchSea(shader) {
     Object.assign(shader.uniforms, this._water, this._palette);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aSea;\nattribute float aKind;\nvarying float vSea;\nflat varying float vKind;\nvarying vec3 vFarPos;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSea = aSea;\nvKind = aKind;\nvFarPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\nattribute float aSea;\nuniform vec3 uFarGrid;\nvarying float vSea;\nvarying vec2 vFarCell;\nvarying vec3 vFarPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSea = aSea;\nvFarCell = (transformed.xz - uFarGrid.xy) * uFarGrid.z;\nvFarPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying float vSea;
-        flat varying float vKind;
+        varying vec2 vFarCell;
+        uniform highp sampler2D uFarKinds;
         varying vec3 vFarPos;
         uniform vec3 uFarAlbedo[${SURFACE_KINDS.length}];
         uniform vec3 uFarSlope;
@@ -242,9 +263,27 @@ export class FarRelief {
         uniform vec3 uWaterSheenColor;
         uniform vec3 uWaterZenith;
         uniform float uWaterSheen;
-        float farSea;`)
+        float farSea;
+        // La matière la plus lourde des quatre sommets autour du fragment, eau exclue
+        // tant qu'une autre s'y trouve.
+        int farKindAt(vec2 cell) {
+          ivec2 c = clamp(ivec2(floor(cell)), ivec2(0), textureSize(uFarKinds, 0) - 2);
+          vec2 f = clamp(cell - vec2(c), 0.0, 1.0);
+          vec4 k = floor(255.0 * vec4(
+            texelFetch(uFarKinds, c, 0).r,
+            texelFetch(uFarKinds, c + ivec2(1, 0), 0).r,
+            texelFetch(uFarKinds, c + ivec2(0, 1), 0).r,
+            texelFetch(uFarKinds, c + ivec2(1, 1), 0).r) + 0.5);
+          vec4 w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+          w = w * vec4(notEqual(k, vec4(${WATER_ID}.0))) + 1e-5;
+          vec4 score = vec4(
+            dot(w, vec4(equal(k, k.xxxx))), dot(w, vec4(equal(k, k.yyyy))),
+            dot(w, vec4(equal(k, k.zzzz))), dot(w, vec4(equal(k, k.wwww))));
+          float best = max(max(score.x, score.y), max(score.z, score.w));
+          return int(score.x == best ? k.x : score.y == best ? k.y : score.z == best ? k.z : k.w);
+        }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        int farKind = int(vKind + 0.5);
+        int farKind = farKindAt(vFarCell);
         if (farKind > 0) diffuseColor.rgb = uFarAlbedo[farKind - 1];
         // La pente de la facette, au seuil de la bulle : mi-chemin du fondu.
         vec3 farFacet = normalize(cross(dFdx(vFarPos), dFdy(vFarPos)));
@@ -299,6 +338,7 @@ export class FarRelief {
       this._grid = null;
       this._coverKinds = null;
       this._kinds = null;
+      this._riverLines = [];
       if (this.farness > 0) {
         const side = this.blockSize * FAR_CELLS_PER_TILE + 1;
         const coverKinds = new Uint8Array(side * side);
@@ -308,14 +348,17 @@ export class FarRelief {
           if (this.disposed || this._pending !== signature) return;
           const grid = { x0, y0, zoom: bubble.zoom, cells: FAR_CELLS_PER_TILE, side };
           const budget = new GenerationBudget({ gate: bubble.generation });
-          const steps = paintFarCoverSteps(coverKinds, tiles, grid);
-          while (!steps.next().done) {
-            const pause = budget.checkpoint();
-            if (pause) {
-              await pause;
-              if (this.disposed || this._pending !== signature) return;
+          const lines = [];
+          for (const steps of [paintFarCoverSteps(coverKinds, tiles, grid), readFarRiversSteps(lines, tiles, grid)]) {
+            while (!steps.next().done) {
+              const pause = budget.checkpoint();
+              if (pause) {
+                await pause;
+                if (this.disposed || this._pending !== signature) return;
+              }
             }
           }
+          this._riverLines = lines;
         }
         this._grid = { frame, x0, y0 };
         this._coverKinds = coverKinds;
@@ -402,16 +445,62 @@ export class FarRelief {
       const a = index[k];
       activeCells[Math.floor(a / side) * n + a % side] = 1;
     }
-    this._surface = { x: origin.x, z: origin.z, step, n, cells: activeCells, positions };
+    this._surface = { x: origin.x, z: origin.z, step, n, cells: activeCells, positions, heights: this._heights };
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute('aSea', new THREE.BufferAttribute(sea, 1, true));
-    geometry.setAttribute('aKind', new THREE.BufferAttribute(kinds, 1));
     geometry.setIndex(new THREE.BufferAttribute(index, 1));
     geometry.computeBoundingSphere();
     mesh.geometry.dispose();
     mesh.geometry = geometry;
+    this._palette.uFarGrid.value.set(origin.x, origin.z, 1 / step);
+    this._layKinds(kinds, side);
+    this._layRivers(covered);
     this.version++;
+  }
+
+  /** La texture des matières, gardée d'un montage à l'autre : la grille ne change pas de taille. */
+  _layKinds(kinds, side) {
+    const { THREE } = this;
+    const uniform = this._palette.uFarKinds;
+    uniform.value ??= new THREE.DataTexture(new Uint8Array(side * side), side, side, THREE.RedFormat, THREE.UnsignedByteType);
+    uniform.value.image.data.set(kinds);
+    uniform.value.needsUpdate = true;
+  }
+
+  _layRivers(covered) {
+    const { THREE, rivers } = this;
+    const { positions, index } = farRiverRibbon(this._riverLines, this._surface, covered);
+    rivers.visible = index.length > 0;
+    const geometry = new THREE.BufferGeometry();
+    if (rivers.visible) {
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geometry.setAttribute('aSea', new THREE.BufferAttribute(new Uint8Array(positions.length / 3).fill(255), 1, true));
+      geometry.setIndex(new THREE.BufferAttribute(index, 1));
+      geometry.computeBoundingSphere();
+    }
+    rivers.geometry.dispose();
+    rivers.geometry = geometry;
+  }
+
+  /**
+   * Le relief tel qu'il porte ombre : les cotes du MNT, mer à zéro, sans la
+   * plongée sous la bulle. `null` tant que la nappe n'est pas à l'image.
+   * Les cotes sont celles de la nappe affichée, pas la dernière lecture : une
+   * lecture neuve n'a son coin qu'une fois maillée. Le même objet tant que ni
+   * les cotes ni le coin ne changent.
+   * @returns {{heights: Float32Array, side: number, step: number, x: number, z: number}|null}
+   */
+  get shadowGrid() {
+    const surface = this._surface;
+    if (!this.mesh.visible || !surface) return null;
+    const last = this._shadowGrid;
+    if (last?.source !== surface.heights || last.x !== surface.x || last.z !== surface.z) {
+      const vertical = this.bubble.verticalScale || 1;
+      const heights = surface.heights.map((h) => (h === h ? Math.max(h, FAR_SEA_LEVEL_M) * vertical : NaN));
+      this._shadowGrid = { source: surface.heights, heights, side: surface.n + 1, step: surface.step, x: surface.x, z: surface.z };
+    }
+    return this._shadowGrid;
   }
 
   /** Appui sur les triangles affichés, sans relire ni charger le MNT. */
@@ -421,23 +510,21 @@ export class FarRelief {
     const gx = (x - grid.x) / grid.step, gz = (z - grid.z) / grid.step;
     const i = Math.floor(gx), j = Math.floor(gz);
     if (i < 0 || j < 0 || i >= grid.n || j >= grid.n || !grid.cells[j * grid.n + i]) return null;
-    const u = gx - i, v = gz - j;
-    const a = j * (grid.n + 1) + i, b = a + 1, c = a + grid.n + 1, d = c + 1;
-    const h = (k) => grid.positions[k * 3 + 1];
-    const y = u + v <= 1
-      ? h(a) * (1 - u - v) + h(b) * u + h(c) * v
-      : h(b) * (1 - v) + h(c) * (1 - u) + h(d) * (u + v - 1);
-    return { x, y: y + lift, z };
+    return { x, y: heightOn(grid, gx, gz) + lift, z };
   }
 
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
     this._surface = null;
+    this._shadowGrid = null;
     this._abort.abort();
     this.mesh.parent?.remove(this.mesh);
     this.mesh.geometry.dispose();
+    this._palette.uFarKinds.value?.dispose();
     this.material.dispose();
+    this.rivers.geometry.dispose();
+    this.rivers.material.dispose();
     this.elevation.dispose();
     this._cover?.dispose();
   }

@@ -169,6 +169,22 @@ function foliageLightsChunk(THREE) {
 }
 
 /**
+ * L'éclairage du feuillage, dans un shader reçu par `onBeforeCompile` :
+ * normale dressée, penchée vers la caméra pour les lampes proches.
+ * @param {Object} shader
+ * @param {Object} THREE
+ */
+export function installFoliageLighting(shader, THREE) {
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      '#include <normal_fragment_begin>',
+      `#include <normal_fragment_begin>
+         normal = normalize(mat3(viewMatrix) * vec3(0.0, 1.0, 0.0));`
+    )
+    .replace('#include <lights_fragment_begin>', foliageLightsChunk(THREE));
+}
+
+/**
  * Uniformes du vent, communs à `installFoliageWind`, `advanceFoliageWind` et
  * `setFoliageWind` (`material.userData.wind`).
  * @param {number} windStrength Amplitude du temps ordinaire.
@@ -343,13 +359,7 @@ export function createFoliageMaterial({
         );
     }
 
-    if (uprightNormals) shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <normal_fragment_begin>',
-        `#include <normal_fragment_begin>
-         normal = normalize(mat3(viewMatrix) * vec3(0.0, 1.0, 0.0));`
-      )
-      .replace('#include <lights_fragment_begin>', foliageLightsChunk(THREE));
+    if (uprightNormals) installFoliageLighting(shader, THREE);
   };
 
   material.customProgramCacheKey = () => cacheKey;

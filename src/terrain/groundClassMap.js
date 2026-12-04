@@ -94,11 +94,10 @@ import { lngToTileX, latToTileY } from '../core/tileMath.js';
 import { finishGeneration } from '../core/generationSteps.js';
 import { REACH_MARGIN, REACH_MARGIN_M } from '../core/decorReach.js';
 import {
-  cropFor,
+  parcelCropLook,
   cropId,
   cropFromId,
   cropOf,
-  cropStageFor,
   CROP_KINDS,
   CROP_ID_STEP,
 } from '../layers/furniturePlacement.js';
@@ -780,9 +779,9 @@ export class GroundClassMap {
     /** Carré relu, en texels `{ x, y, size }` : toute la carte sans portée. */
     this._window = { x: 0, y: 0, size: CLASS_PIXELS };
     /**
-     * Dossier de région du lieu, ou `null`. La carte des cultures est le seul
-     * endroit où une culture est tirée (voir `cropFor`), donc c'est ici que le
-     * pays doit arriver — pas dans `cropLayer`, qui ne fait que relire.
+     * Dossier de région du lieu, ou `null`. La carte des cultures la tire par
+     * `parcelCropLook`, donc le pays doit arriver ici — pas dans `cropLayer`,
+     * qui ne fait que relire.
      */
     this.region = null;
     // Une seule carte, un seul repère, un seul filtrage : matière et culture
@@ -1348,9 +1347,11 @@ export class GroundClassMap {
             const crop =
               kind === 'farmland' && counted > 0
                 ? cropId(
-                    cropStageFor(
-                      cropFor(properties, randomAt(frame, sumX / counted, sumZ / counted, 43), this.region?.farming),
-                      randomAt(frame, sumX / counted, sumZ / counted, 44),
+                    parcelCropLook(
+                      frame,
+                      properties,
+                      { x: sumX / counted, z: sumZ / counted },
+                      this.region?.farming,
                       this.theme.cropStages
                     )
                   )

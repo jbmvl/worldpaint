@@ -129,7 +129,10 @@ absents, la palette décide (`layers/townStyle.js`) :
   l'alignement du trottoir, un jour de moins de 6 m entre deux voisines comblé
   (`INFILL_COMPACT`).
 - **`belfry`** — `spire` (défaut), `campanile`, `dome`, `crenellated` ou `bulb` : le
-  clocher des églises du pays, que le thème dessine (`theme.belfries`). `dome`
+  clocher des églises du pays, que le thème dessine (`theme.belfries`).
+  L'église `spire` prend la pierre du pays (`stone`) et sa couverture
+  (`building`), flèche comprise, sauf chaume et terrasse, qui lui laissent
+  l'ardoise du thème ; les autres clochers gardent leurs couleurs. `dome`
   couronne d'une coupole sur tambour le clocher des églises assez longues ;
   `crenellated` laisse la tour sans toit, sous les mâchicoulis et les merlons
   du château `crenellated` ; `bulb` coiffe la tour d'un bulbe à lanterne.
@@ -138,10 +141,13 @@ absents, la palette décide (`layers/townStyle.js`) :
   l'emprise décide (`buildingInterpretation.barnFor`). Hors du bourg, une
   emprise de 20 à 320 m² devient une grange, fenil de bois sans baies sur une
   étable de pierre ; avec `raccard`, une petite emprise compacte (40 m² au
-  plus), au village comme au pré, devient un grenier sur pilotis coiffés de
-  dalles.
+  plus) devient un grenier sur pilotis — toujours au pré, pour une part seulement
+  dans le bourg (`RACCARD_VILLAGE_SHARE`).
 - **`fortress`** — `keep` (défaut) ou `crenellated` : le château et l'enceinte
-  du pays (`theme.fortresses`). `crenellated` ôte le toit du château, le
+  du pays (`theme.fortresses`). Le château `keep` prend la pierre du pays
+  (`stone`) et sa couverture (`building`), sauf chaume et terrasse, qui lui
+  laissent l'ardoise du thème ; son enceinte garde la pierre claire.
+  `crenellated` ôte le toit du château, le
   couronne de mâchicoulis et de merlons, et carre ses tours ; l'enceinte prend
   la même pierre et ses merlons.
 - **`planted`** — les essences plantées en ville (rues, parcs, cours, places),
@@ -222,7 +228,8 @@ Quatre choses à savoir avant d'y toucher :
   ouvrages, et deux palettes les feraient diverger. Le calcaire est la
   référence et n'a pas d'entrée. Les formes du catalogue en pierre — calvaire,
   lavoir, moulin, château, rochers (`stoneFurnitureItems`) — sont refaites dans
-  la pierre du pays. Le bâti, lui, ne lit pas la géologie.
+  la pierre du pays. Du bâti, seuls l'église et le château lisent la géologie
+  (voir `belfry` et `fortress`).
 
 Trois tables ne sont pas de la direction artistique mais des règles de
 plausibilité, et elles vivent dans les couches : la trame des limites de

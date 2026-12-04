@@ -67,14 +67,16 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
     const lobes = profile.lobes ?? (column ? 3 : 5);
     for (let j=0; j<lobes; j++) {
       const angle = j * 2.4;
-      const radius = (column ? .1 : j ? .22 : .04) * (profile.spread ?? 1);
+      const radius = (column ? .09 : j ? .22 : .04) * (profile.spread ?? 1);
       const cx = Math.cos(angle)*radius;
       const cz = Math.sin(angle)*radius;
-      const cy = column ? .43+j*.19 : (profile.crownY ?? (bush ? .3 : .62)) + (j ? random()*.1 : .1);
+      // Peuplier : houppe haute sur fût nu, plus large au-dessus du milieu et à
+      // cime ronde ; effilée jusqu'au sol, elle se lirait en cyprès.
+      const cy = column ? .6+j*.15 : (profile.crownY ?? (bush ? .3 : .62)) + (j ? random()*.1 : .1);
       // Des lobes petits devant leur écart laissent passer le jour (bouleau, olivier).
       const size = profile.lobeSize ?? 1;
-      const rx = (column ? .25-j*.035 : j ? .25 : .32) * size;
-      const ry = (column ? .25 : j ? .25 : .27) * (profile.rise ?? 1) * size;
+      const rx = (column ? [.2, .26, .22][j] : j ? .25 : .32) * size;
+      const ry = (column ? .2 : j ? .25 : .27) * (profile.rise ?? 1) * size;
       const segments=7, rings=4;
       const points=[];
       const lacet = random() * Math.PI * 2;

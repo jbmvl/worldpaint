@@ -1,44 +1,30 @@
 /*
- * hedgeGeometry — une haie lue comme un balayage modulé.
- * Un balayage à section constante (`appendProfile`) tient à cent mètres mais
- * se lit comme un tube extrudé à dix mètres — le défaut n'est pas dans la
- * section, il est dans le fait qu'une haie n'est pas une section balayée.
+ * hedgeGeometry — une haie (et un rang de vigne) bâtie comme un buisson.
+ * Une chaîne de **lobes** qui se chevauchent (`appendFoliageRow`), faits comme
+ * les houppes de `models/treeKit` : sommets désalignés, couleur par facette,
+ * sombre au pied et claire en haut, et éclairées par le même programme
+ * (`createFurnitureMaterial`, `foliage`) : un ombrage par facette fait lire une
+ * masse de feuilles comme de la pierre, et un balayage continu comme un mur.
  *
- * Une haie est une masse continue et irrégulière : `hedgeModulation` en fait
- * varier sans arrêt la hauteur et la largeur, ligne par ligne, de loin comme
- * de près. Aucun volume n'y est ajouté : des arbustes posés dessus ajoutaient
- * du bruit sans rien dire de plus de la haie. Tirages ancrés au sol partout.
+ * Le budget est celui d'un balayage : peu de triangles par lobe, des lobes
+ * espacés. Section et couleurs viennent du profil (`furnitureKit`), la forme du
+ * thème (`theme.furniture.hedges`). Tirages ancrés au sol.
  *
- * Grain low poly : `hedgeModulation` module en continu (courbe lisse même
- * finement échantillonnée), `hedgeFacets` fait l'inverse — le tirage
- * indépendant par ligne de `facetJitter`, commun au mobilier balayé.
- * L'espacement des arêtes vient du pas de ré-échantillonnage du tracé
- * (`HEDGE_SAMPLE_M`).
- *
- * Les bouts rentrent en museau plutôt que sur le bouchon plat que pose
- * `appendProfile` : `hedgeNosePath` ajoute des lignes dans les derniers mètres
- * (à soixante-quinze centimètres de pas, l'arrondi tiendrait sur une ligne et
- * demie) et `hedgeEndTaper` y resserre toute la section en quart d'ellipse —
- * tangente verticale au bout, donc un bout **rond** et non conique. Le
- * facettage est calculé après la densification et sur les mêmes lignes : le
- * museau a le grain du corps de la haie, il n'est pas une calotte lisse
- * rapportée.
+ * `hedgeModulation` porte la silhouette longue. `hedgeFacets`, tirage
+ * indépendant par ligne d'un balayage, sert le rang de lavande.
  */
 
 import { facetJitter } from './facetJitter.js';
 import { pickShare } from './furniturePlacement.js';
-import { cellRandomAt } from '../core/groundSeed.js';
+import { cellRandomAt, positionSeed, randomStream } from '../core/groundSeed.js';
 import { defaultTheme } from '../themes/default.js';
 
-/**
- * Pas de ré-échantillonnage d'une haie, en mètres — double emploi assumé avec
- * l'espacement des arêtes facettées (`hedgeFacets`).
- */
+/** Pas de ré-échantillonnage d'un linéaire balayé, en mètres : il espace ses arêtes. */
 export const HEDGE_SAMPLE_M = 0.75;
 
 /**
  * Cotes d'une famille de haie, prises au thème.
- * @param {string} kind `hedge` ou `lowHedge`.
+ * @param {string} kind `hedge` ou `vineRow`.
  * @param {Object} [shapes] Tranche `theme.furniture.hedges`.
  */
 export function hedgeStyleFor(kind, shapes = defaultTheme.furniture.hedges) {
@@ -48,7 +34,6 @@ export function hedgeStyleFor(kind, shapes = defaultTheme.furniture.hedges) {
 /** Réglages par défaut, prêts à l'emploi — le repli de toutes les fonctions. */
 export const HEDGE_STYLES = {
   hedge: hedgeStyleFor('hedge'),
-  lowHedge: hedgeStyleFor('lowHedge'),
 };
 
 /**
@@ -79,121 +64,6 @@ export function hedgeModulation(path, { offset = 0 } = {}) {
   }
 
   return { up, across };
-}
-
-/**
- * Ce qui reste de section au tout bout d'une haie, en part de sa section
- * courante. Pas zéro : un anneau réduit à un point rend des triangles plats,
- * dont la normale n'existe pas — et l'ombrage plat d'une haie la lit.
- */
-export const HEDGE_NOSE_FLOOR = 0.08;
-
-/**
- * Abscisses des lignes ajoutées dans un bout, en part de sa longueur.
- *
- * Un bout de haie fait un mètre, le tracé est ré-échantillonné tous les
- * soixante-quinze centimètres : sans ces lignes-là, l'arrondi tiendrait sur une
- * ligne et demie, c'est-à-dire sur rien. Resserrées vers la pointe, là où la
- * courbe tourne le plus.
- */
-const HEDGE_NOSE_STEPS = [0.05, 0.14, 0.27, 0.45, 0.68];
-
-/** Point d'un tracé à une abscisse curviligne donnée. */
-function pointAtDistance(path, distance) {
-  const rows = path.length;
-  for (let r = 1; r < rows; r++) {
-    const a = path[r - 1];
-    const b = path[r];
-    const span = b.distance - a.distance;
-    if (distance > b.distance || span <= 1e-9) continue;
-    const t = (distance - a.distance) / span;
-    return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, distance };
-  }
-  return { ...path[rows - 1], distance: path[rows - 1].distance };
-}
-
-/**
- * Ajoute des lignes dans les deux bouts d'un tracé de haie, sans toucher au
- * reste ni à sa longueur.
- *
- * C'est la moitié du bout arrondi : `hedgeEndTaper` donne la courbe, celle-ci
- * donne de quoi la dessiner. Séparées parce que la première est une forme et la
- * seconde un pas d'échantillonnage — et parce que le facettage, tiré du sol par
- * `randomAt` sur une maille de cinquante centimètres, doit voir les lignes
- * ajoutées comme les autres : c'est ce qui garde au bout le même grain qu'au
- * corps de la haie, au lieu d'une calotte lisse posée dessus.
- *
- * @param {Array<{x:number,z:number,distance:number}>} path Tracé ré-échantillonné.
- * @param {number} noseM Longueur d'un bout, en mètres.
- * @returns {Array<{x:number,z:number,distance:number}>}
- */
-export function hedgeNosePath(path, noseM) {
-  const rows = path?.length ?? 0;
-  if (rows < 2 || !(noseM > 0)) return path || [];
-  const total = path[rows - 1].distance;
-  // Une haie courte n'a pas de corps : les deux bouts se partagent tout.
-  const nose = Math.min(noseM, total * 0.45);
-  if (!(nose > 0)) return path;
-
-  const cuts = [];
-  for (const step of HEDGE_NOSE_STEPS) cuts.push(nose * step, total - nose * step);
-
-  const merged = [...path];
-  for (const distance of cuts) merged.push(pointAtDistance(path, distance));
-  merged.sort((a, b) => a.distance - b.distance);
-
-  // Deux lignes confondues rendent une bande de triangles plats : on garde la
-  // première venue.
-  const out = [merged[0]];
-  for (let i = 1; i < merged.length; i++) {
-    if (merged[i].distance - out[out.length - 1].distance > 1e-3) out.push(merged[i]);
-  }
-  return out;
-}
-
-/**
- * Le bout arrondi : facteur de section par ligne, 1 au corps de la haie et un
- * quart d'ellipse sur les derniers `noseM` mètres.
- *
- * Une haie s'arrêtait au couteau, sur un bouchon plat — la section entière
- * tranchée net. Un quart d'ellipse et non une rampe : sa tangente est verticale
- * au bout, donc le bout est **rond** et non conique, ce qui est la différence
- * entre une haie taillée et un crayon.
- *
- * Le même facteur porte la hauteur et la largeur : ce qui rentre, c'est toute
- * la section, sans quoi le bout serait un mur mince au lieu d'un museau.
- *
- * @param {Array<{distance:number}>} path Tracé, `distance` renseignée.
- * @param {number} noseM Longueur d'un bout, en mètres.
- * @param {number} [floor] Section résiduelle à la pointe (`HEDGE_NOSE_FLOOR`).
- * @returns {Float32Array} un facteur par ligne.
- */
-export function hedgeEndTaper(path, noseM, floor = HEDGE_NOSE_FLOOR) {
-  const rows = path?.length ?? 0;
-  const out = new Float32Array(rows).fill(1);
-  if (rows < 2 || !(noseM > 0)) return out;
-
-  const total = path[rows - 1].distance;
-  const nose = Math.min(noseM, total * 0.45);
-  if (!(nose > 0)) return out;
-
-  for (let r = 0; r < rows; r++) {
-    out[r] = hedgeNoseFactor(Math.min(path[r].distance, total - path[r].distance), nose, floor);
-  }
-  return out;
-}
-
-/**
- * Le quart d'ellipse lui-même : 0 (plancher) à la pointe, 1 passé `noseM`.
- *
- * @param {number} edgeDistance Distance au bout le plus proche, en mètres.
- * @param {number} noseM
- * @param {number} [floor]
- */
-export function hedgeNoseFactor(edgeDistance, noseM, floor = HEDGE_NOSE_FLOOR) {
-  if (!(noseM > 0)) return 1;
-  const t = Math.min(1, Math.max(0, edgeDistance / noseM));
-  return floor + (1 - floor) * Math.sqrt(t * (2 - t));
 }
 
 /** Sel réservé aux arêtes facettées, décalé du sel de la famille. */
@@ -244,4 +114,166 @@ export function hedgeTints(frame, path, palette, salt) {
     tints.set(tint, r * 3);
   }
   return tints;
+}
+
+/** Sel réservé aux lobes, décalé du sel de la famille. */
+const LOBE_SALT_OFFSET = 50;
+
+/** Abscisse, sur `path` (qui porte ses `distance`), du point le plus proche de `point`. */
+export function distanceAlong(path, { x, z }) {
+  let best = Infinity, at = 0;
+  for (let r = 1; r < path.length; r++) {
+    const a = path[r - 1], b = path[r];
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const t = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+    const gap = Math.hypot(a.x + dx * t - x, a.z + dz * t - z);
+    if (gap < best) {
+      best = gap;
+      at = a.distance + (b.distance - a.distance) * t;
+    }
+  }
+  return at;
+}
+
+/**
+ * Centres des lobes, avec leur tangente et leur rang. Sans `start`, répartis
+ * également d'un bout à l'autre. Avec `start` (abscisse de `path[0]` sur une
+ * ligne ancrée au sol), aux multiples du pas : un tracé que la portée tronque
+ * ne fait pas glisser ses lobes.
+ */
+function lobeCentres(path, spacing, lengthM, start) {
+  const lengths = [0];
+  for (let r = 1; r < path.length; r++) lengths.push(lengths[r - 1] + Math.hypot(path[r].x - path[r - 1].x, path[r].z - path[r - 1].z));
+  const total = lengths[path.length - 1];
+  if (!(total > 0)) return [];
+  const anchored = start !== null;
+  const margin = Math.min(lengthM * (anchored ? 0.5 : 0.8), total / 2);
+  const first = anchored ? Math.ceil((start + margin) / spacing) : 0;
+  const count = anchored
+    ? Math.floor((start + total - margin) / spacing) - first + 1
+    : Math.max(1, Math.round((total - margin * 2) / spacing) + 1);
+  const out = [];
+  let r = 1;
+  for (let n = 0; n < count; n++) {
+    const at = anchored ? (first + n) * spacing - start
+      : count === 1 ? total / 2 : margin + ((total - margin * 2) * n) / (count - 1);
+    while (r < path.length - 1 && lengths[r] < at) r++;
+    const a = path[r - 1], b = path[r];
+    const span = lengths[r] - lengths[r - 1] || 1;
+    const t = (at - lengths[r - 1]) / span;
+    out.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, tx: (b.x - a.x) / span, tz: (b.z - a.z) / span, index: first + n });
+  }
+  return out;
+}
+
+/** Bornes de la hauteur relative que donnent ensemble ondes, quinconce et tirage. */
+const TALL_RANGE = [0.76 * 0.8 * 0.86, 1.24 * 1.14];
+
+/**
+ * Pose un rang de feuillage dans `buffer`, en triangles disjoints.
+ * @param {{positions:number[], colors:number[], indices:number[]}} buffer
+ * @param {Object} options
+ * @param {Object} options.frame Repère local.
+ * @param {Array<{x:number,z:number}>} options.path
+ * @param {Array<{across:number, up:number, color:number[]}>} options.profile
+ *        Section : sa largeur, son pied, sa crête et ses couleurs.
+ * @param {Object} options.foliage `{spacingM, lengthM, segments, rings, shade, stagger, heightM}` ;
+ *        `heightM` : hauteurs hors sol extrêmes, en mètres (facultatif, à la
+ *        place de la crête du profil) ;
+ *        `rings` : couples [hauteur, rayon] relatifs, du pied à la crête exclue.
+ * @param {number} options.salt Sel de la famille.
+ * @param {(x:number, z:number) => number} options.sampleElevation
+ * @param {number} [options.offset] Décalage latéral de l'axe.
+ * @param {number} [options.lift] Hauteur ajoutée au sol.
+ * @param {Array<[number[], number]>|null} [options.tints] Palette de `hedgeTints`.
+ * @param {number|null} [options.start] Abscisse ancrée de `path[0]` (`lobeCentres`).
+ * @returns {Array<{x:number,z:number}>} centres des lobes posés, d'un bout à l'autre.
+ */
+export function appendFoliageRow(buffer, { frame, path, profile, foliage, salt, sampleElevation, offset = 0, lift = 0, tints = null, start = null }) {
+  const { spacingM, lengthM, segments, rings, shade, stagger, heightM } = foliage;
+  const centres = lobeCentres(path, spacingM, lengthM, start);
+  if (!centres.length) return centres;
+  // Même convention que `pathFrames` : perpendiculaire gauche `(tz, -tx)`.
+  for (const c of centres) { c.x += c.tz * offset; c.z -= c.tx * offset; }
+
+  let half = 0, top = 0, foot = Infinity;
+  for (const point of profile) {
+    half = Math.max(half, Math.abs(point.across));
+    top = Math.max(top, point.up);
+    foot = Math.min(foot, point.up);
+  }
+  const mean = [0, 1, 2].map((k) => profile.reduce((sum, point) => sum + point.color[k], 0) / profile.length);
+  const swell = hedgeModulation(centres);
+  const palette = hedgeTints(frame, centres, tints, salt);
+  const { positions, colors, indices } = buffer;
+  // Le sol se lit une fois par lobe ; la pente vient des lobes voisins.
+  const heights = centres.map((c) => sampleElevation(c.x, c.z));
+
+  for (let n = 0; n < centres.length; n++) {
+    const { x, z, tx, tz, index } = centres[n];
+    const odd = index % 2 !== 0;
+    const draw = randomStream(positionSeed(frame, x, z, salt + LOBE_SALT_OFFSET));
+    // Houppes en quinconce, hautes et basses : un amas, pas un chapelet.
+    const lean = (odd ? 1 : -1) * half * stagger * (0.4 + draw() * 0.6);
+    const relative = swell.up[n] * (odd ? 0.8 : 1) * (0.86 + draw() * 0.28);
+    const tall = heightM
+      ? heightM[0] + (heightM[1] - heightM[0]) * (relative - TALL_RANGE[0]) / (TALL_RANGE[1] - TALL_RANGE[0]) - lift - foot
+      : (top - foot) * relative;
+    const wide = half * swell.across[n] * (0.85 + draw() * 0.3) - Math.abs(lean) * 0.5;
+    const long = lengthM * (0.85 + draw() * 0.3);
+    const tone = 1 + (draw() - 0.5) * 2 * shade;
+    // Une teinte par houppe, comme un arbre : des bandes de couleur suivant la
+    // hauteur dessinent un couvercle sur un bloc.
+    const own = profile[Math.floor(draw() * profile.length)].color;
+    const leaf = mean.map((v, k) => v * 0.65 + own[k] * 0.35);
+    const turn = draw() * Math.PI * 2;
+
+    // Le pied suit la pente du tracé, d'un bout du lobe à l'autre.
+    const behind = Math.max(0, n - 1);
+    const ahead = Math.min(centres.length - 1, n + 1);
+    const run = Math.hypot(centres[ahead].x - centres[behind].x, centres[ahead].z - centres[behind].z);
+    const slope = run ? (heights[ahead] - heights[behind]) / run : 0;
+    const ground = heights[n] + lift + foot;
+
+    const vertex = (along, across, up) => [
+      x + tx * along + tz * (across + lean),
+      ground + slope * along + up,
+      z + tz * along - tx * (across + lean),
+    ];
+    const loops = rings.map(([height, radius], k) => Array.from({ length: segments }, (_, s) => {
+      // Anneaux en quinconce : aucune arête ne monte droit du pied à la cime.
+      const angle = turn + ((s + (k % 2) / 2 + (draw() - 0.5) * 0.5) * Math.PI * 2) / segments;
+      const reach = radius * (0.82 + draw() * 0.36);
+      const up = k ? height + (draw() - 0.5) * 0.3 : height;
+      return vertex(Math.cos(angle) * long * reach, Math.sin(angle) * wide * reach, up * tall);
+    }));
+    const apex = vertex((draw() - 0.5) * long * 0.4, (draw() - 0.5) * wide * 0.4, tall);
+
+    const face = (a, b, c, height) => {
+      const light = tone * (0.9 + height * 0.28 + (draw() - 0.5) * shade * 0.8);
+      const at = positions.length / 3;
+      for (const p of [a, b, c]) {
+        positions.push(p[0], p[1], p[2]);
+        for (let k = 0; k < 3; k++) colors.push(Math.min(1, leaf[k] * light * (palette ? palette[n * 3 + k] : 1)));
+      }
+      indices.push(at, at + 1, at + 2);
+    };
+
+    for (let k = 0; k < rings.length; k++) {
+      const lower = loops[k];
+      const upper = loops[k + 1];
+      for (let s = 0; s < segments; s++) {
+        const t = (s + 1) % segments;
+        if (!upper) {
+          face(lower[s], lower[t], apex, (rings[k][0] + 1) / 2);
+          continue;
+        }
+        const height = (rings[k][0] + rings[k + 1][0]) / 2;
+        // La diagonale suit la quinconce, qui change de sens à chaque anneau.
+        face(lower[s], lower[t], upper[k % 2 ? t : s], height);
+        face(lower[k % 2 ? s : t], upper[t], upper[s], height);
+      }
+    }
+  }
+  return centres;
 }

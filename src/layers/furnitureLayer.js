@@ -44,14 +44,10 @@ import {
   resamplePath,
 } from './ribbonGeometry.js';
 import {
-  HEDGE_SAMPLE_M,
   hedgeStyleFor,
-  hedgeModulation,
-  hedgeTints,
-  hedgeFacets,
-  hedgeNosePath,
-  hedgeEndTaper,
+  appendFoliageRow, distanceAlong,
 } from './hedgeGeometry.js';
+import { BARREN_SURFACES } from '../terrain/surfaceClassification.js';
 import { facetJitter } from './facetJitter.js';
 import { edgeClearance } from './roadEdges.js';
 import { LEVEL_GROUND } from './roadWorks.js';
@@ -96,6 +92,7 @@ import {
   BOUNDARY_MIN_LENGTH_M,
   DRY_STONE_WALL_SAMPLE_M,
   FLAT_SHADED_LINEAR_KINDS,
+  FOLIAGE_LINEAR_KINDS,
   FURNITURE_LIMITS,
   FURNITURE_SINK_M,
   LINEAR_KINDS,
@@ -225,6 +222,8 @@ export class FurnitureLayer {
     // seuls les maillages proches de la ligne le portent (`updateSightline`).
     this.sightline = sightline;
     this.clearingMaterial = null;
+    this.foliageMaterial = createFurnitureMaterial(THREE, { foliage: true });
+    this.foliageClearingMaterial = null;
     if (sightline) {
       this.clearingMaterial = createFurnitureMaterial(THREE);
       this.clearingMaterial.name = 'furniture-sightline';
@@ -235,6 +234,12 @@ export class FurnitureLayer {
       warm.frustumCulled = false;
       this.group.add(warm);
       this._sightWarm = warm;
+      this.foliageClearingMaterial = createFurnitureMaterial(THREE, { foliage: true });
+      installSightlineClearing(this.foliageClearingMaterial, sightline);
+      this._foliageWarm = new THREE.Mesh(warm.geometry, this.foliageClearingMaterial);
+      this._foliageWarm.name = 'furniture-foliage-sightline-warmup';
+      this._foliageWarm.frustumCulled = false;
+      this.group.add(this._foliageWarm);
       this._sightSphere = new THREE.Sphere();
     }
     // Matériau à part pour la seule pièce qui tourne — voir son en-tête dans
@@ -299,6 +304,7 @@ export class FurnitureLayer {
       biomeDebris: 0,
       openPasture: 0,
       rows: 0,
+      vineRows: 0,
     };
 
     // Halos des lampadaires : un panneau additif par tête, éteint le jour. Ils
@@ -583,6 +589,7 @@ export class FurnitureLayer {
         biomeDebris: 0,
         openPasture: 0,
         rows: 0,
+        vineRows: 0,
       };
       this._lampHeads = [];
       this.wireSpans = [];
@@ -902,26 +909,20 @@ export class FurnitureLayer {
   }
 
   /**
-   * Pose une haie : une masse continue, balayée.
-   *
-   * Le balayage seul tient très bien à cent mètres et se trahit à dix : sa
-   * crête est une ligne, sa section est constante, c'est un tube. Il est donc
-   * modulé en hauteur et en largeur, et facetté (`hedgeGeometry.hedgeFacets`)
-   * pour qu'il ne se lise plus, même de près, comme un tube extrudé. Ombrage
-   * plat (`_applyLinear`) : sans lui, les arêtes du facettage seraient
-   * moyennées et invisibles.
-   *
-   * Le tracé est ré-échantillonné plus fin que les contours dont il vient : ce
-   * pas (`HEDGE_SAMPLE_M`) fixe l'espacement des arêtes facettées.
+   * Pose une haie : une chaîne de lobes de feuillage (`hedgeGeometry`).
    *
    * `own` est la chaussée que la haie borde délibérément : posée à `offset` de
    * l'axe, elle est hors de l'emprise de sa propre route, mais file tout droit
    * dans les rues transversales. La découpe la coupe à chacune.
+   *
+   * `startDistance` est l'abscisse de `path[0]` sur sa chaîne : un linéaire que
+   * la portée tronque la donne pour que ses lobes restent en place.
    */
   _appendHedgerow(buffer, kind, path, sampleElevation, options = {}) {
-    const { offset = 0 } = options;
-    for (const run of this._borderRuns(path, kind, options)) {
-      this._appendHedgerowRun(buffer, kind, run, sampleElevation, { offset });
+    const { offset = 0, startDistance = null } = options;
+    for (const run of this._borderRuns(path, kind, { ...options, rooted: true })) {
+      const start = startDistance === null ? null : startDistance + distanceAlong(path, run[0]);
+      this._appendHedgerowRun(buffer, kind, run, sampleElevation, { offset, start });
     }
   }
 
@@ -929,13 +930,19 @@ export class FurnitureLayer {
    * Tronçons d'un linéaire posé à `offset` d'une chaussée (haie, muret) :
    * coupé aux rues transversales (`own`), aux bois (`openGround` — un contour
    * de parcelle l'a déjà été par `parcels`), et inscrit dans `verges`
-   * jusqu'au dos de sa section (`verge`).
+   * jusqu'au dos de sa section (`verge`). Un linéaire qui pousse (`rooted`)
+   * s'arrête aussi aux sols stériles.
    */
-  _borderRuns(path, profileKey, { offset = 0, own = null, openGround = false, verge = false } = {}) {
+  _borderRuns(path, profileKey, { offset = 0, own = null, openGround = false, verge = false, rooted = false } = {}) {
     const crossings = own
       ? this._clipOffRoad(path, { offset, minLength: BOUNDARY_MIN_LENGTH_M, own })
       : [path];
-    const runs = openGround ? crossings.flatMap((crossed) => this._clipOpenGround(crossed, { offset })) : crossings;
+    const keep = rooted
+      ? (x, z) => (!openGround || this._openGround(x, z)) && !BARREN_SURFACES.has(this.groundClass.coverAt?.(x, z))
+      : null;
+    const runs = openGround || rooted
+      ? crossings.flatMap((crossed) => this._clipOpenGround(crossed, { offset, keep }))
+      : crossings;
     if (verge) {
       const halfWidth = Math.max(...this.specs.profiles[profileKey].map((p) => Math.abs(p.across)));
       for (const run of runs) this.verges.add(run, offset, halfWidth);
@@ -944,59 +951,25 @@ export class FurnitureLayer {
   }
 
   /** Une haie d'un seul tenant. */
-  _appendHedgerowRun(buffer, kind, path, sampleElevation, { offset = 0 } = {}) {
+  _appendHedgerowRun(buffer, kind, path, sampleElevation, { offset = 0, start = null } = {}) {
     const style = hedgeStyleFor(kind, this.theme.furniture.hedges);
-    const fine = resamplePath(path, HEDGE_SAMPLE_M);
-    // Les deux bouts sont densifiés avant tout le reste : l'arrondi et le
-    // facettage sont calculés dessus comme sur n'importe quelle ligne, donc le
-    // museau garde le grain du corps de la haie au lieu d'être une calotte
-    // lisse rapportée.
-    const dense = hedgeNosePath(fine.length >= 2 ? fine : path, style.noseM);
-
-    // Deux bruits composés, pas un seul : `hedgeModulation` reste la courbe
-    // longue qui porte la silhouette au loin, `hedgeFacets` y superpose un
-    // saut indépendant par ligne — c'est lui, combiné à l'ombrage plat de
-    // `_applyLinear`, qui casse le tube de près.
-    const modulation = hedgeModulation(dense, { offset });
-    const facets = hedgeFacets(this.bubble.frame, dense, style.salt);
-    // Le bout arrondi vient **après** le facettage, et le multiplie : sinon un
-    // tirage haut au ras de la pointe ressortirait de l'arrondi, et le bout
-    // redeviendrait une coupe franche.
-    const nose = hedgeEndTaper(dense, style.noseM);
-    const scaleUp = new Float32Array(dense.length);
-    const scaleAcross = new Float32Array(dense.length);
-    const lateral = new Float32Array(dense.length);
-    for (let r = 0; r < dense.length; r++) {
-      scaleUp[r] = modulation.up[r] * facets.up[r] * nose[r];
-      scaleAcross[r] = modulation.across[r] * facets.across[r] * nose[r];
-      // Le débattement latéral rentre lui aussi : à pleine amplitude, il ferait
-      // partir la pointe de travers.
-      lateral[r] = facets.lateral[r] * nose[r];
-    }
-
-    appendProfile(buffer, {
-      path: dense,
+    appendFoliageRow(buffer, {
+      frame: this.bubble.frame,
+      foliage: style.foliage,
+      salt: style.salt,
+      path,
       profile: this.specs.profiles[kind],
       sampleElevation,
       offset,
+      start,
       lift: -FURNITURE_SINK_M,
-      closed: true,
-      scaleUp,
-      scaleAcross,
-      lateralJitter: lateral,
-      rowTint: hedgeTints(this.bubble.frame, dense, this.theme.furniture.hedgeTints, style.salt),
-      // Fenêtre de lissage du pied gardée à ~6 m de chaque côté (l'ancien
-      // rayon par défaut, 2, au pas d'avant ce chantier, 3 m) : le pas plus
-      // fin qui fait les arêtes du balayage ne doit pas aussi laisser
-      // repasser le bruit métrique du MNT sous la haie.
-      smoothRadius: Math.round(6 / HEDGE_SAMPLE_M),
+      tints: this.theme.furniture.hedgeTints,
     });
-
   }
 
   /**
-   * Pose un muret de pierre sèche : un balayage facetté comme la haie
-   * (`facetJitter`), plus discrètement, sur un tracé ré-échantillonné dont le
+   * Pose un muret de pierre sèche : un balayage discrètement facetté
+   * (`facetJitter`), sur un tracé ré-échantillonné dont le
    * pas espace les arêtes. Les options sont celles de `_borderRuns`.
    */
   _appendDryStoneWall(buffer, path, sampleElevation, options = {}) {
@@ -1159,7 +1132,7 @@ export class FurnitureLayer {
       return;
     }
 
-    const mesh = new THREE.Mesh(geometry, this.material);
+    const mesh = new THREE.Mesh(geometry, FOLIAGE_LINEAR_KINDS.has(kind) ? this.foliageMaterial : this.material);
     mesh.name = `furniture-${kind}`;
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
@@ -1596,11 +1569,14 @@ export class FurnitureLayer {
     const clearing = this.clearingMaterial;
     if (!clearing || this.disposed) return;
     for (const mesh of this.group.children) {
-      if (mesh.material !== this.material && mesh.material !== clearing) continue;
+      const leafy = mesh.material === this.foliageMaterial || mesh.material === this.foliageClearingMaterial;
+      if (!leafy && mesh.material !== this.material && mesh.material !== clearing) continue;
       const bounds = mesh.isInstancedMesh ? mesh.boundingSphere : mesh.geometry?.boundingSphere;
       // Sans sphère connue (pas encore dessiné), on garde l'effacement : jamais de mobilier devant le coureur.
       const crossed = !bounds || sightlineCrosses(this.sightline, this._sightSphere.copy(bounds).applyMatrix4(mesh.matrixWorld));
-      const wanted = crossed ? clearing : this.material;
+      const wanted = leafy
+        ? (crossed ? this.foliageClearingMaterial : this.foliageMaterial)
+        : (crossed ? clearing : this.material);
       if (mesh.material !== wanted) mesh.material = wanted;
     }
   }
@@ -1672,6 +1648,8 @@ export class FurnitureLayer {
     this.geometries = {};
     this.material.dispose();
     this.clearingMaterial?.dispose();
+    this.foliageMaterial.dispose();
+    this.foliageClearingMaterial?.dispose();
     this._sightWarm?.geometry.dispose();
     this.rotorMaterial.dispose();
     this.greenhouseMaterial.dispose();

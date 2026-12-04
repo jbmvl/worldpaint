@@ -1,7 +1,8 @@
 import { visitFeatures } from '../core/featureSteps.js';
 import { coloredProfileGeometrySteps, ribbonProfileGeometrySteps } from './profileGeometry.js';
 import { RoadGraphMemo } from './roadGraphMemo.js';
-import { collectTunnelBuildingsSteps, resolveTunnelProfiles } from './transportTunnels.js';
+import { collectTunnelBuildingsSteps, inBuilding, resolveTunnelProfiles } from './transportTunnels.js';
+import { passageMiddle } from './buildingInterpretation.js';
 import { finishGeneration } from '../core/generationSteps.js';
 import { DECOR_STEP_M, reachedRadius } from '../core/decorReach.js';
 /*
@@ -85,7 +86,7 @@ import { DECOR_STEP_M, reachedRadius } from '../core/decorReach.js';
  * une contre-allée de campagne est un objet du paysage.
  */
 
-import { gradeRoadNetwork, smoothRoadProfilesSteps, findRoadSupportsSteps, findEarthFillsSteps } from './roadProfile.js';
+import { gradeRoadNetwork, smoothRoadProfilesSteps, findRoadSupportsSteps, findEarthFillsSteps, ROAD_MAX_GRADE, ROAD_SUPPORT_DROP_M, ROAD_SUPPORT_LENGTH_M } from './roadProfile.js';
 import { resolveTransportCrossings } from './transportCrossings.js';
 import { TransportEarthworks } from '../terrain/transportEarthworks.js';
 import { cutElevationAt, fillElevationAt } from '../terrain/roadCut.js';
@@ -128,7 +129,11 @@ import {
 import { ROAD_CUT_M, ROAD_CUT_BLEND_M } from '../terrain/roadCut.js';
 import {
   workCodeFor,
+  WORK_NONE,
+  WORK_BRIDGE,
   WORK_TUNNEL,
+  BRIDGE_MAX_SPAN_M,
+  groundedBridgeRuns,
   roadLevelFor,
   resampleWorks,
   resampleLevels,
@@ -629,6 +634,8 @@ export const URBAN_HIDDEN_SERVICES = new Set(['parking_aisle', 'driveway', 'driv
  * Vrai si l'entité, une fois en ville, n'est pas dessinée : voie piétonne,
  * profil exclu, desserte secondaire, ou tunnel — sous la ville, aucun ne se
  * voit, et leurs portails percent des rues et des immeubles.
+ * Exception, jugée par `collectRoadLines` : la courte voie couverte sous un
+ * bâtiment, dessinée comme une chaussée ordinaire.
  *
  * Fonction pure ; le lieu (`UrbanMask.covers`) est jugé par l'appelant.
  */
@@ -789,9 +796,11 @@ export function clipToRadius(points, centerX, centerZ, radius) {
  */
 export function collectRoadLines(...args) { return finishGeneration(collectRoadLinesSteps(...args)); }
 
-export function* collectRoadLinesSteps(source, tiles, frame, roads = defaultTheme.roads, { urban = null } = {}) {
+export function* collectRoadLinesSteps(source, tiles, frame, roads = defaultTheme.roads, { urban = null, buildingsSteps = null } = {}) {
   const { origin, scale, zoom } = frame;
   const lines = [];
+  // Voies couvertes courtes, jugées une fois les emprises lues.
+  const covered = [];
 
   yield* visitFeatures(source, 'transportation', tiles, (geometry, properties) => {
     const style = roadStyleFor(properties, roads.profiles);
@@ -810,11 +819,14 @@ export function* collectRoadLinesSteps(source, tiles, frame, roads = defaultThem
         });
       }
       if (points.length < 2) continue;
+      const middle = buildingsSteps && style.works === WORK_TUNNEL ? passageMiddle(points) : null;
+      let hidden = false;
       if (notInTown) {
         const mid = points[Math.floor(points.length / 2)];
-        if (urban.covers(mid.x, mid.z)) continue;
+        hidden = urban.covers(mid.x, mid.z);
+        if (hidden && (!middle || hiddenInTown(properties, { ...style, works: undefined }))) continue;
       }
-      lines.push({
+      const entry = {
         profile: style.profile,
         halfWidth: style.halfWidth,
         paved: style.paved,
@@ -822,10 +834,21 @@ export function* collectRoadLinesSteps(source, tiles, frame, roads = defaultThem
         works: style.works,
         level: style.level,
         oneway: style.oneway,
-      });
+      };
+      if (middle) covered.push({ entry, middle, hidden });
+      else lines.push(entry);
     }
   });
 
+  // Sous un bâtiment, qui n'est pas dessiné (`buildingLayer`), la rue reste à
+  // l'air libre : une chaussée ordinaire.
+  if (covered.length) {
+    const buildings = yield* buildingsSteps();
+    for (const { entry, middle, hidden } of covered) {
+      if (inBuilding(buildings, middle)) lines.push({ ...entry, works: WORK_NONE, level: LEVEL_GROUND });
+      else if (!hidden) lines.push(entry);
+    }
+  }
   return lines;
 }
 
@@ -1269,6 +1292,89 @@ export function collectRoadSegments(...args) {
   return finishGeneration(collectRoadSegmentsSteps(...args));
 }
 
+/**
+ * Ce qu'un pont trop long pour une corde ne franchit pas, en distances le long
+ * de la chaîne (`groundedBridgeRuns`). Mesuré sur la chaîne entière et non sur
+ * sa tranche dans la portée : le verdict ne doit pas changer avec l'observateur.
+ */
+function groundedChainSpans(chain, sampleElevation, chains) {
+  const { points, works } = chain;
+  if (!works?.includes(WORK_BRIDGE)) return [];
+  let longest = 0;
+  for (let i = 1, length = 0; i < points.length; i++) {
+    length = Math.min(works[i - 1], works[i]) === WORK_BRIDGE
+      ? length + Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z)
+      : 0;
+    longest = Math.max(longest, length);
+  }
+  if (!(longest > BRIDGE_MAX_SPAN_M)) return [];
+
+  const path = subdividePath(points, ROAD_SAMPLE_M);
+  const frames = pathFrames(path);
+  const probe = chain.halfWidth + 4;
+  const upper = new Float32Array(path.length);
+  const axis = new Float32Array(path.length);
+  for (let r = 0; r < path.length; r++) {
+    const { left, right } = levelRow(path, r, frames, probe, sampleElevation);
+    upper[r] = Math.max(left, right);
+    axis[r] = sampleElevation(path[r].x, path[r].z);
+  }
+  const half = ROAD_SAMPLE_M / 2;
+  return groundedBridgeRuns(path, resampleWorks(points, works, path), upper, axis, {
+    rise: ROAD_SUPPORT_DROP_M,
+    minLength: ROAD_SUPPORT_LENGTH_M,
+    grade: ROAD_MAX_GRADE,
+    crossed: rowsOverOtherWays(chain, path, chains),
+  }).map(({ from, to }) => ({ from: path[from].distance - half, to: path[to].distance + half }));
+}
+
+/**
+ * Lignes de `path` qui passent au-dessus d'une autre chaîne : un croisement en
+ * plan avec une voie d'un niveau inférieur (deux niveaux ne se soudent pas en
+ * nœud, voir `roadGraph`), sur la largeur de cette voie et de son accotement.
+ */
+function rowsOverOtherWays(chain, path, chains) {
+  const { points, levels } = chain;
+  const crossed = new Uint8Array(path.length);
+  const box = boundsOf(points);
+  const along = [0];
+  for (let i = 1; i < points.length; i++) along.push(along[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z));
+  for (const other of chains) {
+    if (other === chain || !overlaps(box, boundsOf(other.points))) continue;
+    const q = other.points;
+    for (let i = 1; i < points.length; i++) {
+      const mine = Math.max(levels?.[i - 1] ?? LEVEL_GROUND, levels?.[i] ?? LEVEL_GROUND);
+      const a = points[i - 1], b = points[i];
+      for (let j = 1; j < q.length; j++) {
+        if (Math.min(other.levels?.[j - 1] ?? LEVEL_GROUND, other.levels?.[j] ?? LEVEL_GROUND) >= mine) continue;
+        const c = q[j - 1], d = q[j];
+        const det = (b.x - a.x) * (d.z - c.z) - (b.z - a.z) * (d.x - c.x);
+        if (!det) continue;
+        const t = ((c.x - a.x) * (d.z - c.z) - (c.z - a.z) * (d.x - c.x)) / det;
+        const u = ((c.x - a.x) * (b.z - a.z) - (c.z - a.z) * (b.x - a.x)) / det;
+        if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+        const at = along[i - 1] + t * (along[i] - along[i - 1]);
+        const margin = (other.halfWidth ?? 0) + 4;
+        for (let r = 0; r < path.length; r++) if (Math.abs(path[r].distance - at) <= margin) crossed[r] = 1;
+      }
+    }
+  }
+  return crossed;
+}
+
+function boundsOf(points) {
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+  for (const { x, z } of points) {
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+    minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+  }
+  return { minX, minZ, maxX, maxZ };
+}
+
+function overlaps(a, b) {
+  return a.minX <= b.maxX && b.minX <= a.maxX && a.minZ <= b.maxZ && b.minZ <= a.maxZ;
+}
+
 /** `collectRoadSegments` en étapes : une par chaîne et par ouvrage. */
 export function* collectRoadSegmentsSteps(
   source,
@@ -1285,7 +1391,10 @@ export function* collectRoadSegmentsSteps(
   let anyWorks = false; // vrai dès qu'un tronçon porte un ouvrage
   const read = [source, tiles, frame, roads, urban];
   const { chains, junctions } = yield* memo.graphSteps(read, function* () {
-    let lines = yield* collectRoadLinesSteps(source, tiles, frame, roads, { urban });
+    let lines = yield* collectRoadLinesSteps(source, tiles, frame, roads, {
+      urban,
+      buildingsSteps: () => memo.tunnelBuildingsSteps(read, () => collectTunnelBuildingsSteps(source, tiles, frame)),
+    });
     // L'absorption se pose ici, sur les lignes, et pas plus tard : ce qui n'est
     // pas dessiné ne doit pas entrer dans le graphe (voir `roadBundles`). Elle
     // n'a lieu qu'en ville — un boulevard relevé en six voies est un fait
@@ -1307,6 +1416,7 @@ export function* collectRoadSegmentsSteps(
     yield;
     const stable = continuity?.resolve(chain);
     const { distance: sinceAnchor, anchorIndex } = stable ?? anchorDistances(chain.points, chain.anchors);
+    const grounded = groundedChainSpans(chain, sampleElevation, chains);
 
     for (const run of clipToRadius(chain.points, here.x, here.z, radius)) {
       const path = subdividePath(run.points, ROAD_SAMPLE_M);
@@ -1326,6 +1436,17 @@ export function* collectRoadSegmentsSteps(
         chain.levels?.slice(run.startIndex, run.startIndex + run.points.length),
         path
       );
+      // Une ligne rendue au sol l'est aussi au croisement : un niveau de pont
+      // la tiendrait hors de l'aplanissement (`gradeRoadNetwork`).
+      for (const span of grounded) {
+        for (let r = 0; r < path.length; r++) {
+          const along = run.startDistance + path[r].distance;
+          if (runWorks[r] === WORK_BRIDGE && along >= span.from && along <= span.to) {
+            runWorks[r] = WORK_NONE;
+            runLevels[r] = LEVEL_GROUND;
+          }
+        }
+      }
       // Le sens de circulation suit le même découpage, pour la même raison.
       const runOneway = resampleOneway(
         run.points,
