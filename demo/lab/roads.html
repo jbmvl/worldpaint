@@ -38,6 +38,8 @@ import { collectCrossingRails } from '/src/layers/transportCrossings.js';
 import { BridgeLayer } from '/src/layers/bridgeLayer.js';
 import { FurnitureLayer } from '/src/layers/furnitureLayer.js';
 import { defaultTheme } from '/src/themes/default.js';
+import { winterTheme } from '/src/themes/winter.js';
+import { resolveTheme } from '/src/themes/theme.js';
 import { SURFACE_KINDS } from '/src/terrain/groundClassMap.js';
 import { createLocalFrame, tileXToLng, tileYToLat } from '/src/core/tileMath.js';
 
@@ -45,6 +47,16 @@ import { createLocalFrame, tileXToLng, tileYToLat } from '/src/core/tileMath.js'
 // l'importer tirerait les décodeurs de tuiles, qui n'ont rien à faire ici.
 const DEFAULT_VIEW = { zoom: 15, blockSize: 3, segmentsByRing: [192, 192, 48] };
 const DEFAULT_ELEVATION_ZOOM = 14;
+
+// `?saison=hiver` : le thème d'hiver, avec la limite des neiges (`&neige=<m>`,
+// -600 par défaut) ramenée sous la plaine du banc, qui est à 50 m.
+const params = new URLSearchParams(location.search);
+const theme = params.get('saison') === 'hiver'
+  ? resolveTheme({
+      ...winterTheme,
+      terrain: { ...winterTheme.terrain, snow: { ...winterTheme.terrain.snow, lineM: Number(params.get('neige') ?? -600) } },
+    })
+  : defaultTheme;
 
 const LNG = 0;
 const LAT = 45;
@@ -244,6 +256,7 @@ const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.5, 60
 const bubble = new TerrainBubble({
   THREE,
   scene,
+  theme,
   elevation: new SyntheticElevation({ zoom: DEFAULT_ELEVATION_ZOOM }),
   zoom: DEFAULT_VIEW.zoom,
   blockSize: DEFAULT_VIEW.blockSize,
@@ -255,14 +268,14 @@ const here = { x: 0, z: 0 };
 while (bubble.processRebuildQueue());
 // Les chemins prennent la couleur du sol comme dans la démo : ici, celle des
 // trous de la carte, faute de carte du sol.
-const roadMaterials = createRoadMaterials(THREE);
+const roadMaterials = createRoadMaterials(THREE, theme.roads);
 roadMaterials.setGround({
   ...bubble.materials.surfaceUniforms,
-  trodden: SURFACE_KINDS.map((kind) => defaultTheme.surfaces[kind]?.trodden === 'self'),
+  trodden: SURFACE_KINDS.map((kind) => theme.surfaces[kind]?.trodden === 'self'),
   bare: SURFACE_KINDS.indexOf('bare'),
 });
-const roads = new RoadNetwork({ THREE, scene, bubble, materials: roadMaterials });
-const bridges = new BridgeLayer({ THREE, scene, bubble });
+const roads = new RoadNetwork({ THREE, scene, bubble, materials: roadMaterials, theme });
+const bridges = new BridgeLayer({ THREE, scene, bubble, theme });
 // Tant que la maille est reprise, la plate-forme se redresse : on reconstruit
 // jusqu'à ce que le réseau ne demande plus rien, comme le fait le compositeur.
 for (let pass = 0; pass < 4 && roads.needsRebuild(here.x, here.z); pass++) {
@@ -272,9 +285,9 @@ for (let pass = 0; pass < 4 && roads.needsRebuild(here.x, here.z); pass++) {
 }
 bridges.rebuild(roads.roadSegments, here, { earthworks: roads.earthworks, areas: roads.junctionAreas, roadIndex: roads.elevationIndex });
 bubble.materials.setTunnelMouths(bridges.tunnelMouths);
-const railways = new RailwayLayer({ THREE, scene, bubble });
+const railways = new RailwayLayer({ THREE, scene, bubble, theme });
 railways.rebuild(source, [], here);
-const furniture = new FurnitureLayer({ THREE, scene, bubble });
+const furniture = new FurnitureLayer({ THREE, scene, bubble, theme });
 /** Pose la pierre du pays (`region.stone`) sur le terrain et le mobilier, comme le compositeur. */
 function setStone(stone) {
   const region = { stone: stone ?? null };
@@ -287,7 +300,7 @@ function setStone(stone) {
 setStone(null);
 
 // Témoins de pose sur le remblai et sur les deux rives de la tranchée.
-const trees = new VegetationLayer({ THREE, scene, bubble, theme: defaultTheme });
+const trees = new VegetationLayer({ THREE, scene, bubble, theme });
 const treePoints = [[55, -247], [65, -235], [140, -245], [155, -235], [-195, -190], [-164, -190]];
 const planted = treePoints.map(([x, z]) => ({ x, z,
   y: bubble.surfaceElevationAtLocal(x, z, 0) * bubble.verticalScale,

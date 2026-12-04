@@ -240,6 +240,7 @@ export const LINEAR_KINDS = [
   'woodRail',
   'woodRailTop',
   'wire',
+  'snowBank',
 ];
 
 /**
@@ -254,6 +255,7 @@ export const FLAT_SHADED_LINEAR_KINDS = new Set([
   'dryStoneWall',
   'rockCut',
   'fillWall',
+  'snowBank',
 ]);
 
 /** Feuillages en rang (`hedgeGeometry.appendFoliageRow`), éclairés comme les buissons. */

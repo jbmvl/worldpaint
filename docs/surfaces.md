@@ -403,6 +403,9 @@ dos de la falaise de déblai (`groundAlbedoAt(kind, x, z, y)`). Ce qui est bas
 disparaît sous l'épaisseur du manteau (`terrain.snow.depthM`, `snowBuriesAt`) :
 buissons de jardin et rangs de lavande ; arbres et grands buissons dépassent.
 Les parois trop raides pour retenir la neige restent à nu, talus compris.
+Les chaussées revêtues sont déneigées ; les chemins de terre (track, path,
+steps) ne le sont pas : leur couleur de sommet (`treadGround`, `roadNetwork.js`)
+vire au blanc selon la part de neige du sol, sur les uniformes de la bulle.
 
 ## Ce qui n'est pas lu, et ce que ça donne à l'écran
 

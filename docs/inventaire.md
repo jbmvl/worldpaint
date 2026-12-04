@@ -874,6 +874,20 @@ leur géométrie n'est construite qu'au premier pied posé (`ON_DEMAND_ITEMS`).
 
 ---
 
+
+### Les bourrelets de déneigement (`furniture/snowBanks.js`)
+
+Là où la part de neige au bord de la plate-forme dépasse `terrain.snow.banks.minShare`
+(0,5 en hiver), un bourrelet longe chaque rive des routes revêtues (express,
+major, minor, lane ; ni piste cyclable, ni chemin de terre) : une section
+arrondie à facettes, haute de 0,5 à 0,9 m et large de 1 à 1,5 m selon la part de
+neige, grainée au sol (`facetJitter`), au blanc du manteau. Il s'arrête où la
+place libre manque (carrefour, bouche d'une branche ou d'un accès, même mesure
+que la glissière), n'existe pas sur un pont ni dans un tunnel, s'abaisse jusqu'à
+rien quand la part retombe vers `minShare` et s'effile aux bouts. Sans
+`terrain.snow.banks`, rien : été et automne n'en portent pas. Les chemins de
+terre, eux, ne sont pas déneigés : leur ruban se mêle à la neige du sol.
+
 ## Le paysage agraire
 
 ### Le contour d'une parcelle

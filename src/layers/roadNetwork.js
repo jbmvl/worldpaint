@@ -158,6 +158,7 @@ import {
   levelRow,
 } from './ribbonGeometry.js';
 import { srgb } from '../core/color.js';
+import { SNOW_COVER_GLSL } from '../terrain/snowCover.js';
 import {
   ROAD_TEXTURE_LENGTH,
   createRoadCanvas,
@@ -205,24 +206,35 @@ function isTrodden(profile, roads) {
   return roads.surfaces[profile.surface || 'asphalt']?.trodden ? { tread: profile.tread ?? 1 } : null;
 }
 
+/** Part du manteau que prend un chemin : il garde une trace plus sombre que le sol blanc qui l'entoure. */
+const SNOWED_PATH = 0.8;
+
 /**
  * Un chemin est le sol tassé : chaque sommet porte la matière lue sous lui
  * (`groundKind`, rang dans `SURFACE_KINDS` plus un, zéro là où la carte se
  * tait, fourni par le compositeur), et la couleur sort des albédos du terrain, lavage du pays compris.
  * Sur un sol minéral, la même matière éclaircie de `tread` ; ailleurs, la
  * terre nue. Calculée au sommet, elle se fond d'une matière à l'autre.
+ * Sous la neige (`ground.snow`, uniformes de la bulle), il n'est pas déneigé :
+ * sa couleur vire au blanc selon la part de neige du sol, jusqu'à `SNOWED_PATH`.
  */
 function treadGround(material, tread, ground) {
   const kinds = ground.trodden.length;
   const self = ground.trodden.map((on) => (on ? '1.0' : '0.0')).join(', ');
   const previous = material.onBeforeCompile;
   const previousKey = material.customProgramCacheKey();
+  const snow = ground.snow;
   material.map = null;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
     shader.uniforms.uSurfaceAlbedo = ground.albedo;
     shader.uniforms.uUnclassified = ground.unclassified;
     shader.uniforms.uTread = { value: tread };
+    if (snow) {
+      shader.uniforms.uSnowLine = snow.line;
+      shader.uniforms.uSnowAlbedo = snow.albedo;
+      shader.uniforms.uSnowOrigin = snow.origin;
+    }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute float groundKind;
@@ -230,17 +242,19 @@ uniform vec3 uSurfaceAlbedo[${kinds}];
 uniform float uUnclassified;
 uniform float uTread;
 varying vec3 vTrodden;
+${snow ? SNOW_COVER_GLSL : ''}
 const float TRODDEN_SELF[${kinds}] = float[${kinds}](${self});`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 int treadKind = int(groundKind > 0.5 ? groundKind : uUnclassified) - 1;
 vTrodden = TRODDEN_SELF[treadKind] > 0.5
   ? min(uSurfaceAlbedo[treadKind] * uTread, vec3(1.0))
-  : uSurfaceAlbedo[${ground.bare}];`);
+  : uSurfaceAlbedo[${ground.bare}];${snow ? `
+vTrodden = mix(vTrodden, uSnowAlbedo.rgb, snowShare((modelMatrix * vec4(transformed, 1.0)).xyz, 0.0) * ${SNOWED_PATH.toFixed(2)});` : ''}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vTrodden;')
       .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vTrodden;');
   };
-  material.customProgramCacheKey = () => `${previousKey}-trodden-${tread}`;
+  material.customProgramCacheKey = () => `${previousKey}-trodden-${tread}${snow ? '-snow' : ''}`;
   material.needsUpdate = true;
 }
 

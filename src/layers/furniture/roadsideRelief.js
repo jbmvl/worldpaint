@@ -517,7 +517,7 @@ export function buildParapets(layer, context, segment, rowsInfo) {
   }
 }
 
-function reliefFrames(segment, rows) {
+export function reliefFrames(segment, rows) {
   const frames = segment.frames ?? pathFrames(segment.path);
   return Float64Array.from(rows.flatMap(row => Array.from(frames.slice(row.r * 4, row.r * 4 + 4))));
 }

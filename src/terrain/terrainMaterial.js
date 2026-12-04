@@ -389,10 +389,17 @@ export class TerrainMaterialFactory {
     return u ? { uWaterAlbedo: u.uWaterAlbedo, uWaterSheenColor: u.uWaterSheenColor, uWaterZenith: u.uWaterZenith, uWaterSheen: u.uWaterSheen } : null;
   }
 
-  /** Les albédos par matière et la matière des trous, uniformes partagés tels que `setRegion` les tient. */
+  /**
+   * Les albédos par matière et la matière des trous, uniformes partagés tels
+   * que `setRegion` les tient ; `snow` : ceux du manteau, ou `null` sans neige.
+   */
   get surfaceUniforms() {
     const u = this._uniforms;
-    return u ? { albedo: u.uSurfaceAlbedo, unclassified: u.uUnclassified } : null;
+    if (!u) return null;
+    const snow = this.look.snow
+      ? { line: u.uSnowLine, albedo: u.uSnowAlbedo, origin: u.uSnowOrigin }
+      : null;
+    return { albedo: u.uSurfaceAlbedo, unclassified: u.uUnclassified, snow };
   }
 
   /**
