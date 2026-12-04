@@ -37,6 +37,7 @@ import {
   SHOWCASE_FIELDS,
   showcaseEntries,
   autumnTheme,
+  winterTheme,
   seasonalTheme,
 } from '../src/index.js';
 import { PerformanceProbe } from './performanceProbe.js';
@@ -127,8 +128,9 @@ menuToggle.addEventListener('click', () => panel.classList.toggle('open'));
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 // Résolution imposée par `?dpr=1.5`, sinon celle de l'écran (2 au plus), que
 // `adaptQuality` abaisse quand les images ne suivent plus.
-// `?saison=automne` ou `?saison=ete` force la saison ; sinon, la date du jour.
-const seasonTheme = (season) => (season === 'automne' ? autumnTheme : season === 'ete' ? null : seasonalTheme());
+// `?saison=automne`, `hiver` ou `ete` force la saison ; sinon, la date du jour.
+const SEASONS = { automne: autumnTheme, hiver: winterTheme, ete: null };
+const seasonTheme = (season) => (season in SEASONS ? SEASONS[season] : seasonalTheme());
 const FORCED_DPR = Number(new URLSearchParams(location.search).get('dpr')) || null;
 renderer.setPixelRatio(FORCED_DPR ?? Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);

@@ -14,6 +14,7 @@
  */
 
 import { defaultTheme } from './default.js';
+import { winterTheme } from './winter.js';
 
 /**
  * Teinte d'automne par indice de `TREE_VARIANTS` ; les absents ne changent pas.
@@ -125,11 +126,13 @@ const soils = {
 export const autumnTheme = { trees, surfaces, crops, cropStages, terrain, furniture, soils };
 
 /**
- * La tranche de la saison d'une date, ou `null` (l'été par défaut). Seul
- * l'automne météorologique est décrit : septembre à novembre.
+ * La tranche de la saison météorologique d'une date, ou `null` (l'été par
+ * défaut, qui couvre aussi le printemps) : automne de septembre à novembre,
+ * hiver de décembre à février.
  * @param {Date} [date]
  */
 export function seasonalTheme(date = new Date()) {
   const month = date.getMonth();
-  return month >= 8 && month <= 10 ? autumnTheme : null;
+  if (month >= 8 && month <= 10) return autumnTheme;
+  return month === 11 || month <= 1 ? winterTheme : null;
 }

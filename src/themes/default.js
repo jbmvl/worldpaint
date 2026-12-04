@@ -158,6 +158,11 @@ export const TERRAIN_LOOK = {
    */
   gapSteep: { grade: [0.27, 0.36], bushes: 0.35 },
   rockStrength: 0.75,
+  /**
+   * Le manteau neigeux (`terrain/snowCover.js`) : `{ lineM, fadeM, steep,
+   * strength, albedo }`. `null` : pas de neige au sol.
+   */
+  snow: null,
 
   /** Couleur de reflet de repli pour une scène sans environnement. */
   waterSheenColor: [0.42, 0.52, 0.6],

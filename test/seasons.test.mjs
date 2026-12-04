@@ -75,3 +75,25 @@ test("une haie sans palette garde sa couleur, une palette la teinte par plages a
   const part = hedgeTints(frame, path.slice(20, 40), palette, 601);
   assert.deepEqual([...part], [...tints.subarray(60, 120)]);
 });
+
+test("la saison d'une date : automne de septembre à novembre, hiver de décembre à février, été sinon", async () => {
+  const { seasonalTheme, winterTheme } = await import('../src/index.js');
+  const at = (month) => seasonalTheme(new Date(2026, month, 15));
+  assert.deepEqual([0, 1, 11].map(at), [winterTheme, winterTheme, winterTheme]);
+  assert.deepEqual([8, 9, 10].map(at), [autumnTheme, autumnTheme, autumnTheme]);
+  assert.deepEqual([2, 5, 7].map(at), [null, null, null]);
+  assert.ok(resolveTheme(winterTheme).terrain.snow.strength > 0);
+  assert.equal(defaultTheme.terrain.snow, null);
+});
+
+test('la limite des neiges est ancrée au monde : deux repères voisins lisent le même bruit au même point', async () => {
+  const { snowOrigin } = await import('../src/terrain/snowCover.js');
+  const other = { ...frame, origin: { x: frame.origin.x + 0.25, y: frame.origin.y - 0.5 } };
+  const [ax, az] = snowOrigin(frame);
+  const [bx, bz] = snowOrigin(other);
+  // Le même point du sol, exprimé dans chacun des deux repères, puis ramené au monde.
+  const period = 320 * 256;
+  const mod = (v) => ((v % period) + period) % period;
+  assert.ok(Math.abs(mod(ax + 0.25 * frame.scale) - bx) < 1e-6);
+  assert.ok(Math.abs(mod(az - 0.5 * frame.scale) - bz) < 1e-6);
+});

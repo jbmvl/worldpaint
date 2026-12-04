@@ -33,7 +33,7 @@ Bancs sans réseau, pilotables depuis la console ou par script. Règles d'emploi
   depuis ses tuiles enregistrées dans `demo/lab/places/<lieu>/` ;
   `placeLab.set({ lng, lat | x, z, yawDeg, pitchDeg, distance, hour, word, region })`
   (`word: ['matrix', 'conifer_forest']` impose un mot comme l'afficheur, `region: 'harz'`
-  une région entière au même terrain), ou
+  une région entière au même terrain ; `&saison=automne|hiver` dans l'adresse), ou
   `node scripts/place-shot.mjs <dossier> '<réglages JSON>' <lieu>`.
   `await placeLab.walk({ toX, step })`, ou `node scripts/place-walk.mjs
   '<réglages JSON>' <lieu>`, fait avancer l'observateur et mesure à chaque pas

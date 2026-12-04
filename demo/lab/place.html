@@ -41,7 +41,7 @@
  */
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
-import { createWorld, autumnTheme } from '/src/index.js';
+import { createWorld, autumnTheme, winterTheme } from '/src/index.js';
 import { muteAnimated, geometrySnapshot, compareSnapshots, readView, pixelChange } from '/demo/lab/nearStability.js';
 import { auditRoads } from '/demo/lab/roadAudit.js';
 import { slopeSpots } from '/demo/lab/slopeSpots.js';
@@ -70,7 +70,7 @@ const world = createWorld({
     : { zoom: place.zoom, url: `${base}/dem/{z}/{x}/{y}.absent` },
   vector: place.vector ? { tiles: [`${location.origin}${base}/vector/{z}/{x}/{y}.pbf`], maxZoom: place.vector.maxZoom } : null,
   sky: { Sky },
-  theme: params.get('saison') === 'automne' ? autumnTheme : null,
+  theme: { automne: autumnTheme, hiver: winterTheme }[params.get('saison')] ?? null,
 });
 
 await world.setCenter(place.lng, place.lat);

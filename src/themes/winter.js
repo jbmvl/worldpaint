@@ -1,0 +1,63 @@
+/*
+ * winter — la tranche d'hiver : neige au sol au-dessus d'une limite qui
+ * festonne (`terrain.snow`, voir `terrain/snowCover.js`), herbe rase et
+ * éteinte en dessous, feuillus défeuillés, champs en terre ou en levée.
+ * Résineux et persistants gardent leur vert : c'est sur la neige qu'ils
+ * se lisent.
+ *
+ * Les feuillus gardent leur houppe : elle prend la teinte gris-brun d'un
+ * lacis de rameaux nus vu de loin, par le même mécanisme que l'automne
+ * (`turns`), qui gagne aussi le couvert vu de loin et la litière.
+ *
+ * Ce n'est qu'une surcharge de `defaultTheme` passée à `resolveTheme` ; aucune
+ * couche ne sait quelle saison il fait.
+ */
+
+import { defaultTheme } from './default.js';
+
+/** Rameaux nus : multiplie `volume.leaf` vers un gris-brun violacé. */
+const BARE = { r: 0.62, g: 0.42, b: 0.68 };
+/** Mêmes indices que les essences qui virent en automne (`autumn.js`). */
+const DECIDUOUS = [0, 1, 2, 4, 7, 8, 10, 16, 20, 21, 24, 26];
+
+const trees = {
+  ...defaultTheme.trees,
+  variants: defaultTheme.trees.variants.map((v, i) => (DECIDUOUS.includes(i) ? { ...v, hue: BARE, turns: true } : v)),
+};
+
+const surfaces = {
+  ...defaultTheme.surfaces,
+  grass: { ...defaultTheme.surfaces.grass, albedo: [0.07, 0.09, 0.03] },
+  wood: {
+    ...defaultTheme.surfaces.wood,
+    turned: [0.075, 0.055, 0.035],
+    canopy: { ...defaultTheme.surfaces.wood.canopy, turned: [0.1, 0.085, 0.075] },
+  },
+};
+
+// Plus rien sur pied : blé et colza ne font que des levées au ras du sol.
+const { wheat: _wheat, rapeseed: _rapeseed, maize: _maize, sunflower: _sunflower, ...standing } = defaultTheme.crops;
+
+const PLOUGHED = [0.2, 0.11, 0.055];
+
+const terrain = {
+  ...defaultTheme.terrain,
+  cropAlbedo: {
+    ...defaultTheme.terrain.cropAlbedo,
+    plough: PLOUGHED,
+    wheat: [0.09, 0.12, 0.035],
+    wheatStubble: PLOUGHED,
+    maize: PLOUGHED,
+    sunflower: PLOUGHED,
+    rapeseed: [0.06, 0.11, 0.03],
+    vineyard: [0.14, 0.1, 0.06],
+    orchard: [0.11, 0.1, 0.05],
+  },
+  /**
+   * Plaine en herbe, neige à partir de la moyenne montagne. Albédo un peu
+   * sous le blanc : le ton du rendu monte au-dessus de 1 en plein soleil.
+   */
+  snow: { lineM: 900, fadeM: 180, steep: [0.35, 0.55], strength: 1, albedo: [0.62, 0.65, 0.7] },
+};
+
+export const winterTheme = { trees, surfaces, crops: standing, terrain };

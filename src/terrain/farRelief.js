@@ -45,6 +45,7 @@ import { SURFACE_KINDS, surfaceId } from './groundClassMap.js';
 import { paintFarCoverSteps, fillFarGap } from './farCover.js';
 import { readFarRiversSteps, farRiverRibbon, heightOn } from './farRivers.js';
 import { GenerationBudget } from '../core/generationBudget.js';
+import { SNOW_COVER_GLSL, snowUniforms, snowOrigin } from './snowCover.js';
 
 const ROCK_ID = surfaceId('rock');
 const WATER_ID = surfaceId('water');
@@ -147,6 +148,7 @@ export class FarRelief {
       uFarGrid: { value: new THREE.Vector3() },
       uFarAlbedo: { value: SURFACE_KINDS.map(() => new THREE.Vector3(0.1, 0.1, 0.1)) },
       uFarSlope: { value: new THREE.Vector3(1, 1, 0) },
+      ...snowUniforms(THREE, null),
     };
     /** Tuiles vectorielles au zoom du MNT lointain (`setCoverSource`), et règles du trou (`setGapRules`). */
     this._cover = null;
@@ -208,12 +210,17 @@ export class FarRelief {
    * @param {Array<{x:number, y:number, z:number}>} palette.albedos Couleur linéaire par matière, vue de loin.
    * @param {number[]} palette.slope `[slopeStart, slopeEnd]` du thème, en pente relative.
    * @param {number} palette.rockStrength
+   * @param {{line:Object, albedo:Object}} [palette.snow] Valeurs de `uSnowLine` et `uSnowAlbedo` de la bulle.
    */
   setPalette(palette) {
     if (!palette) return;
     palette.albedos.forEach((a, i) => this._palette.uFarAlbedo.value[i].set(a.x, a.y, a.z));
     const [start, end] = palette.slope;
     this._palette.uFarSlope.value.set(start, end, palette.rockStrength);
+    if (palette.snow) {
+      this._palette.uSnowLine.value.copy(palette.snow.line);
+      this._palette.uSnowAlbedo.value.copy(palette.snow.albedo);
+    }
   }
 
   /** Source des tuiles vectorielles du lointain ; la nappe en devient propriétaire. */
@@ -259,6 +266,7 @@ export class FarRelief {
         varying vec3 vFarPos;
         uniform vec3 uFarAlbedo[${SURFACE_KINDS.length}];
         uniform vec3 uFarSlope;
+        ${SNOW_COVER_GLSL}
         uniform vec3 uWaterAlbedo;
         uniform vec3 uWaterSheenColor;
         uniform vec3 uWaterZenith;
@@ -290,6 +298,8 @@ export class FarRelief {
         float farSteep = 1.0 - abs(farFacet.y);
         if (farKind != ${WATER_ID} && farSteep > 0.5 * (uFarSlope.x + uFarSlope.y))
           diffuseColor.rgb = mix(diffuseColor.rgb, uFarAlbedo[${ROCK_ID - 1}], uFarSlope.z);
+        if (farKind != ${WATER_ID})
+          diffuseColor.rgb = mix(diffuseColor.rgb, uSnowAlbedo.rgb, snowShare(vFarPos, farSteep));
         farSea = smoothstep(0.45, 0.55, vSea);
         diffuseColor.rgb = mix(diffuseColor.rgb, uWaterAlbedo, farSea);`)
       .replace('#include <colorspace_fragment>', `
@@ -406,6 +416,7 @@ export class FarRelief {
   }
 
   _build(frame, x0, y0, meshed) {
+    this._palette.uSnowOrigin.value.set(...snowOrigin(frame));
     const { THREE, mesh } = this;
     mesh.visible = this.farness > 0;
     if (!mesh.visible) return;

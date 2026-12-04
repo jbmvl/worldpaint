@@ -1,6 +1,7 @@
 import { TERRAIN_GRAIN_GLSL } from './terrainGrainShader.js';
 import { ROCK_FILL_FLAG } from './rockFill.js';
 import { installTunnelMouths } from './tunnelMouths.js';
+import { SNOW_COVER_GLSL, snowUniforms, snowOrigin } from './snowCover.js';
 import { canopyRiseKinds, canopyRiseUniforms, canopyRiseGLSL, canopyRiseKey } from './canopyRise.js';
 /*
  * terrainMaterial — la matière du sol. `groundClassMap` rasterise l'occupation
@@ -366,6 +367,12 @@ export class TerrainMaterialFactory {
 
   get grainUniforms() { return this._uniforms; }
 
+  /** Le repère de la bulle : il ancre au monde le bruit de la limite des neiges. */
+  setFrame(frame) {
+    this._frame = frame;
+    if (frame && this._uniforms) this._uniforms.uSnowOrigin.value.set(...snowOrigin(frame));
+  }
+
   /** Le couvert relevé au loin, pour les arbres qui s'y plantent (`installCanopyRide`). */
   get canopyRise() {
     const u = this._uniforms;
@@ -401,7 +408,8 @@ export class TerrainMaterialFactory {
       return albedo.clone().lerp(new this.THREE.Vector3(...this._canopyAlbedo(canopy)), this._canopyShare(canopy));
     });
     const slope = uniforms.uSlopeRange.value;
-    return { albedos, slope: [slope.x, slope.y], rockStrength: uniforms.uRockStrength.value };
+    const snow = { line: uniforms.uSnowLine.value, albedo: uniforms.uSnowAlbedo.value };
+    return { albedos, slope: [slope.x, slope.y], rockStrength: uniforms.uRockStrength.value, snow };
   }
 
   /** Albédo propre d'une matière, roussi (`turned`) de la part posée par `setCanopyStand`. */
@@ -647,6 +655,8 @@ export class TerrainMaterialFactory {
       },
     };
     Object.assign(uniforms, canopyRiseUniforms(THREE, this.surfaces, uniforms));
+    Object.assign(uniforms, snowUniforms(THREE, look.snow));
+    if (this._frame) uniforms.uSnowOrigin.value.set(...snowOrigin(this._frame));
     this._uniforms = uniforms;
 
     material.onBeforeCompile = (shader) => {
@@ -693,6 +703,7 @@ export class TerrainMaterialFactory {
            varying float vGrain;
            varying float vShell;
            varying float vRockFill;
+           ${SNOW_COVER_GLSL}
            uniform vec2 uDetailRange;
            uniform sampler2D uMacroMap;
            uniform vec3 uMacro;
@@ -1116,6 +1127,8 @@ export class TerrainMaterialFactory {
              // pays : un uniforme a part serait fige au montage, et rendrait
              // la meme falaise du calcaire au granite.
              base = mix(base, uSurfaceAlbedo[${SURFACE_KINDS.indexOf('rock')}], rock);
+
+             base = mix(base, uSnowAlbedo.rgb, snowShare(vScenePos, 1.0 - abs(gFacet.y)) * (1.0 - gWater));
 
              // Pluie : le sol se mouille. Sans objet sur l'eau elle-même.
              if (uWetness > 0.0) base = wetGround(base, uWetness * (1.0 - gWater));

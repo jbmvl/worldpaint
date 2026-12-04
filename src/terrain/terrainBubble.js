@@ -315,6 +315,7 @@ export class TerrainBubble {
     if (needsFrame) {
       this._clearTiles();
       this.frame = createLocalFrame(lng, lat, this.zoom);
+      this.materials?.setFrame(this.frame);
       this._waterRelief = null;
       this._roofCut = null;
     }

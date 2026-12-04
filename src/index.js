@@ -19,6 +19,7 @@ export { DASH_SPAN_M } from './layers/faunaMotion.js';
 export { defaultTheme } from './themes/default.js';
 export { resolveTheme } from './themes/theme.js';
 export { autumnTheme, seasonalTheme } from './themes/autumn.js';
+export { winterTheme } from './themes/winter.js';
 
 // --- Les pièces, pour qui veut monter le décor à la main --------------------
 export { ElevationField, MAPTERHORN_URL, MAPTILER_TERRAIN_URL, TERRARIUM_URL, DEM_TILE_PIXELS } from './core/elevationField.js';
