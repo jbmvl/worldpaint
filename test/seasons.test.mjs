@@ -110,3 +110,16 @@ test("la part de neige au CPU : nulle sans manteau, nulle loin sous la limite, p
     assert.equal(snowShareAt(snow, origin, x, snow.lineM + 3 * snow.fadeM, z, 0.9), 0);
   }
 });
+
+test("une plante basse disparaît sous la neige, une haute reste, et sans manteau rien ne change", async () => {
+  const { snowBuriesAt, snowOrigin } = await import('../src/terrain/snowCover.js');
+  const { winterTheme } = await import('../src/index.js');
+  const snow = winterTheme.terrain.snow;
+  const origin = snowOrigin(frame);
+  const high = snow.lineM + 3 * snow.fadeM;
+  const low = snow.lineM - 3 * snow.fadeM;
+  assert.equal(snowBuriesAt(null, origin, 0, high, 0, 0.1), false);
+  assert.equal(snowBuriesAt(snow, origin, 0, high, 0, 0.3), true);
+  assert.equal(snowBuriesAt(snow, origin, 0, high, 0, snow.depthM + 0.5), false);
+  assert.equal(snowBuriesAt(snow, origin, 0, low, 0, 0.1), false);
+});

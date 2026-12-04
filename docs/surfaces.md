@@ -383,6 +383,16 @@ porte : sur un maquis, les buissons de deux mètres y disparaîtraient. La
 hauteur n'existe que dans les shaders — elle dépend de la caméra — et aucune
 altitude lue par le CPU ne la connaît.
 
+## La neige, et ce qui la suit
+
+La part de neige (`terrain/snowCover.js`) vient de l'altitude et de la pente,
+au GLSL pour le sol (bulle et lointain) et au CPU (`snowShareAt`) pour ce qui
+est dessiné à part. Ce qui prend la couleur du sol à la pose le lit au CPU : le
+dos de la falaise de déblai (`groundAlbedoAt(kind, x, z, y)`). Ce qui est bas
+disparaît sous l'épaisseur du manteau (`terrain.snow.depthM`, `snowBuriesAt`) :
+buissons de jardin et rangs de lavande ; arbres et grands buissons dépassent.
+Les parois trop raides pour retenir la neige restent à nu, talus compris.
+
 ## Ce qui n'est pas lu, et ce que ça donne à l'écran
 
 Ce sont des manques constatés dans le code, pas des jugements sur le rendu.

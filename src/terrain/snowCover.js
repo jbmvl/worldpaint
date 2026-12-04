@@ -16,9 +16,11 @@
 /**
  * Réglages de repli : sans tranche `terrain.snow`, pas de neige.
  * `lineM` : altitude où la moitié du sol est blanche ; `fadeM` : demi-largeur
- * de la transition ; `steep` : pente de facette (1 − n.y) où la neige glisse.
+ * de la transition ; `steep` : pente de facette (1 − n.y) où la neige glisse ;
+ * `depthM` : épaisseur du manteau là où le sol est tout blanc, sous laquelle
+ * une plante disparaît.
  */
-const NO_SNOW = { lineM: 0, fadeM: 1, steep: [0.3, 0.45], strength: 0, albedo: [0, 0, 0] };
+const NO_SNOW = { lineM: 0, fadeM: 1, steep: [0.3, 0.45], strength: 0, albedo: [0, 0, 0], depthM: 0 };
 
 /** Les réglages complets, ceux du thème par-dessus le repli. */
 export function snowLook(snow) {
@@ -131,4 +133,17 @@ export function snowShareAt(snow, origin, x, y, z, steep = 0) {
   const n = 0.65 * snowNoise(gx / OCTAVES_M[0], gz / OCTAVES_M[0]) + 0.35 * snowNoise(gz / OCTAVES_M[1], gx / OCTAVES_M[1]) - 0.5;
   const height = smoothstep(-1, 1, (y - s.lineM) / Math.max(1, s.fadeM) + 2 * n);
   return height * (1 - smoothstep(s.steep[0], s.steep[1], steep)) * s.strength;
+}
+
+/**
+ * Une plante de `height` mètres plantée en (x, y, z) est-elle sous la neige ?
+ * L'épaisseur croît avec la part de neige : les plus basses disparaissent les
+ * premières, et la limite des plantes suit celle du sol.
+ * @param {Object|null} snow Tranche `terrain.snow` du thème.
+ * @param {[number, number]} origin `snowOrigin(frame)`.
+ */
+export function snowBuriesAt(snow, origin, x, y, z, height) {
+  const s = snowLook(snow);
+  if (s.strength <= 0 || s.depthM <= 0) return false;
+  return height <= snowShareAt(snow, origin, x, y, z) * s.depthM;
 }
