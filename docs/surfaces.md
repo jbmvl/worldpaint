@@ -242,6 +242,17 @@ concentration de l’éclat (`waterGlintStrength`, `waterGlintPower`). Sans ciel
 la rivière, l’heure solaire et l’animation ; `sunDeg`, `lookDeg`, `weather`
 et `time` permettent de reproduire une vue depuis `waterLab.set()`.
 
+### La glace
+
+Quand le thème porte `terrain.ice` (hiver), l'eau du sol gèle là où la neige tient
+à sa cote (`terrain/iceCover.js` : `snowShare` à pente nulle, seuil resserré). La
+carte des matières ne distingue pas un lac d'une rivière : la règle ne lit que
+la cote, donc lacs, étangs, flaques **et** rivières au-dessus de la limite des
+neiges sont pris ; la mer, à zéro, ne l'est jamais. La glace est mate (albédo
+gris-bleu, reflet du ciel faible, ni rides ni éclat solaire), poudrée de neige
+par le bruit des flaques et plus blanche vers la rive ; la rive gelée n'est pas
+mouillée. Le lointain suit la même règle sur ses sommets d'eau.
+
 ### Les niveaux de l’eau et les berges
 
 `terrain/waterRelief.js` corrige les altitudes du terrain commun, entre les

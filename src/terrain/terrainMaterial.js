@@ -2,6 +2,7 @@ import { TERRAIN_GRAIN_GLSL } from './terrainGrainShader.js';
 import { ROCK_FILL_FLAG } from './rockFill.js';
 import { installTunnelMouths } from './tunnelMouths.js';
 import { SNOW_COVER_GLSL, snowUniforms, snowOrigin } from './snowCover.js';
+import { ICE_COVER_GLSL, iceUniforms } from './iceCover.js';
 import { canopyRiseKinds, canopyRiseUniforms, canopyRiseGLSL, canopyRiseKey } from './canopyRise.js';
 /*
  * terrainMaterial — la matière du sol. `groundClassMap` rasterise l'occupation
@@ -409,7 +410,8 @@ export class TerrainMaterialFactory {
     });
     const slope = uniforms.uSlopeRange.value;
     const snow = { line: uniforms.uSnowLine.value, albedo: uniforms.uSnowAlbedo.value };
-    return { albedos, slope: [slope.x, slope.y], rockStrength: uniforms.uRockStrength.value, snow };
+    const ice = { albedo: uniforms.uIceAlbedo.value, look: uniforms.uIceLook.value };
+    return { albedos, slope: [slope.x, slope.y], rockStrength: uniforms.uRockStrength.value, snow, ice };
   }
 
   /** Albédo propre d'une matière, roussi (`turned`) de la part posée par `setCanopyStand`. */
@@ -655,7 +657,7 @@ export class TerrainMaterialFactory {
       },
     };
     Object.assign(uniforms, canopyRiseUniforms(THREE, this.surfaces, uniforms));
-    Object.assign(uniforms, snowUniforms(THREE, look.snow));
+    Object.assign(uniforms, snowUniforms(THREE, look.snow), iceUniforms(THREE, look.ice));
     if (this._frame) uniforms.uSnowOrigin.value.set(...snowOrigin(this._frame));
     this._uniforms = uniforms;
 
@@ -704,6 +706,7 @@ export class TerrainMaterialFactory {
            varying float vShell;
            varying float vRockFill;
            ${SNOW_COVER_GLSL}
+           ${ICE_COVER_GLSL}
            uniform vec2 uDetailRange;
            uniform sampler2D uMacroMap;
            uniform vec3 uMacro;
@@ -1010,6 +1013,7 @@ export class TerrainMaterialFactory {
            // dans la perturbation de normale — la ride de l'eau est le seul
            // relief qui reste au sol.
            float gWater = 0.0;
+           float gIce = 0.0;
            float waterFresnel = 0.0;
            float waterGlint = 0.0;
            vec3 waterReflection = vec3(0.0);
@@ -1145,8 +1149,10 @@ export class TerrainMaterialFactory {
              // laisse de mer d'une grande plage, qui court sur des dizaines
              // de mètres, demanderait une distance à l'eau que la carte ne
              // porte pas.
+             // Une rive gelée n'est plus trempée.
+             gIce = iceShare(vScenePos);
              float shore =
-               smoothstep(0.0, 0.35, gWater) * (1.0 - smoothstep(0.4, 0.9, gWater)) * uShoreWet;
+               smoothstep(0.0, 0.35, gWater) * (1.0 - smoothstep(0.4, 0.9, gWater)) * uShoreWet * (1.0 - gIce);
              if (shore > 0.0) base = wetGround(base, shore);
 
              if (gWater > 0.001) {
@@ -1154,13 +1160,22 @@ export class TerrainMaterialFactory {
                vec3 wavy = waterNormal(normalize(vSceneNormal), vScenePos.xz);
                vec3 reflected = reflect(-toEye, wavy);
                float grazing = 1.0 - clamp(dot(wavy, toEye), 0.0, 1.0);
-               waterFresnel = clamp((0.02 + 0.98 * pow(grazing, 5.0)) * uWaterSheen, 0.0, 1.0);
+               waterFresnel = clamp((0.02 + 0.98 * pow(grazing, 5.0)) * mix(uWaterSheen, uIceLook.x, gIce), 0.0, 1.0);
                waterReflection = mix(uWaterSheenColor, uWaterZenith, sqrt(clamp(reflected.y, 0.0, 1.0)));
                float sunward = pow(max(dot(reflected, uWaterSunDirection), 0.0), 6.0) * uWaterSunAmount;
                waterReflection = mix(waterReflection, uWaterSunward, sunward);
                waterGlint = pow(max(dot(reflected, uWaterSunDirection), 0.0), uWaterGlint.y)
-                 * uWaterSunIntensity * uWaterGlint.x;
+                 * uWaterSunIntensity * uWaterGlint.x * (1.0 - gIce);
                base = mix(base, uWaterAlbedo, gWater);
+               if (gIce > 0.0) {
+                 // Voile de neige : le bruit des flaques, et plus de blanc là où la rampe d'eau s'amincit vers la rive.
+                 float iceNoise = 0.5 + ${POOL_NOISE_STRETCH} * (
+                   texture2D(uMacroMap, vScenePos.xz / uPoolScale).r -
+                   texture2D(uMacroMap, vScenePos.zx / (uPoolScale * ${POOL_SCALE_RATIO})).r
+                 );
+                 float dust = clamp(uIceLook.y * smoothstep(0.35, 0.65, iceNoise) + 1.5 * (1.0 - gWater), 0.0, 1.0);
+                 base = mix(base, mix(uIceAlbedo.rgb, uSnowAlbedo.rgb, dust), gWater * gIce);
+               }
              }
 
              diffuseColor.rgb = max(base, vec3(0.0));
@@ -1192,8 +1207,11 @@ export class TerrainMaterialFactory {
                worldNormal = normalize(mix(vSceneNormal, flatNormal, facet));
              }
              worldNormal = normalize(mix(worldNormal, vec3(0.0, 1.0, 0.0), uCanopyLift * gCanopyFar * gCover));
+             vec3 dryNormal = worldNormal;
              // La ride ne se lit que sur l'eau : son poids est nul au seuil.
              if (gWater > 0.001) worldNormal = mix(worldNormal, waterNormal(normalize(worldNormal), vScenePos.xz), gWater);
+             // Gelée, l'eau ne ride plus.
+             worldNormal = normalize(mix(worldNormal, dryNormal, gIce));
 
              normal = normalize((viewMatrix * vec4(worldNormal, 0.0)).xyz);
            }`
@@ -1211,7 +1229,7 @@ export class TerrainMaterialFactory {
     };
 
     // Clé constante pour éviter une recompilation à chaque matériau.
-    material.customProgramCacheKey = () => `terrain-bubble-v26-canopy-${canopyKinds.join('-')}-rise-${canopyRiseKey(this.surfaces)}`;
+    material.customProgramCacheKey = () => `terrain-bubble-v27-canopy-${canopyKinds.join('-')}-rise-${canopyRiseKey(this.surfaces)}`;
     return material;
   }
 
