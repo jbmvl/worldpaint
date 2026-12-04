@@ -64,6 +64,8 @@ export const ROW_CROP_RADIUS_M = FURNITURE_RADIUS_M;
 export const ORCHARD_RADIUS_M = UNDERSTORY_FAR_M + DECOR_STABLE_RADIUS_M - NEAR_M;
 /** Sel de la taille des citrouilles. */
 const PUMPKIN_SCALE_SALT = 941;
+/** Hauteur d'un rang de lavande (crête de `lavenderRow`), en mètres. */
+const LAVENDER_HEIGHT_M = 0.52;
 /** Sel du facettage du feuillage de lavande — distinct de celui de la vigne, sinon les deux rangs ondulent à l'identique. */
 const LAVENDER_ROW_FACET_SALT = 829;
 /** Pieds dessinés à chaque bout d'un rang de vigne : plus loin, le feuillage les cache. */
@@ -542,7 +544,9 @@ export function* buildRowsSteps(layer, context, ring, centre, crop, here) {
     const own = (s) => {
       if (!pointInRing(ring, s.x, s.z)) return false;
       const other = layer.groundClass?.cropAt?.(s.x, s.z);
-      return !other || other === painted;
+      if (other && other !== painted) return false;
+      // La lavande n'atteint pas le demi-mètre : la neige la couvre.
+      return crop !== 'lavender' || !layer.snowBuries?.(s.x, s.z, LAVENDER_HEIGHT_M);
     };
     for (const run of contiguousRuns(samples, own, 3)) {
       const origin = run[0].distance;

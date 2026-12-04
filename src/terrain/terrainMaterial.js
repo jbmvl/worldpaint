@@ -1,7 +1,7 @@
 import { TERRAIN_GRAIN_GLSL } from './terrainGrainShader.js';
 import { ROCK_FILL_FLAG } from './rockFill.js';
 import { installTunnelMouths } from './tunnelMouths.js';
-import { SNOW_COVER_GLSL, snowUniforms, snowOrigin } from './snowCover.js';
+import { SNOW_COVER_GLSL, snowUniforms, snowOrigin, snowShareAt, snowBuriesAt, snowLook } from './snowCover.js';
 import { ICE_COVER_GLSL, iceUniforms } from './iceCover.js';
 import { canopyRiseKinds, canopyRiseUniforms, canopyRiseGLSL, canopyRiseKey } from './canopyRise.js';
 /*
@@ -371,7 +371,8 @@ export class TerrainMaterialFactory {
   /** Le repère de la bulle : il ancre au monde le bruit de la limite des neiges. */
   setFrame(frame) {
     this._frame = frame;
-    if (frame && this._uniforms) this._uniforms.uSnowOrigin.value.set(...snowOrigin(frame));
+    this._snowOrigin = frame ? snowOrigin(frame) : null;
+    if (frame && this._uniforms) this._uniforms.uSnowOrigin.value.set(...this._snowOrigin);
   }
 
   /** Le couvert relevé au loin, pour les arbres qui s'y plantent (`installCanopyRide`). */
@@ -496,14 +497,24 @@ export class TerrainMaterialFactory {
    * ce que le shader peint là, hors variation macro et grain. Pour un ouvrage
    * qui doit se fondre dans le sol. `null` sans matériau ou matière inconnue.
    */
-  groundAlbedoAt(kind, x, z) {
+  groundAlbedoAt(kind, x, z, y = null) {
     const uniforms = this._uniforms;
     const i = SURFACE_KINDS.indexOf(kind);
     if (!uniforms || i < 0) return null;
     const base = uniforms.uSurfaceAlbedo.value[i];
     const patch = uniforms.uSurfacePatch.value[i];
     const share = patch.w > 0 ? patch.w * patchShareAt(x, z) : 0;
-    return [base.x + (patch.x - base.x) * share, base.y + (patch.y - base.y) * share, base.z + (patch.z - base.z) * share];
+    const color = [base.x + (patch.x - base.x) * share, base.y + (patch.y - base.y) * share, base.z + (patch.z - base.z) * share];
+    // Avec l'altitude `y`, la couleur est celle du sol sous la neige.
+    const snow = y != null && this._snowOrigin ? snowShareAt(this.look.snow, this._snowOrigin, x, y, z) : 0;
+    if (snow <= 0) return color;
+    const white = snowLook(this.look.snow).albedo;
+    return color.map((c, k) => c + (white[k] - c) * snow);
+  }
+
+  /** Une plante de `height` mètres, plantée en (x, y, z), est-elle sous la neige du sol ? */
+  snowBuries(x, y, z, height) {
+    return this._snowOrigin ? snowBuriesAt(this.look.snow, this._snowOrigin, x, y, z, height) : false;
   }
 
   _create() {

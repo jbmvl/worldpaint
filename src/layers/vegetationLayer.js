@@ -109,6 +109,7 @@ import { defaultTheme } from '../themes/default.js';
 import { sharesFor } from '../core/regionInterpretation.js';
 import { pickShare } from './furniturePlacement.js';
 import { poolShareAt, poolEdgeGain } from '../terrain/groundClassMap.js';
+import { snowBuriesAt, snowOrigin } from '../terrain/snowCover.js';
 
 // --- Le semis : des candidats, pas une suite ------------------------------------
 /**
@@ -1231,8 +1232,12 @@ export class VegetationLayer {
     const groups = new Map();
     const roads = this.roads;
     const { origin, scale } = this.bubble.frame;
+    const snow = this.theme.terrain?.snow ?? null;
+    const snowFrom = snow ? snowOrigin(this.bubble.frame) : null;
     for (const item of placements) {
       if (!this.prototypes[item.variant]) continue;
+      // Un buisson bas disparaît sous la neige ; arbres et grands buissons dépassent.
+      if (snow && snowBuriesAt(snow, snowFrom, item.x, item.y, item.z, item.height)) continue;
       // Sous un pont, seul ce qui tient sous le tablier pousse.
       if (roads?.ceilingAt && item.y + item.height > roads.ceilingAt(item.x, item.z, item.height * item.aspect / 2)) continue;
       // Un nombre plutôt qu'une chaîne : rien à allouer par plante.

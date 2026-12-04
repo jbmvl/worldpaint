@@ -1102,6 +1102,12 @@ export class FurnitureLayer {
     return placed;
   }
 
+  /** Une plante de `height` mètres plantée en (x, z) est-elle sous la neige du sol ? */
+  snowBuries(x, z, height) {
+    const y = this.bubble.surfaceElevationAtLocal(x, z, 0) * this.bubble.verticalScale;
+    return this.bubble.materials?.snowBuries?.(x, y, z, height) ?? false;
+  }
+
   _countPlacements(placements) {
     let total = 0;
     for (const list of placements.values()) total += list.length;

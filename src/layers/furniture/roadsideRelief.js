@@ -388,7 +388,7 @@ export function buildRockCut(layer, context, segment, rowsInfo) {
         shelf[i] = ramp + (Math.max(natural, ramp) - ramp) * bank;
       }
 
-      // Le dos prend la couleur du sol qu'il prolonge, plaques comprises : il
+      // Le dos prend la couleur du sol qu'il prolonge, plaques et neige comprises : il
       // tient la place du versant au-dessus du talus, et seule la face se lit
       // comme de la roche. Sans matériau du sol (bancs, tests), il reste roche.
       const ground = layer.bubble?.materials;
@@ -398,7 +398,7 @@ export function buildRockCut(layer, context, segment, rowsInfo) {
         for (let i = 0; i < rows; i++) {
           const at = along(i, (reach[i] + capReach) / 2);
           const kind = layer.groundClass.coverAt(at.x, at.z);
-          colorCap[i] = (kind && ground.groundAlbedoAt(kind, at.x, at.z)) || spec.colorTop;
+          colorCap[i] = (kind && ground.groundAlbedoAt(kind, at.x, at.z, sampleElevation(at.x, at.z))) || spec.colorTop;
         }
       }
 

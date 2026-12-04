@@ -160,7 +160,7 @@ export const TERRAIN_LOOK = {
   rockStrength: 0.75,
   /**
    * Le manteau neigeux (`terrain/snowCover.js`) : `{ lineM, fadeM, steep,
-   * strength, albedo }`. `null` : pas de neige au sol.
+   * strength, albedo, depthM }`. `null` : pas de neige au sol.
    */
   snow: null,
   /**
