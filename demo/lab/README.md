@@ -27,7 +27,9 @@ Bancs sans réseau, pilotables depuis la console ou par script. Règles d'emploi
   et passerelle sur un ravin (`passerelle`, `ponceau`) ;
   `roadsLab.set({ scene, yawDeg, pitchDeg, distance, stone })` et `roadsLab.info()`
   (cotes des bouches), ou `node scripts/roads-shot.mjs <dossier> '<réglages
-  JSON>'`. Le mobilier de rase campagne y est posé (murs, glissières,
+  JSON>' ['?saison=hiver']`. `?saison=hiver` donne le thème d'hiver, limite des
+  neiges ramenée à -600 m (`&neige=<m>` pour une autre) : bourrelets de
+  déneigement et chemins enneigés. Le mobilier de rase campagne y est posé (murs, glissières,
   alignements), pas le bâti ni les parcelles.
 - `demo/lab/place.html?lieu=<lieu>` — un lieu réel rejoué par `createWorld`
   depuis ses tuiles enregistrées dans `demo/lab/places/<lieu>/` ;

@@ -159,6 +159,7 @@ export const LABEL_FURNITURE = {
   rockCut: 'falaise de déblai',
   fillWall: 'mur de soutènement',
   guardrailBeam: 'glissière',
+  snowBank: 'bourrelet de neige',
   woodRail: 'clôture de bois',
   woodRailTop: 'clôture de bois (lisse haute)',
   wire: 'câble',

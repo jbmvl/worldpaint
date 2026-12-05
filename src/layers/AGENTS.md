@@ -60,6 +60,7 @@ identifie d'abord sa famille :
 | --- | --- |
 | `furniture/roadsideRelief.js` | ce que le **relief** impose à une chaussée : falaise de déblai, mur de soutènement, glissière et garde-corps |
 | `furniture/roadsideFurniture.js` | ce qui accompagne une chaussée sur sa **longueur** : éclairage, poteaux et ligne aérienne, bornes, panneaux, balises, entrée d'agglomération, alignements, haies et murets de bas-côté |
+| `furniture/snowBanks.js` | les **bourrelets** du déneigement le long des routes revêtues, là où la neige du sol tient : section balayée sur chaque rive, interrompue où la place manque |
 | `furniture/junctionFurniture.js` | ce qu'un **carrefour** porte : feu tricolore, panneau de priorité |
 | `furniture/parcels.js` | ce qui se lit sur une **parcelle** : contour (haie, muret, clôture), semis, rangs de vigne, cour de ferme, repères d'emprise urbaine |
 | `furniture/townTrees.js` | ce qui **pousse** dans l'habitat : arbres clairsemés d'un parc, d'une place piétonne (avec ses bancs) et d'un bourg sur son sol d'habitat (`settled`), sur une maille mondiale, triés par distance |

@@ -4,7 +4,7 @@
  * une série de réglages, sans passer par la démo : sert à regarder ponts,
  * remblais d'accès et carrefours hors tuiles réelles.
  *
- *   node scripts/roads-shot.mjs <dossier> '[{"scene":"pont"},{"scene":"pente","yawDeg":90}]'
+ *   node scripts/roads-shot.mjs <dossier> '[{"scene":"pont"},{"scene":"pente","yawDeg":90}]' ['?saison=hiver']
  *
  * Chaque réglage est passé tel quel à `roadsLab.set()` ; une image par
  * réglage, et les cotes des bouches du carrefour visé sont imprimées.
@@ -16,7 +16,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 
-const [outDir = 'roads-shots', json = '[{}]'] = process.argv.slice(2);
+const [outDir = 'roads-shots', json = '[{}]', query = ''] = process.argv.slice(2);
 const shots = JSON.parse(json);
 mkdirSync(outDir, { recursive: true });
 
@@ -44,7 +44,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 960, height: 600 } });
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !m.location().url.endsWith('favicon.ico') && errors.push(m.text()));
-  await page.goto(`http://localhost:${port}/demo/lab/roads.html`);
+  await page.goto(`http://localhost:${port}/demo/lab/roads.html${query}`);
   await page.waitForFunction(() => window.roadsLabReady, null, { timeout: 240000 });
   for (const [i, shot] of shots.entries()) {
     const info = await page.evaluate((s) => window.roadsLab.set(s), shot);
