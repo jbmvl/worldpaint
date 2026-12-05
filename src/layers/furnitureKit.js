@@ -25,6 +25,7 @@
  */
 
 import { srgb } from '../core/color.js';
+import { MARKET_CHALET_ITEMS } from './furniture/catalog.js';
 import { defaultTheme } from '../themes/default.js';
 import { Kit, polygonPoints, ROTOR_SPIN_ATTRIBUTE } from '../models/kit.js';
 import { radioMast } from '../models/radioMast.js';
@@ -98,7 +99,26 @@ const LAMP_GLASS = {
   },
   christmasTree: christmasTreeLights,
   lampOrnament: lampOrnamentLights,
+  ...Object.fromEntries(MARKET_CHALET_ITEMS.map((name) => [name, (k, color) => marketGarland(k, color)])),
 };
+
+/** Gabarit du chalet de marché (m) : emprise, hauteur sous égout, et pas des ampoules de la guirlande. */
+export const MARKET_CHALET = { widthM: 3, depthM: 2, eaveM: 2.25, overhangM: 0.35, bulbEveryM: 0.42 };
+
+/** Guirlande : des ampoules qui pendent en festons le long de l'égout avant et des deux égouts latéraux. */
+function marketGarland(k, color) {
+  const { widthM, depthM, eaveM, overhangM, bulbEveryM } = MARKET_CHALET;
+  const hw = widthM / 2 + overhangM - 0.05;
+  const hd = depthM / 2 + overhangM - 0.05;
+  const bulb = (x, z, i, n) => {
+    const sag = Math.sin((i / n) * Math.PI) * 0.1;
+    k.box({ width: 0.1, height: 0.1, depth: 0.1, x, z, y: eaveM - 0.14 - sag, color });
+  };
+  const nFront = Math.round((2 * hw) / bulbEveryM);
+  for (let i = 0; i <= nFront; i++) bulb(-hw + (i / nFront) * 2 * hw, hd, i, nFront);
+  const nSide = Math.round(hd / bulbEveryM) + 1;
+  for (const x of [-hw, hw]) for (let i = 1; i <= nSide; i++) bulb(x, hd - (i / nSide) * hd, i - 1, nSide * 2);
+}
 
 /** Hauteur du cœur de cette lanterne, au-dessus du pied du mât. */
 export const LAMP_CLASSIC_HEAD_M = LAMP_CLASSIC_LANTERN.glassY + LAMP_CLASSIC_LANTERN.glassH / 2;
@@ -114,6 +134,38 @@ export function lampArcAt(t) {
     y: LAMP_ARC.shaft + Math.sin(angle) * LAMP_ARC.radius,
     z: (1 - Math.cos(angle)) * LAMP_ARC.radius,
   };
+}
+
+/**
+ * Chalet de marché de Noël, 3 × 2 m, façade ouverte vers +z : comptoir, volet
+ * relevé en auvent de toile, toit à deux pans débordant, étal et guirlande.
+ * `tone` choisit la paire bois / toit (`chaletWood*`, `chaletRoof*`).
+ */
+function marketChaletKit(C, tone) {
+  const { widthM: w, depthM: d, eaveM, overhangM } = MARKET_CHALET;
+  const wood = C[`chaletWood${tone}`];
+  const roof = C[`chaletRoof${tone}`];
+  const k = new Kit(C);
+  k.box({ width: w, height: 0.12, depth: d, color: C.woodPale });
+  k.box({ width: w, height: eaveM - 0.12, depth: 0.1, y: 0.12, z: -d / 2 + 0.05, color: wood });
+  for (const x of [-1, 1]) {
+    k.box({ width: 0.1, height: eaveM - 0.12, depth: d - 0.1, y: 0.12, x: x * (w / 2 - 0.05), z: -0.05, color: wood });
+    k.box({ width: 0.12, height: eaveM - 0.12, depth: 0.12, y: 0.12, x: x * (w / 2 - 0.06), z: d / 2 - 0.06, color: C.chaletWoodC });
+  }
+  k.box({ width: w, height: 0.9, depth: 0.4, y: 0.12, z: d / 2 - 0.2, color: wood });
+  k.box({ width: w + 0.1, height: 0.06, depth: 0.62, y: 1.02, z: d / 2 - 0.1, color: C.woodPale });
+  k.box({ width: w - 0.4, height: 0.05, depth: 0.35, y: 1.15, z: -0.7, color: C.woodPale });
+  k.gableRoof({ width: w, depth: d, height: 0.75, overhang: overhangM, y: eaveM, color: roof, gableColor: wood });
+  k.box({ width: w + overhangM * 2, height: 0.1, depth: 0.05, y: eaveM - 0.1, z: d / 2 + overhangM, color: C.chaletWoodC });
+  k.box({ width: w - 0.2, height: 0.05, depth: 0.9, y: 1.95, z: d / 2 + 0.45, tilt: 0.35, color: C.chaletCloth });
+  for (const x of [-1.25, 1.25]) k.box({ width: 0.05, height: 0.8, depth: 0.05, y: 1.05, x, z: d / 2 + 0.8, color: C.woodPale });
+  const goods = [C.bloomRed, C.hay, C.white, C.pumpkin, C.bloomYellow, C.brick];
+  goods.forEach((color, i) => {
+    k.box({ width: 0.3, height: 0.14 + (i % 3) * 0.05, depth: 0.22, y: 1.08, x: -1.2 + i * 0.48, z: d / 2 - 0.1, yaw: (i % 2) * 0.3, color });
+  });
+  k.box({ width: 1.1, height: 0.32, depth: 0.04, y: 1.62, z: d / 2 - 0.05, color: C.chaletCloth });
+  marketGarland(k, C.garland);
+  return k;
 }
 
 /**
@@ -688,6 +740,13 @@ export const FURNITURE_BUILDERS = {
     });
     return k;
   },
+
+  /** Chalet de marché de Noël : bois brun, toit rouge. */
+  marketChalet: (C = DEFAULT_COLORS) => marketChaletKit(C, 'A'),
+  /** Chalet de marché de Noël : bois clair, toit vert. */
+  marketChaletGreen: (C = DEFAULT_COLORS) => marketChaletKit(C, 'B'),
+  /** Chalet de marché de Noël : bois sombre, toit d'ardoise. */
+  marketChaletSlate: (C = DEFAULT_COLORS) => marketChaletKit(C, 'C'),
 
   fountain(C = DEFAULT_COLORS) {
     const k = new Kit(C);

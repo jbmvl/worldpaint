@@ -948,6 +948,20 @@ Hors place piétonne, le vide doit être en ville : six bâtiments à 90 m, ou d
 rues sur trois côtés. Les places, parcs et placettes sont plafonnés à 60, les
 recoins à 60 à part, les plus proches d'abord.
 
+Le **marché de Noël** (`furniture/christmasMarket.js`, réglage
+`theme.furniture.christmasMarket`, nul sauf en hiver) : les tuiles n'exposent
+ni `amenity=marketplace` ni `place=square`, donc une grande place piétonne
+relevée (1 200 m² et plus) entourée d'au moins 16 bâtiments à 90 m de son bord
+porte des chalets de bois (`marketChalet`, `marketChaletGreen`,
+`marketChaletSlate` : bois et toit tirés par position) alignés en deux rangées
+face à face séparées de 5 m, ou en U sur les places de plus de 2 600 m² (40 %).
+Le centre de la place reste libre sur 4 m (le sapin y est posé par ailleurs).
+Rien sur une place de hameau ou de rase campagne. Les chalets évitent bâti,
+chaussée, eau et arbres ; la meilleure de dix-huit dispositions (deux axes,
+neuf décalages du centre) est gardée, et un chalet resté seul est écarté. Trois
+marchés au plus, 96 chalets au plus, les plus proches d'abord. Une guirlande
+court le long des égouts et s'allume la nuit comme le verre des lampadaires.
+
 Le **troupeau** : la pente tranche d'abord (au-delà de 34 %, chèvre ou mouton),
 la matrice du pays déplace ensuite la bascule — 28 % d'ovins en bocage, 72 %
 en lande, 85 % en désert. Sinon vache, et rarement cheval (8 %)

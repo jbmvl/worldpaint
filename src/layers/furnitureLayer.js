@@ -97,6 +97,7 @@ import {
   FURNITURE_SINK_M,
   LINEAR_KINDS,
   POINT_ITEMS,
+  MARKET_CHALET_ITEMS,
   GROUND_GRAIN_ITEMS,
   WIND_SWAY_ITEMS,
   ON_DEMAND_ITEMS,
@@ -107,6 +108,7 @@ import { buildCrossings, buildJunctionSigns, trafficPhaseAt } from './furniture/
 import { buildParcelsSteps } from './furniture/parcels.js';
 import { buildTownSquares } from './furniture/townTrees.js';
 import { buildTownPlots } from './furniture/townPlots.js';
+import { buildChristmasMarkets } from './furniture/christmasMarket.js';
 import {
   buildVillageLandmarks,
   buildRocksSteps,
@@ -326,13 +328,14 @@ export class FurnitureLayer {
 
     // Verre allumé des lampadaires : une surcouche par forme, aux matrices des
     // lampadaires (`_applyInstances`), comme les fenêtres du bâti.
-    const { lamp, lampWarm, lampLed, christmasLit } = theme.furniture.colors;
+    const { lamp, lampWarm, lampLed, christmasLit, garland } = theme.furniture.colors;
     this.lampGlassGeometries = createLampGlassGeometries(THREE, {
       streetLamp: lamp,
       streetLampClassic: lampWarm,
       streetLampLed: lampLed,
       christmasTree: christmasLit,
       lampOrnament: christmasLit,
+      ...Object.fromEntries(MARKET_CHALET_ITEMS.map((name) => [name, garland])),
     });
     this.lampGlassMaterial = createLampGlassMaterial(THREE);
     /** @type {Map<string, Object>} surcouche de verre allumé, par forme de lampadaire. */
@@ -630,6 +633,7 @@ export class FurnitureLayer {
         const squares = buildTownSquares(this, context);
         this.counts.squareTrees = squares.trees;
         this.counts.benches = squares.benches;
+        this.counts.christmasMarkets = buildChristmasMarkets(this, context, squares);
         yield;
         this.counts.townPlots = buildTownPlots(this, context, builtUp, squares);
         yield;

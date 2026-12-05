@@ -38,6 +38,9 @@ import { LabelAtlas } from '/src/materials/labelAtlas.js';
 import { LighthouseLight } from '/src/layers/lighthouseLight.js';
 import { ObstacleLights } from '/src/layers/obstacleLights.js';
 
+const glassMaterial = createLampGlassMaterial(THREE);
+const glassGeometries = createLampGlassGeometries(THREE, new Proxy({}, { get: () => defaultTheme.furniture.colors.garland }));
+
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;

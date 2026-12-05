@@ -65,6 +65,7 @@ identifie d'abord sa famille :
 | `furniture/parcels.js` | ce qui se lit sur une **parcelle** : contour (haie, muret, clôture), semis, rangs de vigne, cour de ferme, repères d'emprise urbaine |
 | `furniture/townTrees.js` | ce qui **pousse** dans l'habitat : arbres clairsemés d'un parc, d'une place piétonne (avec ses bancs) et d'un bourg sur son sol d'habitat (`settled`), sur une maille mondiale, triés par distance |
 | `furniture/townPlots.js` | ce qui garnit un **vide** de la ville et une place piétonne : piazza, parc, placette ou recoin selon la place libre et le sol, après recentrage du point semé dans son vide |
+| `furniture/christmasMarket.js` | le **marché de Noël** d'une grande place piétonne de ville : disposition pure des chalets (allée ou U, centre libre) et pose, selon `theme.furniture.christmasMarket` |
 | `furniture/parcelFauna.js` | qui **vit** dans une parcelle : troupeau, gibier, carnassier — et le circuit qu'il suit ; et qui vit **hors** parcelle, sur les matières ouvertes (lande, pré salé, estive) qu'aucun contour ne ferme |
 | `furniture/cemetery.js` | l'habillage d'un cimetière : mur, portail, tombes, robinet, et ses fantômes s'il est hanté |
 | `furniture/landmarks.js` | les **repères** : moulin et château d'eau d'un bourg, pierres, éoliennes, pylônes, antennes de sommet, phares, arbres de crête |
