@@ -128,6 +128,7 @@ import {
   removeExtraFountains,
 } from './furniture/pointsOfInterest.js';
 import { buildDomesticFauna } from './furniture/domesticFauna.js';
+import { buildGardenSnowmen } from './furniture/winterFurniture.js';
 import { buildOpenPastureFauna } from './furniture/parcelFauna.js';
 
 /*
@@ -325,11 +326,13 @@ export class FurnitureLayer {
 
     // Verre allumé des lampadaires : une surcouche par forme, aux matrices des
     // lampadaires (`_applyInstances`), comme les fenêtres du bâti.
-    const { lamp, lampWarm, lampLed } = theme.furniture.colors;
+    const { lamp, lampWarm, lampLed, christmasLit } = theme.furniture.colors;
     this.lampGlassGeometries = createLampGlassGeometries(THREE, {
       streetLamp: lamp,
       streetLampClassic: lampWarm,
       streetLampLed: lampLed,
+      christmasTree: christmasLit,
+      lampOrnament: christmasLit,
     });
     this.lampGlassMaterial = createLampGlassMaterial(THREE);
     /** @type {Map<string, Object>} surcouche de verre allumé, par forme de lampadaire. */
@@ -616,6 +619,7 @@ export class FurnitureLayer {
         yield* buildParcelsSteps(this, context, builtUp);
         yield;
         buildDomesticFauna(this, houses);
+        this.counts.snowmen = buildGardenSnowmen(this, placements, houses, here);
         yield;
         buildOpenPastureFauna(this, context, builtUp);
         yield;

@@ -28,6 +28,7 @@ import { srgb } from '../core/color.js';
 import { defaultTheme } from '../themes/default.js';
 import { Kit, polygonPoints, ROTOR_SPIN_ATTRIBUTE } from '../models/kit.js';
 import { radioMast } from '../models/radioMast.js';
+import { snowman, christmasTree, christmasTreeLights, lampOrnament, lampOrnamentLights } from '../models/winterProps.js';
 import { treePrototype } from '../models/treeKit.js';
 import { installGroundGrain, GROUND_GRAIN_ATTRIBUTE, createWindUniforms, installFoliageWind, installFoliageLighting } from '../materials/foliageMaterial.js';
 
@@ -95,6 +96,8 @@ const LAMP_GLASS = {
     const head = lampArcAt(1);
     k.box({ width: 0.26, height: 0.025, depth: 0.5, y: head.y - 0.11, z: head.z + LAMP_ARC.lantern, color });
   },
+  christmasTree: christmasTreeLights,
+  lampOrnament: lampOrnamentLights,
 };
 
 /** Hauteur du cœur de cette lanterne, au-dessus du pied du mât. */
@@ -781,6 +784,15 @@ export const FURNITURE_BUILDERS = {
     k.cylinder({ radiusBottom: 0.035, radiusTop: 0.025, height: 0.1, radial: 5, y: 0.34, color: C.pumpkinStem });
     return k;
   },
+
+  /** Bonhomme de neige (~1,6 m) : placé par `furniture/winterFurniture.js`, seulement sur la neige. */
+  snowman,
+
+  /** Sapin de Noël décoré (~5,5 m), guirlande allumée la nuit par la surcouche de verre. */
+  christmasTree,
+
+  /** Étoile de Noël fixée au mât d'un lampadaire, allumée la nuit par la surcouche de verre. */
+  lampOrnament,
 
   /** Botte ronde, couchée sur le flanc — l'orientation usuelle au champ. */
   hayBaleRound(C = DEFAULT_COLORS) {

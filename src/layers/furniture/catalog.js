@@ -115,6 +115,11 @@ export const FURNITURE_LIMITS = {
   // Recoins (`townPlots.js`) : un bac et un banc, comptés à part pour ne pas
   // évincer les places plus lointaines.
   townNooks: 60,
+  // Bonshommes de neige (`winterFurniture.js`), les plus proches d'abord.
+  snowmen: 60,
+  // Sapins de Noël des places, et étoiles de lampadaire (`winterFurniture.js`).
+  christmasTrees: 24,
+  lampOrnaments: 120,
   // Antennes de sommet : posées sur les vrais sommets relevés dans les
   // tuiles (`mountain_peak`), donc bornées par leur rareté propre — la bulle
   // n'en contient jamais des dizaines.
@@ -186,6 +191,9 @@ export const POINT_ITEMS = [
   'hayBaleRound',
   'hayBaleSquare',
   'pumpkin',
+  'snowman',
+  'christmasTree',
+  'lampOrnament',
   'woodPile',
   'barn',
   'silo',

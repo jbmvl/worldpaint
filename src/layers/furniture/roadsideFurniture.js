@@ -47,6 +47,7 @@ import {
 } from './roadsideRelief.js';
 import { buildSnowBanks } from './snowBanks.js';
 import { randomAt } from '../../core/groundSeed.js';
+import { decorateStreetLamp } from './winterFurniture.js';
 
 export const SIGN_PLACE_NAME_MAX_M = 450;
 export const SIGN_PLACE_NAME_FABRIC_RADIUS_M = 80;
@@ -333,6 +334,7 @@ export function applyRoadsidePlan(layer, {
           y: placed.y + head.height,
           z: placed.z - p.tx * reach,
         });
+        decorateStreetLamp(layer, placements, placed);
       }
     }
   }
