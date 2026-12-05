@@ -50,7 +50,7 @@ Bancs sans réseau, pilotables depuis la console ou par script. Règles d'emploi
   lieux s'écrivent dans `demo/lab/places/`).
 - `demo/lab/furniture.html` — des formes du catalogue de mobilier côte à côte,
   à côté d'un gabarit humain de 1,75 m ; `furnitureLab.set({ kinds, yawDeg,
-  pitchDeg, distance, target, stone })`, ou `node scripts/furniture-shot.mjs`.
+  pitchDeg, distance, target, stone, night })`, ou `node scripts/furniture-shot.mjs` (`night: 1` allume la guirlande des chalets de marché).
   `night` et `beamDeg` y allument le feu d'un `lighthouse` et l'orientent.
 - `demo/lab/roundabout.html` — un giratoire synthétique (anneau à sens unique,
   branches simples ou dédoublées) passé tel quel dans `RoadNetwork` sur un sol

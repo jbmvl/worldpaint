@@ -33,6 +33,9 @@ export const BOUNDARY_SIDE_PROBE_M = 8;
 /** Forme du catalogue d'un arbre planté (`plantedTrees.js`). */
 export const PLANTED_TREE = 'tree';
 
+/** Les trois chalets de marché : même gabarit, bois et toit différents (tirés par graine). */
+export const MARKET_CHALET_ITEMS = ['marketChalet', 'marketChaletGreen', 'marketChaletSlate'];
+
 /** Décollement du mobilier au-dessus du sol : il s'ancre, il ne flotte pas. */
 export const FURNITURE_SINK_M = 0.08;
 
@@ -115,6 +118,8 @@ export const FURNITURE_LIMITS = {
   // Recoins (`townPlots.js`) : un bac et un banc, comptés à part pour ne pas
   // évincer les places plus lointaines.
   townNooks: 60,
+  // Chalets des marchés de Noël (`christmasMarket.js`), les marchés les plus proches d'abord.
+  marketChalets: 96,
   // Antennes de sommet : posées sur les vrais sommets relevés dans les
   // tuiles (`mountain_peak`), donc bornées par leur rareté propre — la bulle
   // n'en contient jamais des dizaines.
@@ -182,6 +187,7 @@ export const POINT_ITEMS = [
   'fountainWallace',
   'bench',
   'flowerPlanter',
+  ...MARKET_CHALET_ITEMS,
   'lavoir',
   'hayBaleRound',
   'hayBaleSquare',

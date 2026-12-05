@@ -30,13 +30,16 @@
  * est la hauteur visée.
  */
 import * as THREE from 'three';
-import { FURNITURE_BUILDERS, createFurnitureMaterial, furnitureColorsForStone } from '/src/layers/furnitureKit.js';
+import { FURNITURE_BUILDERS, createFurnitureMaterial, furnitureColorsForStone, createLampGlassGeometries, createLampGlassMaterial } from '/src/layers/furnitureKit.js';
 import { stoneTintFor } from '/src/core/regionInterpretation.js';
 import { defaultTheme } from '/src/themes/default.js';
 import { FurnitureLayer } from '/src/layers/furnitureLayer.js';
 import { LabelAtlas } from '/src/materials/labelAtlas.js';
 import { LighthouseLight } from '/src/layers/lighthouseLight.js';
 import { ObstacleLights } from '/src/layers/obstacleLights.js';
+
+const glassMaterial = createLampGlassMaterial(THREE);
+const glassGeometries = createLampGlassGeometries(THREE, new Proxy({}, { get: () => defaultTheme.furniture.colors.garland }));
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setSize(innerWidth, innerHeight);
@@ -98,6 +101,13 @@ function render() {
       (kind === 'radioMast' ? masts : turbines).push({ x: mesh.position.x, y: 0, z: 0, yaw: 0, scale: 1 });
     }
     row.add(mesh);
+    // Verre allumé (guirlande du chalet de marché) : même matrice, opacité = nuit.
+    if (glassGeometries[kind] && state.night > 0) {
+      glassMaterial.opacity = state.night;
+      const glass = new THREE.Mesh(glassGeometries[kind], glassMaterial);
+      glass.position.copy(mesh.position);
+      row.add(glass);
+    }
   });
   const labels = { THREE, theme: defaultTheme, _placeNameSign: defaultTheme.furniture.placeNameSign, labelAtlas, labelMaterial, _labelQuads: labelQuads, group: row };
   FurnitureLayer.prototype._applyLabels.call(labels);
