@@ -206,9 +206,6 @@ function isTrodden(profile, roads) {
   return roads.surfaces[profile.surface || 'asphalt']?.trodden ? { tread: profile.tread ?? 1 } : null;
 }
 
-/** Part du manteau que prend un chemin : il garde une trace plus sombre que le sol blanc qui l'entoure. */
-const SNOWED_PATH = 0.8;
-
 /**
  * Un chemin est le sol tassé : chaque sommet porte la matière lue sous lui
  * (`groundKind`, rang dans `SURFACE_KINDS` plus un, zéro là où la carte se
@@ -216,7 +213,7 @@ const SNOWED_PATH = 0.8;
  * Sur un sol minéral, la même matière éclaircie de `tread` ; ailleurs, la
  * terre nue. Calculée au sommet, elle se fond d'une matière à l'autre.
  * Sous la neige (`ground.snow`, uniformes de la bulle), il n'est pas déneigé :
- * sa couleur vire au blanc selon la part de neige du sol, jusqu'à `SNOWED_PATH`.
+ * sa couleur vire au blanc selon la part de neige du sol, jusqu'à `snow.pathShare`.
  */
 function treadGround(material, tread, ground) {
   const kinds = ground.trodden.length;
@@ -249,7 +246,7 @@ int treadKind = int(groundKind > 0.5 ? groundKind : uUnclassified) - 1;
 vTrodden = TRODDEN_SELF[treadKind] > 0.5
   ? min(uSurfaceAlbedo[treadKind] * uTread, vec3(1.0))
   : uSurfaceAlbedo[${ground.bare}];${snow ? `
-vTrodden = mix(vTrodden, uSnowAlbedo.rgb, snowShare((modelMatrix * vec4(transformed, 1.0)).xyz, 0.0) * ${SNOWED_PATH.toFixed(2)});` : ''}`);
+vTrodden = mix(vTrodden, uSnowAlbedo.rgb, snowShare((modelMatrix * vec4(transformed, 1.0)).xyz, 0.0) * ${snow?.pathShare.toFixed(2)});` : ''}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vTrodden;')
       .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vTrodden;');

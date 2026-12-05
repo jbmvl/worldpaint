@@ -18,9 +18,10 @@
  * `lineM` : altitude où la moitié du sol est blanche ; `fadeM` : demi-largeur
  * de la transition ; `steep` : pente de facette (1 − n.y) où la neige glisse ;
  * `depthM` : épaisseur du manteau là où le sol est tout blanc, sous laquelle
- * une plante disparaît.
+ * une plante disparaît ; `pathShare` : part du manteau que prend un chemin de
+ * terre, qui garde une trace plus sombre que le sol.
  */
-const NO_SNOW = { lineM: 0, fadeM: 1, steep: [0.3, 0.45], strength: 0, albedo: [0, 0, 0], depthM: 0 };
+const NO_SNOW = { lineM: 0, fadeM: 1, steep: [0.3, 0.45], strength: 0, albedo: [0, 0, 0], depthM: 0, pathShare: 0 };
 
 /** Les réglages complets, ceux du thème par-dessus le repli. */
 export function snowLook(snow) {

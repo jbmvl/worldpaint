@@ -397,7 +397,7 @@ export class TerrainMaterialFactory {
     const u = this._uniforms;
     if (!u) return null;
     const snow = this.look.snow
-      ? { line: u.uSnowLine, albedo: u.uSnowAlbedo, origin: u.uSnowOrigin }
+      ? { line: u.uSnowLine, albedo: u.uSnowAlbedo, origin: u.uSnowOrigin, pathShare: snowLook(this.look.snow).pathShare }
       : null;
     return { albedo: u.uSurfaceAlbedo, unclassified: u.uUnclassified, snow };
   }
