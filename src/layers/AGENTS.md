@@ -72,6 +72,7 @@ identifie d'abord sa famille :
 | `furniture/roadsideWild.js` | les plantes naturalisées du pays au **bord des routes**, en ville comme en campagne : un point par maille mondiale, retenu dans la bande de bas-côté |
 | `furniture/roosts.js` | où **dort** un vol d'étourneaux : à la lisière du bois qui fait face à la route — `lifeLayer` ne fait que le lever |
 | `furniture/biomeDebris.js` | ce qu'une **matière du sol** laisse traîner : blocs de lande et de maquis, souches de bois, joncs de marais, bois flotté — semé par nom de matière, pas par pente ; et, sur la même grille, les plantes naturalisées du pays (figuier de Barbarie, euphorbe, agave) sur les matières de sa matrice |
+| `furniture/winterFurniture.js` | ce que l'**hiver** ajoute à l'habitat, selon le thème : bonshommes de neige (jardins, places, là où il y a de la neige), sapin de Noël des places, étoile de Noël de certains lampadaires |
 | `furniture/pointsOfInterest.js` | ce que la couche `poi` porte nommément : abribus, fontaine, lavoir, monument, tour |
 | `furniture/catalog.js` | les listes et les plafonds : `POINT_ITEMS`, `LINEAR_KINDS`, `FURNITURE_LIMITS`, les portées partagées |
 

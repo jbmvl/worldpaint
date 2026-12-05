@@ -64,4 +64,11 @@ const terrain = {
 /** Un peu sous le blanc, comme le sol ; les pans à plus d'un demi-flanc (flèches) restent sombres. */
 const roofs = { ...defaultTheme.roofs, snow: { albedo: [0.6, 0.63, 0.68], steep: [0.45, 0.7] } };
 
-export const winterTheme = { trees, surfaces, crops: standing, terrain, roofs };
+/** Bonhomme de neige : part des maisons et des places qui en portent un. Sapin sur les places, étoile sur un lampadaire sur trois. */
+const furniture = {
+  ...defaultTheme.furniture,
+  snowmen: { perHouse: 0.25, perPlot: 0.5 },
+  christmas: { lampEvery: 3, plotKinds: ['piazza', 'placette'] },
+};
+
+export const winterTheme = { trees, surfaces, crops: standing, terrain, roofs, furniture };

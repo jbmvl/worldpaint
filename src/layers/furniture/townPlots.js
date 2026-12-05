@@ -50,6 +50,7 @@ import { churchWithin } from './pointsOfInterest.js';
 import { STREET_LAMP_CHURCH_RADIUS_M } from './roadsideFurniture.js';
 import { plantedSpeciesShares, townSpeciesWords } from '../plantedTrees.js';
 import { placeFauna } from './parcelFauna.js';
+import { decoratePlot, decorateStreetLamp } from './winterFurniture.js';
 
 /** Pas de la maille des vides, en mètres : un point semé par maille, recentré ensuite dans son vide. */
 export const PLOT_CELL_M = 40;
@@ -351,7 +352,7 @@ function findPlots(layer, builtUp, squares, here, radius) {
  * @returns {{piazzas:number, parks:number, placettes:number, nooks:number, trees:number, benches:number, lamps:number, fountains:number, planters:number, pets:number}}
  */
 export function buildTownPlots(layer, context, builtUp, squares = {}) {
-  const counts = { piazzas: 0, parks: 0, placettes: 0, nooks: 0, trees: 0, benches: 0, lamps: 0, fountains: 0, planters: 0, pets: 0 };
+  const counts = { piazzas: 0, parks: 0, placettes: 0, nooks: 0, trees: 0, benches: 0, lamps: 0, fountains: 0, planters: 0, pets: 0, christmasTrees: 0, snowmen: 0 };
   const { placements, here } = context;
   const { frame } = layer.bubble;
   const plots = findPlots(layer, builtUp, squares.rings ?? [], here, reachedRadius(FURNITURE_RADIUS_M, layer.bubble));
@@ -416,6 +417,7 @@ export function buildTownPlots(layer, context, builtUp, squares = {}) {
       if (!placed) return;
       const head = lampHeadFor(kind);
       layer._lampHeads.push({ x: placed.x + Math.sin(yaw) * head.reach, y: placed.y + head.height, z: placed.z + Math.cos(yaw) * head.reach });
+      decorateStreetLamp(layer, placements, placed);
       counts.lamps++;
     };
     // Le centre : une fontaine sur une place relevée et sur une part des
@@ -592,6 +594,13 @@ export function buildTownPlots(layer, context, builtUp, squares = {}) {
     // Le banc tourne le dos au bac, comme celui d'une placette au tronc.
     if (clear(bx, bz, 1) && layer._place(placements, 'bench', { x: bx, z: bz, yaw: a })) counts.benches++;
     counts.nooks++;
+  }
+
+  // En dernier : le sapin et le bonhomme se posent entre ce qui est déjà là.
+  for (const plot of plots) {
+    const winter = decoratePlot(layer, placements, plot, clear);
+    counts.christmasTrees += winter.trees;
+    counts.snowmen += winter.snowmen;
   }
   return counts;
 }

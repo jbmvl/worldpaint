@@ -1017,6 +1017,24 @@ rayon : si le point tiré retombe dans un bâti voisin ou sur une route, on
 renonce plutôt que de le déplacer — un repère qui bouge d'une reconstruction à
 l'autre est pire que pas de repère.
 
+### Bonhommes de neige et décorations de Noël
+
+Posés seulement quand le thème les règle (`theme.furniture.snowmen` et
+`theme.furniture.christmas`, `null` hors hiver), par `furniture/winterFurniture.js`.
+
+- **Bonhomme de neige** (`snowman`, ~1,6 m) : devant une part des maisons d'un lieu
+  habité (`snowmen.perHouse`) et à l'écart d'une part des places, parcs et placettes
+  de `townPlots` (`snowmen.perPlot`), seulement où `snowShareAt` dépasse 0,6 — la
+  même neige que le sol. Hors chaussée, eau, bâti.
+- **Sapin de Noël** (`christmasTree`, ~5,5 m) : un par place ou placette dont le
+  genre est dans `christmas.plotKinds`, au centre, sinon au premier point libre
+  d'un cercle de 3,5 m ; avec ou sans neige. Guirlande et étoile allumées la nuit.
+- **Étoile de lampadaire** (`lampOrnament`) : un lampadaire de rue de l'habitat sur
+  `christmas.lampEvery`, tiré sur sa position ; allumée la nuit.
+
+Le feu nocturne passe par la surcouche de verre des lampadaires (`LAMP_GLASS`,
+`furnitureLayer.setNight`) : même géométrie, additive, sans lumière three.js.
+
 ## Les objets de biome
 
 **Inventés**, sur une seconde grille — plus courte (300 m) que celle du

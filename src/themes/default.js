@@ -1886,6 +1886,23 @@ export const FURNITURE_COLORS = {
   bloomPink: srgb('#d877a0'),
   bloomYellow: srgb('#e3b93a'),
 
+  // Bonhomme de neige : boules blanches (ombre bleutée en bas), chapeau, carotte, écharpe.
+  snowmanSnow: srgb('#f1f4f7'),
+  snowmanShade: srgb('#cfd8e2'),
+  snowmanHat: srgb('#2b2d33'),
+  snowmanNose: srgb('#e8731d'),
+  snowmanScarf: srgb('#b3352f'),
+  snowmanTwig: srgb('#5a4330'),
+  // Décorations de Noël : sapin décoré, guirlande éteinte et allumée (le verre allumé s'additionne au rendu).
+  christmasGreen: srgb('#2c5a3b'),
+  christmasGreenDark: srgb('#1f4431'),
+  christmasBaubleRed: srgb('#c0362f'),
+  christmasBaubleGold: srgb('#e0b43c'),
+  christmasBaubleBlue: srgb('#3a63b0'),
+  christmasBulbOff: srgb('#d8d1a6'),
+  christmasStar: srgb('#e3b93a'),
+  christmasLit: srgb('#ffcf6e'),
+
   // Verres de feu tricolore au repos (couleur assombrie derrière le verre, pas noir).
   redDark: srgb('#3a1f1e'),
   amberDark: srgb('#3a2f1a'),
@@ -2157,7 +2174,7 @@ export const defaultTheme = Object.freeze({
   lightWorks: LIGHT_WORKS,
   streets: STREET_LOOK,
   water: { waterways: WATERWAY_CLASSES, riparianBufferM: RIPARIAN_BUFFER_M, steps: WATER_STEPS },
-  furniture: { placeNameSign: PLACE_NAME_SIGN, colors: FURNITURE_COLORS, hedges: HEDGE_SHAPES, hedgeTints: null, pumpkins: null, lighthouse: LIGHTHOUSE_LIGHT, radioMast: RADIO_MAST, obstacleLight: OBSTACLE_LIGHT, ghost: CEMETERY_GHOST },
+  furniture: { placeNameSign: PLACE_NAME_SIGN, colors: FURNITURE_COLORS, hedges: HEDGE_SHAPES, hedgeTints: null, pumpkins: null, snowmen: null, christmas: null, lighthouse: LIGHTHOUSE_LIGHT, radioMast: RADIO_MAST, obstacleLight: OBSTACLE_LIGHT, ghost: CEMETERY_GHOST },
   volcanoes: VOLCANO_FIRE,
   floodlight: LANDMARK_FLOODLIGHT,
   life: LIFE_COLORS,

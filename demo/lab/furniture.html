@@ -30,7 +30,7 @@
  * est la hauteur visée.
  */
 import * as THREE from 'three';
-import { FURNITURE_BUILDERS, createFurnitureMaterial, furnitureColorsForStone } from '/src/layers/furnitureKit.js';
+import { FURNITURE_BUILDERS, createFurnitureMaterial, createLampGlassGeometries, createLampGlassMaterial, furnitureColorsForStone } from '/src/layers/furnitureKit.js';
 import { stoneTintFor } from '/src/core/regionInterpretation.js';
 import { defaultTheme } from '/src/themes/default.js';
 import { FurnitureLayer } from '/src/layers/furnitureLayer.js';
@@ -57,6 +57,9 @@ scene.add(new THREE.Mesh(
 ));
 
 const material = createFurnitureMaterial(THREE);
+const { lamp, lampWarm, lampLed, christmasLit } = defaultTheme.furniture.colors;
+const glassGeometries = createLampGlassGeometries(THREE, { streetLamp: lamp, streetLampClassic: lampWarm, streetLampLed: lampLed, christmasTree: christmasLit, lampOrnament: christmasLit });
+const glassMaterial = createLampGlassMaterial(THREE);
 const man = new THREE.Mesh(
   new THREE.BoxGeometry(0.45, 1.75, 0.25).translate(0, 0.875, 0),
   new THREE.MeshLambertMaterial({ color: 0xb04a3a })
@@ -98,7 +101,13 @@ function render() {
       (kind === 'radioMast' ? masts : turbines).push({ x: mesh.position.x, y: 0, z: 0, yaw: 0, scale: 1 });
     }
     row.add(mesh);
+    if (glassGeometries[kind] && state.night > 0) {
+      const glass = new THREE.Mesh(glassGeometries[kind], glassMaterial);
+      glass.position.copy(mesh.position);
+      row.add(glass);
+    }
   });
+  glassMaterial.opacity = state.night;
   const labels = { THREE, theme: defaultTheme, _placeNameSign: defaultTheme.furniture.placeNameSign, labelAtlas, labelMaterial, _labelQuads: labelQuads, group: row };
   FurnitureLayer.prototype._applyLabels.call(labels);
   labelGeometry = labels.labelGeometry;
