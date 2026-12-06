@@ -36,7 +36,7 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
   const stem = variant.trunk > 0 ? drawStem(kit, reduced, variant, profile, bark, random, detail) : { x: 0, z: 0, tips: [] };
   const forked = stem.tips.length > 0;
   if (variant.kind === 'palm') {
-    palmCrown(kit, reduced, profile, leaf, random, detail);
+    palmCrown(kit, reduced, profile, leaf, random, detail, stem);
   } else if (fronds) {
     groundFronds(kit, reduced, variant.kind, profile, leaf, random, detail);
   } else if (conifer) {
@@ -188,6 +188,7 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
         limb(kit, stem.at(fromY), cx, cy, cz, profile.limbWidth ?? .025, bark);
       }
     }
+    if (profile.canes) drawCanes(kit, reduced, profile.canes, profile.canes.bark ? bark : leaf.map(v => v * (profile.canes.shade ?? .8)), random, detail);
   }
   // Même boîte pour la projection et le volume, sans rognage de la houppe.
   // Les folioles d'un niveau lointain, plus larges, peuvent déborder du plein détail : la boîte les couvre tous deux.
@@ -247,6 +248,8 @@ function drawStem(kit, reduced, variant, profile, bark, random, detail) {
     const top = [Math.sin(lean) * height, Math.cos(lean) * height, 0];
     const mid = [top[0] * .45, top[1] * .5, bend * height * .3];
     for (const target of targets) {
+      // De loin, un seul tronçon : la sinuosité ne s'y lit plus.
+      if (target !== kit && detail === 2) { stick(target, [0, 0, 0], top, r * .45, r * .24, 3, bark); continue; }
       stick(target, [0, 0, 0], mid, r * .45, r * .34, radialOf(target), bark);
       stick(target, mid, top, r * .34, r * .24, radialOf(target), barkTop);
     }
@@ -378,8 +381,10 @@ function fitToUnitBox(result, width, height, bottom) {
  * retombée qui fait lire un palmier ; dressées, elles font un plumeau.
  * `fan` : palmes en éventail au bout d'un pétiole (palmier nain).
  */
-function palmCrown(kit, reduced, profile, leaf, random, detail) {
+function palmCrown(kit, reduced, profile, leaf, random, detail, stem) {
   const base = profile.trunkHeight ?? .75;
+  // En cépée, les palmes se partagent les stipes.
+  const crowns = stem.tips.length ? stem.tips : [[0, base, 0]];
   const count = profile.fronds ?? 14;
   const width = profile.bladeWidth ?? .06;
   for (let i = 0; i < count; i++) {
@@ -390,7 +395,7 @@ function palmCrown(kit, reduced, profile, leaf, random, detail) {
     const droop = .04 - age * .26 + random() * .05;
     const roll = (random() - .5) * .6;
     const shade = leaf.map(v => v * (1.12 - age * .22));
-    const frond = { origin: [0, base, 0], angle, length, rise, droop, width, roll, color: shade };
+    const frond = { origin: crowns[i % crowns.length], angle, length, rise, droop, width, roll, color: shade };
     for (const target of reduced ? [kit, reduced] : [kit]) {
       const level = target === kit ? 0 : detail;
       if (profile.fan) fanFrond(target, frond, level);
@@ -403,16 +408,47 @@ function palmCrown(kit, reduced, profile, leaf, random, detail) {
 function groundFronds(kit, reduced, kind, profile, leaf, random, detail) {
   const fern = kind === 'fern';
   const width = profile.bladeWidth ?? .035;
-  for (let i = 0; i < (profile.fronds ?? 9); i++) {
-    const length = fern ? .38 + random() * .14 : .3 + random() * .2;
-    const rise = fern ? .13 + random() * .12 : .2 + random() * .2;
+  const count = profile.fronds ?? 9;
+  // Fougère aigle : des frondes presque horizontales, étagées sur une tige dressée.
+  const tiers = fern ? profile.tiers ?? 0 : 0;
+  const stiff = profile.stiffness ?? 0;
+  const stalk = .36;
+  if (tiers) for (const target of reduced ? [kit, reduced] : [kit]) bladeFrond(target, { origin: [0, 0, 0], angle: 0, length: .001, rise: stalk / 2, droop: stalk, bend: .5, width: .12, roll: 0, color: leaf.map(v => v * .7) }, 1);
+  for (let i = 0; i < count; i++) {
+    const tier = tiers ? Math.floor(i * tiers / count) / Math.max(1, tiers - 1) : 0;
+    const length = fern ? (tiers ? .42 - tier * .16 : .38) + random() * .14 : .3 + random() * .2;
+    const rise = fern ? (tiers ? .02 + random() * .03 : .13 + random() * .12) : .2 + random() * .2;
     // Une fronde qui passerait sous l'attache soulèverait la touffe : la boîte se cale sur le point le plus bas.
-    const droop = fern ? .01 + random() * .05 : rise * (.3 + random() * .8);
-    const frond = { origin: [0, .02, 0], angle: i * 2.4, length, rise, droop, bend: fern ? .3 : .2, width, roll: (random() - .5) * .6, color: leaf };
+    // Droite quand `droop` vaut deux fois `rise` : une lame raide ne s'arque plus.
+    const sag = fern ? .01 + random() * .05 : rise * (.3 + random() * .8);
+    const droop = tiers ? sag - .04 : fern ? sag : sag + (rise * 1.6 - sag) * stiff;
+    const origin = [0, tiers ? .12 + tier * (stalk - .12) : .02, 0];
+    const frond = { origin, angle: i * 2.4, length, rise, droop, bend: fern ? .3 : .2 + .3 * stiff, width, roll: (random() - .5) * .6, color: leaf };
     for (const target of reduced ? [kit, reduced] : [kit]) {
       const level = target === kit ? 0 : detail;
       if (fern) pinnateFrond(target, { ...frond, hang: .3 }, FROND_SEGMENTS >> level);
       else bladeFrond(target, frond, Math.max(1, BLADE_SEGMENTS >> level));
+    }
+  }
+}
+
+/**
+ * Tiges fines en ruban : les arcs d'une ronce qui débordent de la masse et
+ * retombent au sol, les verges dressées d'un genêt, le pied d'un arbuste.
+ * `segments` au plein détail, moitié moins à chaque niveau, aucune quand il n'en reste pas.
+ */
+function drawCanes(kit, reduced, canes, color, random, detail) {
+  for (let i = 0; i < canes.count; i++) {
+    const angle = i * 2.4 + (random() - .5) * .8;
+    const foot = canes.foot ?? 0;
+    const frond = {
+      origin: [Math.cos(angle) * foot, canes.from ?? 0, Math.sin(angle) * foot], angle,
+      length: canes.length * (.8 + random() * .4), rise: canes.rise, droop: canes.droop,
+      bend: canes.bend ?? .5, width: canes.width ?? .015, roll: 0, color,
+    };
+    for (const target of reduced ? [kit, reduced] : [kit]) {
+      const segments = (canes.segments ?? 4) >> (target === kit ? 0 : detail);
+      if (segments) bladeFrond(target, frond, segments);
     }
   }
 }

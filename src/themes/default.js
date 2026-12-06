@@ -231,21 +231,23 @@ export const TREE_VARIANTS = [
   { aspect: 1.25, kind: 'bushy', hue: { r: 0.74, g: 1, b: 0.46 }, trunk: 0.04, crownBase: 0.9, spread: 0.44, volume: { trunkHeight: .25, crownY: .3, spread: 1.15 } },
   // Le tapis : ni tronc, ni houppe, et sa taille lui appartient.
   { kind: 'bramble', hue: { r: 0.46, g: 0.94, b: 0.42 }, trunk: 0, crownBase: 1, spread: 0.25,
-    heightM: [0.7, 1.6], aspect: 1.7, volume: { lobes: 7 } },
+    heightM: [0.7, 1.6], aspect: 1.7, volume: { lobes: 6, rise: .75, spread: 1.15,
+      canes: { count: 3, foot: .25, from: .35, length: .45, rise: .1, droop: -.33, segments: 6, width: .06, shade: .7 } } },
   { kind: 'lowShrub', hue: { r: 0.36, g: 0.88, b: 0.4 }, trunk: 0, crownBase: 1, spread: 0.4,
-    heightM: [1.2, 2.4], aspect: 1, volume: { lobes: 3 } },
+    heightM: [1.2, 2.4], aspect: 1.3, volume: { lobes: 3, crownY: .3, rise: .8, spread: 1.35, asymmetry: .5,
+      canes: { count: 3, foot: .05, length: .08, rise: .15, droop: .3, segments: 1, width: .14, bark: true } } },
   // Ajonc, genêt : le buisson d'une lande, compact et fleuri de jaune.
-  { kind: 'gorse', hue: { r: 0.66, g: 1, b: 0.32 }, trunk: 0, crownBase: 1, spread: 0.4,
-    heightM: [0.5, 1.3], aspect: 1.3, volume: { tipColor: [.5, .42, .035] } },
+  { kind: 'gorse', hue: { r: 0.5, g: 0.84, b: 0.28 }, trunk: 0, crownBase: 1, spread: 0.4,
+    heightM: [0.5, 1.3], aspect: 1.3, volume: { lobes: 4, lobeSize: 1.15, asymmetry: .4, tipColor: [.5, .42, .035] } },
   // Le buisson épineux d'un maquis : étalé, plus de vide que de feuille.
   { kind: 'thornyScrub', hue: { r: 0.7, g: 1, b: 0.42 }, trunk: 0, crownBase: 1, spread: 0.5,
     heightM: [0.5, 1.5], aspect: 1.6, volume: { lobes: 3 } },
   // La fougère d'un sous-bois : des frondes qui rayonnent, pas une canne.
   { kind: 'fern', hue: { r: 0.42, g: 1, b: 0.4 }, trunk: 0, crownBase: 1, spread: 0.35,
-    heightM: [0.35, 0.8], aspect: 1.4, volume: { bladeWidth: .09, fronds: 7 } },
+    heightM: [0.35, 0.8], aspect: 1.4, volume: { bladeWidth: .11, fronds: 7, tiers: 3 } },
   // L'oyat d'une dune : une touffe de lames, presque sans masse.
-  { kind: 'marram', hue: { r: 0.58, g: 1, b: 0.56 }, trunk: 0, crownBase: 1, spread: 0.35,
-    heightM: [0.35, 0.7], aspect: 0.8, volume: { bladeWidth: .015, fronds: 13 } },
+  { kind: 'marram', hue: { r: 0.6, g: 0.92, b: 0.74 }, trunk: 0, crownBase: 1, spread: 0.35,
+    heightM: [0.35, 0.7], aspect: 1.1, volume: { bladeWidth: .02, fronds: 14, stiffness: .8 } },
   { kind: 'palm', hue: { r: .65, g: 1, b: .45 }, trunk: .1, crownBase: .3, spread: .45,
     volume: { trunkHeight: .75, fronds: 14, bladeWidth: .085 }, bark: [.24, .17, .095] },
   { kind: 'apple', aspect: 1.35, hue: { r: .65, g: 1, b: .42 }, trunk: .1,
@@ -294,10 +296,11 @@ export const TREE_VARIANTS = [
     heightM: [2, 4], aspect: 1.5, volume: { lobes: 6, spread: 1.25, lobeSize: 1.05, colorVariation: .1 } },
   // Genêt : plus clair, les pousses de l'année jaune-vert au sommet.
   { kind: 'broom', hue: { r: 0.7, g: 0.96, b: 0.34 }, trunk: 0, crownBase: 1, spread: 0.4,
-    heightM: [1, 2.2], aspect: 1.1, volume: { lobes: 4, tipColor: [.26, .3, .05] } },
+    heightM: [1, 2.2], aspect: 1.1, volume: { lobes: 3, tipColor: [.26, .3, .05],
+      canes: { count: 12, foot: .05, from: .25, length: .2, rise: .3, droop: .6, segments: 2, width: .022, shade: 1.05 } } },
   // Palmier nain : des palmes en éventail au ras du sol, sur une souche courte.
   { kind: 'palm', hue: { r: .62, g: .92, b: .5 }, trunk: .07, crownBase: .3, spread: .5,
-    heightM: [1.2, 2.2], aspect: 1.3, volume: { trunkHeight: .35, fronds: 18, bladeWidth: .12, fan: true }, bark: [.2, .15, .09] },
+    heightM: [1.2, 2.2], aspect: 1.3, volume: { stems: 3, limbAngle: .35, crownY: .28, fronds: 18, bladeWidth: .12, fan: true }, bark: [.2, .15, .09] },
   // Ampélodesme : une grosse touffe de lames paille-vert, plus haute que l'oyat.
   { kind: 'tussock', hue: { r: .85, g: .95, b: .52 }, trunk: 0, crownBase: 1, spread: .4,
     heightM: [1.4, 2.4], aspect: 2.2, volume: { bladeWidth: .05, fronds: 22 } },
