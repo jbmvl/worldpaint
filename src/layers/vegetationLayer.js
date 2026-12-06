@@ -10,7 +10,7 @@ import { installCanopyRide } from '../terrain/canopyRise.js';
  * planter dans l'emprise (`roadCorridor`), comme l'herbe et les cultures.
  *
  * Arbres et buissons sont des volumes low poly, un prototype par silhouette
- * (`treeKit`), avec rotation, échelle et teinte propres à chaque instance. Ils
+ * (`treeKit`), avec rotation, légère inclinaison, échelle et teinte propres à chaque instance. Ils
  * gardent leurs volumes proches ; les blocs lointains utilisent deux maillages
  * simplifiés des mêmes houppes, sans plan orienté vers la caméra. Les
  * instances sont rangées par bloc (`VEGETATION_BLOCKS_PER_TILE` par côté de
@@ -191,6 +191,15 @@ export const PLANTED_BLOCKS_PER_TILE = 6;
 const GROVE_SALT = 149;
 /** Sel du tirage qui rend nu un feuillu d'hiver (`trees.bareShare`, `variant.bareTwin`). */
 const BARE_TWIN_SALT = 523;
+/** Sel de l'inclinaison d'un arbre ; au carré, la plupart restent presque droits. */
+const LEAN_SALT = 617;
+const TREE_LEAN_MAX = 0.09;
+/**
+ * Sel de l'avance d'un feuillu qui vire (`variant.turns`) : d'un arbre à
+ * l'autre, l'un est encore vert, son voisin déjà roux.
+ */
+const PHENOLOGY_SALT = 659;
+const PHENOLOGY_SPREAD = 0.35;
 /** En deçà de cette part de boisé, la maille ne reçoit aucun arbre. */
 export const WOOD_SCORE_MIN = 0.22;
 /** Exposant de la courbe de densité (au-dessus de 1, creuse la différence entre lisière et sous-bois). */
@@ -669,7 +678,9 @@ export function describeTree(out, seed, base, type, lowPart, variants, strata, s
     out.height = sapling
       ? saplingHeight(type, draw)
       : treeHeight(type, draw, standDraw(seed, base + SLOT_EMERGENT));
-    out.aspect = (silhouettes[out.variant]?.aspect ?? TREE_ASPECT) * (1 + (standDraw(seed, base + SLOT_ASPECT) - 0.5) * 2 * TREE_ASPECT_JITTER / TREE_ASPECT);
+    // L'arbre jeune, plus bas dans sa fourchette, est aussi plus élancé.
+    out.aspect = (silhouettes[out.variant]?.aspect ?? TREE_ASPECT) * (1 + (standDraw(seed, base + SLOT_ASPECT) - 0.5) * 2 * TREE_ASPECT_JITTER / TREE_ASPECT)
+      * (0.85 + draw * 0.3);
   }
   out.rotation = standDraw(seed, base + SLOT_ROTATION) * Math.PI * 2;
   // Strate basse plus sombre : elle est à l'ombre des houppes.
@@ -794,6 +805,8 @@ export class VegetationLayer {
     this._quaternion = new THREE.Quaternion();
     this._scale = new THREE.Vector3();
     this._axis = new THREE.Vector3(0, 1, 0);
+    this._leanAxis = new THREE.Vector3(1, 0, 0);
+    this._lean = new THREE.Quaternion();
     this._color = new THREE.Color();
   }
 
@@ -1203,10 +1216,17 @@ export class VegetationLayer {
   *_settleSteps(list) {
     const { bubble } = this;
     const { frame } = bubble;
+    const { variants } = this.theme.trees;
     for (let i = 0; i < list.length; i++) {
       const item = list[i];
       item.y = bubble.surfaceElevationAtLocal(item.x, item.z) * bubble.verticalScale;
       item.color = foliageTint(frame, item.hue, item.x, item.z, item.shade, item.jitter);
+      if (variants[item.variant]?.turns) {
+        const ahead = (randomAt(frame, item.x, item.z, PHENOLOGY_SALT) - 0.5) * PHENOLOGY_SPREAD * 2;
+        item.color[0] = clampChannel(item.color[0] * (1 + ahead));
+        item.color[1] = clampChannel(item.color[1] * (1 - ahead * 0.25));
+        item.color[2] = clampChannel(item.color[2] * (1 - ahead * 0.6));
+      }
       if (i % 2000 === 1999) yield;
     }
   }
@@ -1286,6 +1306,8 @@ export class VegetationLayer {
   _compose(x, y, z, height, aspect, rotation) {
     this._position.set(x, y, z);
     this._quaternion.setFromAxisAngle(this._axis, rotation);
+    const lean = randomAt(this.bubble.frame, x, z, LEAN_SALT);
+    this._quaternion.multiply(this._lean.setFromAxisAngle(this._leanAxis, lean * lean * TREE_LEAN_MAX));
     const width = height * aspect;
     this._scale.set(width, height, width);
     this._matrix.compose(this._position, this._quaternion, this._scale);
