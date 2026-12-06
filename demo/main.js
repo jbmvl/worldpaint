@@ -25,7 +25,9 @@ import {
   collectBuildingLabels,
   forestTypeAt,
   forestSpeciesAt,
-  labelForForestType,
+  labelForPlant,
+  labelForStand,
+  labelForVegetation,
   CORRIDOR_MARGIN_M,
   collectRoadDebug,
   ROAD_DEBUG_RADIUS_M,
@@ -628,15 +630,24 @@ function updateLabels() {
     root: scene,
     eye: camera.position,
     skip: LABEL_SKIP,
-    rename: (name, point) => {
+    rename: (name, point, object) => {
       if (!name.startsWith('vegetation-')) return null;
       const theme = world.composer?.theme;
       const frame = world.composer.bubble.frame;
-      return labelForForestType(
-        forestTypeAt(frame, point.x, point.z, theme, region),
-        forestSpeciesAt(frame, point.x, point.z, theme, region),
-        region
-      );
+      const understory = name === 'vegetation-understory';
+      const plant = labelForPlant(object.userData.treeVariant, theme.trees, region, understory);
+      // Un plant d'alignement, de verger ou de jardin n'est dans aucun bois ;
+      // ailleurs, c'est la carte du sol qui dit si l'on est en bois.
+      const planted = name.startsWith('vegetation-plantations-') || name.startsWith('vegetation-vergers-');
+      const inWood = !planted && (world.groundClass?.woodAt?.(point.x, point.z) ?? 0) >= 0.5;
+      const stand = inWood
+        ? labelForStand(
+          forestTypeAt(frame, point.x, point.z, theme, region),
+          forestSpeciesAt(frame, point.x, point.z, theme, region),
+          region
+        )
+        : null;
+      return labelForVegetation(plant, { stand, understory });
     },
   });
 

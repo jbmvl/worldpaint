@@ -911,7 +911,7 @@ export class World {
    * @param {number} options.lng
    * @param {number} options.lat
    * @param {{x:number,y:number,z:number}} [options.shadowAt] Centre de la boîte
-   *        d'ombre. Défaut : la position de la caméra.
+   *        d'ombre. Défaut : `SHADOW_LEAD_M` devant la caméra, à l'horizontale.
    * @param {Object} [options.palette] Change la direction artistique en vol.
    * @param {Object} [options.weather] Change le temps qu'il fait en vol. Omis,
    *        le dernier reçu est reconduit.
@@ -935,7 +935,7 @@ export class World {
     this.composer.setWind(env.wind, env.weather);
     this.composer.setWetness(env.wetness);
     this.composer.setWaterLight(env.waterLight);
-    env.followShadow(shadowAt || camera.position);
+    env.followShadow(shadowAt || shadowLeadPoint(camera));
     return {
       nightMix: env.nightMix,
       wetness: env.wetness,
@@ -969,6 +969,18 @@ export class World {
     this.composer.dispose();
     if (this._ownsElevation) this.elevation.dispose();
   }
+}
+
+/** La caméra regarde devant elle : une boîte centrée sur elle perdrait sa moitié arrière. */
+function shadowLeadPoint(camera) {
+  const p = camera.position;
+  camera.updateMatrixWorld?.();
+  const e = camera.matrixWorld?.elements;
+  if (!e) return p;
+  const fx = -e[8], fz = -e[10];
+  const length = Math.hypot(fx, fz);
+  if (!(length > 1e-3)) return p;
+  return { x: p.x + (fx / length) * SHADOW_LEAD_M, y: p.y, z: p.z + (fz / length) * SHADOW_LEAD_M };
 }
 
 export { SKY_RADIUS, SKY_LAYER, SHADOW_LEAD_M, WORLD_ATTRIBUTION, FAUNA_CROSS_AHEAD_M };

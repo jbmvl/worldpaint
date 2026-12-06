@@ -422,8 +422,8 @@ un panneau vertical ferme le comble. Une empreinte trop mal remplie (moins de
 62 % du rectangle) retombe sur le toit plat.
 
 Quand le thème porte `roofs.snow` (hiver), les pans de toit et les toits plats
-se mêlent à la neige selon la part du sol à l'égout, au centre de l'emprise
-(`snowShareAt`, même limite que le sol) ; un pan trop raide la laisse glisser.
+se couvrent de neige là où le sol est tout blanc à l'égout, au centre de
+l'emprise (`snowSettledAt`), sans neige à demi dans la transition du sol ; un pan trop raide la laisse glisser.
 Flèches, clochers, coupoles et pignons verticaux gardent leur couleur.
 
 L'assise est le point le plus bas du sol relevé le long des murs (tous les 2 m,
@@ -525,7 +525,9 @@ un commerce ou une grange (`buildingPersonalityFor` n'y a rien reconnu).
 | climatiseurs | toit-terrasse d'au moins 40 m², 4 m de large | 2 à 16, un par 50 m² au plus |
 | antenne | toit-terrasse d'au moins 40 m² | une sur deux, une de plus par 300 m², 3 au plus |
 
-La cheminée ne fume pas. Le balcon —
+Une cheminée sur trois fume (`chimneySmoke` du thème, `layers/chimneySmoke.js`) :
+six bouffées douces face caméra, d'un gris sombre qui pâlit en montant, qui
+s'élargissent, se couchent sous le vent et s'effacent ; le mouvement est dans le shader. Le balcon —
 plancher et garde-corps sur trois côtés — se pose sur le pan le plus long de
 l'empreinte, sous l'égout, jamais au-dessus.
 
@@ -1052,8 +1054,8 @@ Posés seulement quand le thème les règle (`theme.furniture.snowmen` et
 
 - **Bonhomme de neige** (`snowman`, ~1,6 m) : devant une part des maisons d'un lieu
   habité (`snowmen.perHouse`) et à l'écart d'une part des places, parcs et placettes
-  de `townPlots` (`snowmen.perPlot`), seulement où `snowShareAt` dépasse 0,6 — la
-  même neige que le sol. Hors chaussée, eau, bâti.
+  de `townPlots` (`snowmen.perPlot`), seulement où le sol est tout
+  blanc (`snowSettledAt`). Hors chaussée, eau, bâti.
 - **Sapin de Noël** (`christmasTree`, ~5,5 m) : un par place ou placette dont le
   genre est dans `christmas.plotKinds`, au centre, sinon au premier point libre
   d'un cercle de 3,5 m ; avec ou sans neige. Guirlande et étoile allumées la nuit.
@@ -1126,6 +1128,7 @@ d'acier, plus sommaire, hors agglomération.
 | tracteurs | 12 animés au plus | aller-retour sur un passage de labour, 1,1 à 1,8 m/s |
 | spectateurs | 96 au plus, 24 par groupe | seulement sur demande de l'application (`world.cheer`) : rangés sur l'accotement face à la chaussée, sautillent et agitent les bras ; un groupe s'oublie à 600 m de l'observateur |
 | trains | 4 en circulation au plus, une locomotive et 3 voitures | naît à 350 m en amont de l'observateur sur une voie à moins de 500 m, roule à 22 m/s jusqu'au bout de la voie ou à 1,4 km de l'observateur |
+| fumée de cheminée | toutes les cheminées qui fument, 6 bouffées chacune | montent de 6 m et dérivent de 3,5 m sous le vent en 7 s |
 | oiseaux | 22 | dérivent entre 16 et 52 m au-dessus de l'observateur, 3 à 9 m/s |
 | montgolfières | 5 | dérivent entre 90 et 240 m au-dessus de l'observateur, 0,5 à 1,6 m/s, chacune avec ses deux couleurs propres et l'un des 5 motifs de toile (fuseaux, bandes, spirale, zigzag, damier) ; fuseaux bombés, bouche ouverte, nacelle suspendue avec brûleur (`models/balloon.js`) |
 | chauves-souris | 6, de nuit | un passage de 13 s dans 60 % des fenêtres de 40 s, en troupe à 3–9 m au-dessus de l'observateur et à moins de 10 m de lui, vol heurté |
@@ -1216,7 +1219,7 @@ bougé tout seul » :
 | tout ce qui vient du vectoriel : carte du sol, falaises, chaussées, ponts, rails, bâti, voirie, jardins, mobilier, bêtes, tracteurs, arbres | 250 m (`DECOR_STEP_M`), d'un bloc ; moins en ville, voir plus bas |
 | éclaircie du sous-bois au-delà de 150 m | 8 m |
 | cultures, semées autour de l'observateur | 10 m |
-| oiseaux, montgolfières, chauves-souris, étourneaux, hirondelles, pluie, vent | chaque image |
+| oiseaux, montgolfières, fumée de cheminée, chauves-souris, étourneaux, hirondelles, pluie, vent | chaque image |
 | lucioles, semées autour de l'observateur | 4 m |
 
 Le décor se refait toutes couches ensemble, jamais une seule : quand
@@ -1452,11 +1455,16 @@ règle le port, la largeur, les teintes de feuillage, leurs variations et
 l'écorce. Les arbres isolés du mobilier et les buissons de jardin publient
 leurs placements ; `worldComposer` les transmet au même rendu que le
 peuplement. Rotation, taille et teinte varient selon un tirage ancré au sol.
-Une variante `bare` (les feuillus d'arbre de l'hiver, mélèze compris) n'a pas de
-houppe : `models/bareCrown.js` dessine le fût, 4 à 6 charpentières et leurs
-rameaux, couleur d'écorce, dans l'enveloppe de la houppe d'été ; les niveaux
-lointains en gardent un sous-ensemble. Les buissons feuillus bas gardent un
-volume teinté.
+L'hiver, les feuillus gardent leur houppe aux teintes passées de la fin
+d'automne, et la neige se pose sur leurs faces tournées vers le ciel
+(`installFoliageSnow`, `terrain/snowCover.js`), comme sur les haies et les
+rangs de vigne, au-dessus de la ligne de neige seulement. Un feuillu sur
+`trees.bareShare` prend la variante nue que sa variante désigne (`bareTwin`,
+tirage ancré au sol) : une variante `bare` n'a pas de houppe,
+`models/bareCrown.js` y dessine le fût, 4 à 6 charpentières courbes, leurs
+branches et des rameaux fourchus, couleur d'écorce éclaircie vers les
+rameaux, dans l'enveloppe de la houppe d'été ; les niveaux lointains en gardent
+les ordres les plus gros.
 Un verger est planté d'une seule espèce, tirée par parcelle parmi les mots de
 verger de l'assolement du pays (`orchardPlantationFor`) : olivier, amandier,
 agrume ou pommier. Le pommier, qui sert aussi sans pays, porte des pommes

@@ -222,6 +222,16 @@ function shareUniforms(THREE) {
 }
 
 /**
+ * Uniforms de brouillard pour un `ShaderMaterial` qui inclut les chunks de
+ * brouillard : ceux de three plus ceux de la greffe, partagés par référence —
+ * sans eux, l'extinction par canal vaut zéro et la matière échappe au brouillard.
+ * @param {Object} THREE
+ */
+export function aerialFogUniforms(THREE) {
+  return { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...shareUniforms(THREE) };
+}
+
+/**
  * La perspective aérienne d'une scène : la greffe, et les trois couleurs à lui
  * repasser à chaque changement d'heure ou de météo.
  */

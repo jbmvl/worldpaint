@@ -54,6 +54,7 @@ import { LEVEL_GROUND } from './roadWorks.js';
 import { collectBuiltUpAreas, collectPlaceNames } from './settlement.js';
 import { installSightlineClearing, sightlineCrosses } from '../materials/sightlineClearing.js';
 import { advanceFoliageWind, setFoliageWind } from '../materials/foliageMaterial.js';
+import { installFoliageSnow } from '../terrain/snowCover.js';
 import { LabelAtlas, pushLabelQuad, labelFontPxForCellHeight, LABEL_PX_PER_M } from '../materials/labelAtlas.js';
 import {
   clipOutsideCorridor,
@@ -226,6 +227,9 @@ export class FurnitureLayer {
     this.sightline = sightline;
     this.clearingMaterial = null;
     this.foliageMaterial = createFurnitureMaterial(THREE, { foliage: true });
+    // Haies et rangs de vigne portent la neige comme les houppes.
+    const snow = bubble?.materials?.surfaceUniforms?.snow ?? null;
+    installFoliageSnow(this.foliageMaterial, snow);
     this.foliageClearingMaterial = null;
     if (sightline) {
       this.clearingMaterial = createFurnitureMaterial(THREE);
@@ -239,6 +243,7 @@ export class FurnitureLayer {
       this._sightWarm = warm;
       this.foliageClearingMaterial = createFurnitureMaterial(THREE, { foliage: true });
       installSightlineClearing(this.foliageClearingMaterial, sightline);
+      installFoliageSnow(this.foliageClearingMaterial, snow);
       this._foliageWarm = new THREE.Mesh(warm.geometry, this.foliageClearingMaterial);
       this._foliageWarm.name = 'furniture-foliage-sightline-warmup';
       this._foliageWarm.frustumCulled = false;

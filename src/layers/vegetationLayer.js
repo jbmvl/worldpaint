@@ -109,7 +109,7 @@ import { defaultTheme } from '../themes/default.js';
 import { sharesFor } from '../core/regionInterpretation.js';
 import { pickShare } from './furniturePlacement.js';
 import { poolShareAt, poolEdgeGain } from '../terrain/groundClassMap.js';
-import { snowBuriesAt, snowOrigin } from '../terrain/snowCover.js';
+import { installFoliageSnow, snowBuriesAt, snowOrigin } from '../terrain/snowCover.js';
 
 // --- Le semis : des candidats, pas une suite ------------------------------------
 /**
@@ -189,6 +189,8 @@ export const VEGETATION_BLOCKS_PER_TILE = 8;
 export const PLANTED_BLOCKS_PER_TILE = 6;
 /** Sel du tirage de l'essence d'un bosquet. */
 const GROVE_SALT = 149;
+/** Sel du tirage qui rend nu un feuillu d'hiver (`trees.bareShare`, `variant.bareTwin`). */
+const BARE_TWIN_SALT = 523;
 /** En deçà de cette part de boisé, la maille ne reçoit aucun arbre. */
 export const WOOD_SCORE_MIN = 0.22;
 /** Exposant de la courbe de densité (au-dessus de 1, creuse la différence entre lisière et sous-bois). */
@@ -763,6 +765,9 @@ export class VegetationLayer {
     this.sightline = sightline;
     installSightlineClearing(this.material, this.sightline);
     installSightlineClearing(this.understoryMaterial, this.sightline);
+    const snow = bubble?.materials?.surfaceUniforms?.snow ?? null;
+    installFoliageSnow(this.material, snow);
+    installFoliageSnow(this.understoryMaterial, snow);
     /** @type {Map<string, Object[]>} maillages du peuplement, par clé de tuile */
     this.meshes = new Map();
     /** Tuiles construites, y compris celles où rien n'a poussé (sinon reclassée à chaque image en rase campagne). @type {Set<string>} */
@@ -1234,6 +1239,8 @@ export class VegetationLayer {
     const { origin, scale } = this.bubble.frame;
     const snow = this.theme.terrain?.snow ?? null;
     const snowFrom = snow ? snowOrigin(this.bubble.frame) : null;
+    const variants = this.theme.trees.variants;
+    const bareShare = this.theme.trees.bareShare ?? 0;
     for (const item of placements) {
       if (!this.prototypes[item.variant]) continue;
       // Un buisson bas disparaît sous la neige ; arbres et grands buissons dépassent.
@@ -1241,15 +1248,17 @@ export class VegetationLayer {
       // Sous un pont, seul ce qui tient sous le tablier pousse.
       if (roads?.ceilingAt && item.y + item.height > roads.ceilingAt(item.x, item.z, item.height * item.aspect / 2)) continue;
       // Un nombre plutôt qu'une chaîne : rien à allouer par plante.
-      const id = (Math.floor((origin.x + item.x / scale) * n) * 2 ** 20 + Math.floor((origin.y + item.z / scale) * n)) * 64 + item.variant;
-      let list = groups.get(id);
-      if (!list) groups.set(id, (list = []));
-      list.push(item);
+      const twin = variants[item.variant].bareTwin;
+      const variant = twin !== undefined && randomAt(this.bubble.frame, item.x, item.z, BARE_TWIN_SALT) < bareShare ? twin : item.variant;
+      const id = (Math.floor((origin.x + item.x / scale) * n) * 2 ** 20 + Math.floor((origin.y + item.z / scale) * n)) * 64 + variant;
+      let group = groups.get(id);
+      if (!group) groups.set(id, (group = { variant, list: [] }));
+      group.list.push(item);
     }
     const meshes = [];
-    for (const list of groups.values()) {
+    for (const { variant, list } of groups.values()) {
       if (thinned) list.sort((a, b) => understoryWeight(a) - understoryWeight(b));
-      const mesh = new this.THREE.InstancedMesh(this.prototypes[list[0].variant], material, list.length);
+      const mesh = new this.THREE.InstancedMesh(this.prototypes[variant], material, list.length);
       mesh.name = name;
       mesh.castShadow = castShadow;
       mesh.receiveShadow = true; // un bois s'ombre lui-même
@@ -1260,7 +1269,7 @@ export class VegetationLayer {
         mesh.setColorAt(index, this._color);
       });
       mesh.computeBoundingSphere();
-      mesh.userData.treeVariant = list[0].variant;
+      mesh.userData.treeVariant = variant;
       mesh.userData.treeDetail = 0;
       if (thinned) {
         mesh.userData.full = list.length;

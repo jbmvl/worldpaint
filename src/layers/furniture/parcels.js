@@ -17,6 +17,7 @@ import { lngToTileX, latToTileY } from '../../core/tileMath.js';
 import { boundaryForMatrix } from '../../core/regionInterpretation.js';
 import { appendProfile, resamplePath } from '../ribbonGeometry.js';
 import { HEDGE_SAMPLE_M, appendFoliageRow, distanceAlong, hedgeFacets, hedgeStyleFor } from '../hedgeGeometry.js';
+import { appendBareVineRow } from '../vineGeometry.js';
 import { pointInAreas, ringsOf } from '../settlement.js';
 import { clipOutsideCorridor, inCorridor, pushOutsideCorridor } from '../roadCorridor.js';
 import { BARBED_WIRE_HEIGHTS, GREENHOUSE_BASE_LENGTH_M, STADIUM_PITCH_M } from '../furnitureKit.js';
@@ -558,21 +559,31 @@ export function* buildRowsSteps(layer, context, ring, centre, crop, here) {
       for (const path of layer._clipOffRoad(rowPath, { minLength: 0 })) {
         if (crop === 'vineyard') {
           const style = hedgeStyleFor('vineRow', layer.theme.furniture.hedges);
-          const lobes = appendFoliageRow(buffers.vineRow, {
-            frame,
-            foliage: style.foliage,
-            salt: style.salt,
-            path,
-            profile: layer.specs.profiles.vineRow,
-            sampleElevation,
-            lift: -FURNITURE_SINK_M,
-            // La portée tronque le rang : ses lobes suivent la grille de la parcelle.
-            start: origin + distanceAlong(rowPath, path[0]),
-          });
-          // Sous les lobes eux-mêmes : un pied posé ailleurs ne toucherait pas le feuillage.
-          for (const [n, { x, z }] of lobes.entries()) {
-            if (n >= VINE_STAKES_PER_END && n < lobes.length - VINE_STAKES_PER_END) continue;
-            layer._place(placements, 'vineStock', { x, z, limit: Infinity });
+          // La portée tronque le rang : ses lobes suivent la grille de la parcelle.
+          const start = origin + distanceAlong(rowPath, path[0]);
+          if (style.bare) {
+            const { vineWood, vineCane } = layer.theme.furniture.colors;
+            appendBareVineRow(buffers.vineRow, {
+              frame, path, foliage: style.foliage, salt: style.salt, sampleElevation,
+              trunk: vineWood, cane: vineCane, lift: -FURNITURE_SINK_M, start,
+            });
+          } else {
+            const lobes = appendFoliageRow(buffers.vineRow, {
+              frame,
+              foliage: style.foliage,
+              salt: style.salt,
+              path,
+              profile: layer.specs.profiles.vineRow,
+              sampleElevation,
+              lift: -FURNITURE_SINK_M,
+              tints: layer.theme.furniture.vineTints,
+              start,
+            });
+            // Sous les lobes eux-mêmes : un pied posé ailleurs ne toucherait pas le feuillage.
+            for (const [n, { x, z }] of lobes.entries()) {
+              if (n >= VINE_STAKES_PER_END && n < lobes.length - VINE_STAKES_PER_END) continue;
+              layer._place(placements, 'vineStock', { x, z, limit: Infinity });
+            }
           }
         } else if (crop === 'lavender') {
           // Même traitement que le rang de vigne, sur une haie plus basse et

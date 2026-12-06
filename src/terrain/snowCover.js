@@ -19,9 +19,11 @@
  * de la transition ; `steep` : pente de facette (1 − n.y) où la neige glisse ;
  * `depthM` : épaisseur du manteau là où le sol est tout blanc, sous laquelle
  * une plante disparaît ; `pathShare` : part du manteau que prend un chemin de
- * terre, qui garde une trace plus sombre que le sol.
+ * terre, qui garde une trace plus sombre que le sol ; `noise` : décalage
+ * maximal de la limite par le bruit, en fondus (0 : la limite suit la courbe
+ * de niveau).
  */
-const NO_SNOW = { lineM: 0, fadeM: 1, steep: [0.3, 0.45], strength: 0, albedo: [0, 0, 0], depthM: 0, pathShare: 0 };
+const NO_SNOW = { lineM: 0, fadeM: 1, steep: [0.3, 0.45], strength: 0, albedo: [0, 0, 0], depthM: 0, pathShare: 0, noise: 1 };
 
 /** Les réglages complets, ceux du thème par-dessus le repli. */
 export function snowLook(snow) {
@@ -44,7 +46,7 @@ export function snowOrigin(frame) {
 
 /**
  * Uniformes du manteau : `uSnowLine` (ligne, fondu, pente début, pente fin),
- * `uSnowAlbedo` (rgb, force), `uSnowOrigin` (`snowOrigin`).
+ * `uSnowAlbedo` (rgb, force), `uSnowNoise` (`noise`), `uSnowOrigin` (`snowOrigin`).
  */
 export function snowUniforms(THREE, snow) {
   const s = snowLook(snow);
@@ -52,6 +54,7 @@ export function snowUniforms(THREE, snow) {
     uSnowOrigin: { value: new THREE.Vector2() },
     uSnowLine: { value: new THREE.Vector4(s.lineM, Math.max(1, s.fadeM), s.steep[0], s.steep[1]) },
     uSnowAlbedo: { value: new THREE.Vector4(...s.albedo, s.strength) },
+    uSnowNoise: { value: s.noise },
   };
 }
 
@@ -60,17 +63,23 @@ export function setSnowUniforms(uniforms, snow) {
   const s = snowLook(snow);
   uniforms.uSnowLine.value.set(s.lineM, Math.max(1, s.fadeM), s.steep[0], s.steep[1]);
   uniforms.uSnowAlbedo.value.set(...s.albedo, s.strength);
+  uniforms.uSnowNoise.value = s.noise;
 }
 
 /**
  * `snowShare(pos, steep)` : part de neige en `pos` (scène, y en mètres
  * d'altitude), pour une facette de pente `steep` (1 − |n.y|).
- * Deux octaves de bruit de valeur décalent la limite d'au plus un fondu : elle
- * festonne au lieu de suivre une courbe de niveau.
+ * Deux octaves de bruit de valeur décalent la limite d'au plus `noise` fondus :
+ * elle festonne au lieu de suivre une courbe de niveau.
+ * `snowSettled(pos, steep)` : la même part, mais nulle tant que le sol n'est pas
+ * tout blanc à cette cote. Seul le sol se fond dans la transition ; ce qui se
+ * pose dessus (toits, chemins, glace, bourrelets, plantes ensevelies) n'y prend
+ * pas de neige à demi, qui se lirait en transparence.
  */
 export const SNOW_COVER_GLSL = `
   uniform vec4 uSnowLine;
   uniform vec4 uSnowAlbedo;
+  uniform float uSnowNoise;
   uniform vec2 uSnowOrigin;
   float snowHash(vec2 p) {
     p = mod(p, ${WRAP_CELLS}.0);
@@ -84,12 +93,21 @@ export const SNOW_COVER_GLSL = `
     return mix(mix(snowHash(i), snowHash(i + vec2(1.0, 0.0)), u.x),
                mix(snowHash(i + vec2(0.0, 1.0)), snowHash(i + vec2(1.0, 1.0)), u.x), u.y);
   }
-  float snowShare(vec3 pos, float steep) {
-    if (uSnowAlbedo.a <= 0.0) return 0.0;
+  float snowHeight(vec3 pos) {
     vec2 ground = pos.xz + uSnowOrigin;
     float n = 0.65 * snowNoise(ground / ${OCTAVES_M[0]}.0) + 0.35 * snowNoise(ground.yx / ${OCTAVES_M[1]}.0) - 0.5;
-    float height = smoothstep(-1.0, 1.0, (pos.y - uSnowLine.x) / uSnowLine.y + 2.0 * n);
-    return height * (1.0 - smoothstep(uSnowLine.z, uSnowLine.w, steep)) * uSnowAlbedo.a;
+    return smoothstep(-1.0, 1.0, (pos.y - uSnowLine.x) / uSnowLine.y + 2.0 * uSnowNoise * n);
+  }
+  float snowSlope(float steep) {
+    return (1.0 - smoothstep(uSnowLine.z, uSnowLine.w, steep)) * uSnowAlbedo.a;
+  }
+  float snowShare(vec3 pos, float steep) {
+    if (uSnowAlbedo.a <= 0.0) return 0.0;
+    return snowHeight(pos) * snowSlope(steep);
+  }
+  float snowSettled(vec3 pos, float steep) {
+    if (uSnowAlbedo.a <= 0.0) return 0.0;
+    return step(1.0, snowHeight(pos)) * snowSlope(steep);
   }
 `;
 
@@ -130,21 +148,79 @@ function snowNoise(px, py) {
 export function snowShareAt(snow, origin, x, y, z, steep = 0) {
   const s = snowLook(snow);
   if (s.strength <= 0) return 0;
+  return snowHeightAt(s, origin, x, y, z) * snowSlopeAt(s, steep);
+}
+
+/**
+ * Le pendant CPU de `snowSettled` : la part de neige de ce qui se pose sur le
+ * sol, nulle tant que le sol n'est pas tout blanc à cette cote.
+ */
+export function snowSettledAt(snow, origin, x, y, z, steep = 0) {
+  const s = snowLook(snow);
+  if (s.strength <= 0 || snowHeightAt(s, origin, x, y, z) < 1) return 0;
+  return snowSlopeAt(s, steep);
+}
+
+function snowHeightAt(s, origin, x, y, z) {
   const gx = x + origin[0], gz = z + origin[1];
   const n = 0.65 * snowNoise(gx / OCTAVES_M[0], gz / OCTAVES_M[0]) + 0.35 * snowNoise(gz / OCTAVES_M[1], gx / OCTAVES_M[1]) - 0.5;
-  const height = smoothstep(-1, 1, (y - s.lineM) / Math.max(1, s.fadeM) + 2 * n);
-  return height * (1 - smoothstep(s.steep[0], s.steep[1], steep)) * s.strength;
+  return smoothstep(-1, 1, (y - s.lineM) / Math.max(1, s.fadeM) + 2 * s.noise * n);
+}
+
+function snowSlopeAt(s, steep) {
+  return (1 - smoothstep(s.steep[0], s.steep[1], steep)) * s.strength;
 }
 
 /**
  * Une plante de `height` mètres plantée en (x, y, z) est-elle sous la neige ?
- * L'épaisseur croît avec la part de neige : les plus basses disparaissent les
- * premières, et la limite des plantes suit celle du sol.
+ * Seulement là où le sol est tout blanc (`snowSettledAt`), sous l'épaisseur
+ * `depthM`.
  * @param {Object|null} snow Tranche `terrain.snow` du thème.
  * @param {[number, number]} origin `snowOrigin(frame)`.
  */
 export function snowBuriesAt(snow, origin, x, y, z, height) {
   const s = snowLook(snow);
   if (s.strength <= 0 || s.depthM <= 0) return false;
-  return height <= snowShareAt(snow, origin, x, y, z) * s.depthM;
+  return height <= snowSettledAt(snow, origin, x, y, z) * s.depthM;
+}
+
+/** Normale (cosinus au zénith) où la neige commence à tenir, puis couvre ; part de blanc au plus. */
+const FOLIAGE_SNOW_UP = ['0.2', '0.65'];
+const FOLIAGE_SNOW_COVER = '0.88';
+
+/**
+ * La neige posée sur une masse végétale (houppes, haies, rangs de vigne) :
+ * blanche sur les faces tournées vers le ciel, là où le sol est tout blanc à
+ * sa cote (`snowSettled`). Les flancs gardent leur teinte : c'est la masse
+ * colorée sous un dessus blanc qui fait lire l'hiver. Sans neige au thème,
+ * rien n'est injecté. À installer après les matériaux d'ombre qui reprennent
+ * `onBeforeCompile`, qui n'en ont pas besoin.
+ * @param {Object} material Matériau à sommets colorés (`color_fragment`).
+ * @param {Object|null} snow Uniformes partagés du manteau (`surfaceUniforms.snow`).
+ */
+export function installFoliageSnow(material, snow) {
+  if (!snow) return;
+  const previous = material.onBeforeCompile;
+  const key = material.customProgramCacheKey.bind(material);
+  material.onBeforeCompile = (shader, renderer) => {
+    previous.call(material, shader, renderer);
+    shader.uniforms.uSnowLine = snow.line;
+    shader.uniforms.uSnowAlbedo = snow.albedo;
+    shader.uniforms.uSnowNoise = snow.noise;
+    shader.uniforms.uSnowOrigin = snow.origin;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${SNOW_COVER_GLSL}\nvarying float vFoliageSnow;`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+  vec4 snowAt = vec4(transformed, 1.0);
+  #ifdef USE_INSTANCING
+  snowAt = instanceMatrix * snowAt;
+  #endif
+  float snowUp = dot(normalize(transformedNormal), normalize(mat3(viewMatrix) * vec3(0.0, 1.0, 0.0)));
+  vFoliageSnow = snowSettled((modelMatrix * snowAt).xyz, 0.0) * smoothstep(${FOLIAGE_SNOW_UP[0]}, ${FOLIAGE_SNOW_UP[1]}, snowUp);`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec4 uSnowAlbedo;\nvarying float vFoliageSnow;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  diffuseColor.rgb = mix(diffuseColor.rgb, uSnowAlbedo.rgb, vFoliageSnow * ${FOLIAGE_SNOW_COVER});`);
+  };
+  material.customProgramCacheKey = () => `${key()}-foliage-snow`;
 }

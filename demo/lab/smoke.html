@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Banc de la fumée des cheminées</title>
+<style>html,body{margin:0;background:#9cb8d0}canvas{display:block}</style>
+<script type="importmap">
+{ "imports": { "three": "/node_modules/three/build/three.module.js" } }
+</script>
+</head>
+<body>
+<script type="module">
+/*
+ * Banc de la fumée des cheminées — un hameau de maisons (`BuildingLayer` réel)
+ * sur un sol plat, sans rue ni tuile. Piloté depuis la console ou par
+ * `scripts/smoke-shot.mjs`.
+ *
+ *   smokeLab.set({ yawDeg: 40, pitchDeg: -18, distance: 60 })
+ *   smokeLab.set({ time: 3.5 })      // secondes écoulées depuis la pose
+ *   smokeLab.set({ windDeg: 90 })    // direction du vent
+ *   smokeLab.set({ night: true })
+ *
+ * Rend le nombre de maisons bâties et de conduits qui fument.
+ */
+import * as THREE from 'three';
+import { createLocalFrame } from '/src/core/tileMath.js';
+import { BuildingLayer } from '/src/layers/buildingLayer.js';
+import { AerialFog } from '/src/environment/aerialFog.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9cb8d0);
+const aerial = new AerialFog(THREE);
+aerial.update({ skyColor: [0.6, 0.7, 0.8], sunColor: [0.6, 0.7, 0.8], sunDir: { x: 0, y: 1, z: 0 }, sunAmount: 0, whiteness: 1 });
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.5, 2000);
+const sky = new THREE.HemisphereLight(0xdde8f0, 0x6a6458, 1.6);
+scene.add(sky);
+const sun = new THREE.DirectionalLight(0xfff4e0, 1.8);
+sun.position.set(-40, 80, 30);
+scene.add(sun);
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2),
+  new THREE.MeshLambertMaterial({ color: 0x8a8a80 })
+);
+ground.position.y = -0.02;
+scene.add(ground);
+
+const frame = createLocalFrame(0, 45, 14);
+const lngLat = (x, z) => {
+  const p = frame.toLngLat(x, z);
+  return [p.lng, p.lat];
+};
+const rect = (x0, z0, x1, z1) => [[lngLat(x0, z0), lngLat(x1, z0), lngLat(x1, z1), lngLat(x0, z1), lngLat(x0, z0)]];
+
+// Une grille de 7 × 7 maisons de 8 × 11 m : assez pour qu'une part de cheminées fume.
+const houses = [];
+for (let i = -3; i <= 3; i++) {
+  for (let j = -3; j <= 3; j++) {
+    const x = i * 22 + (j % 2) * 5;
+    const z = j * 24;
+    houses.push(j % 2 ? rect(x - 4, z - 5.5, x + 4, z + 5.5) : rect(x - 5.5, z - 4, x + 5.5, z + 4));
+  }
+}
+
+const source = {
+  forEachFeature(layer, tiles, visit) {
+    if (layer === 'building') for (const ring of houses) visit({ type: 'Polygon', coordinates: ring }, { height: 5 });
+  },
+};
+const bubble = { frame, verticalScale: 1, surfaceElevationAtLocal: () => 0 };
+const layer = new BuildingLayer({ THREE, scene, bubble });
+layer.rebuild(source, [], { x: 0, z: 0 }, { roadIndex: null, builtUp: null });
+
+const state = { yawDeg: 40, pitchDeg: -18, distance: 90, targetX: 0, targetZ: 0, night: false, time: 3, windDeg: 0, fog: 0 };
+let clock = 0;
+function render() {
+  sky.intensity = state.night ? 0.08 : 1.6;
+  sun.intensity = state.night ? 0 : 1.8;
+  scene.background.set(state.night ? 0x0b1020 : 0x9cb8d0);
+  // Brouillard du monde (perspective aérienne), densité FogExp2 ; 0 l'ôte.
+  scene.fog = state.fog > 0 ? new THREE.FogExp2(scene.background.getHex(), state.fog) : null;
+  layer.setWindDirection((state.windDeg * Math.PI) / 180);
+  layer.setNight(state.night ? 1 : 0);
+  layer.advance(state.time - clock);
+  clock = state.time;
+  const yaw = (state.yawDeg * Math.PI) / 180;
+  const pitch = (state.pitchDeg * Math.PI) / 180;
+  const d = state.distance;
+  camera.position.set(
+    state.targetX + Math.sin(yaw) * Math.cos(pitch) * -d,
+    -Math.sin(pitch) * d,
+    state.targetZ + Math.cos(yaw) * Math.cos(pitch) * d
+  );
+  camera.lookAt(state.targetX, 4, state.targetZ);
+  renderer.render(scene, camera);
+  const puffs = layer.smoke.geometry?.instanceCount ?? 0;
+  return { built: layer.count, smoking: puffs / layer.smoke.look.puffs };
+}
+
+window.smokeLab = {
+  set(options = {}) {
+    Object.assign(state, options);
+    return render();
+  },
+  state,
+  layer,
+};
+window.smokeLabReady = true;
+render();
+</script>
+</body>
+</html>

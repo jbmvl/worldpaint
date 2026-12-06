@@ -122,10 +122,20 @@ Bancs sans réseau, pilotables depuis la console ou par script. Règles d'emploi
   commerces en pignon, en long pan ou sans rue devant ;
   `shopLab.set({ yawDeg, pitchDeg, distance, night, building })`, ou
   `node scripts/shop-shot.mjs <dossier> '<réglages JSON>'`.
+- `demo/lab/smoke.html` — un hameau de maisons (`BuildingLayer` réel) sur un
+  sol plat, pour la fumée des cheminées ; `smokeLab.set({ yawDeg, pitchDeg,
+  distance, targetX, targetZ, time, windDeg, night, fog })` (`fog` : densité
+  du brouillard aérien, 0 sans) rend le nombre de maisons et de conduits qui fument, ou
+  `node scripts/smoke-shot.mjs <dossier> '<réglages JSON>'`.
 - `demo/lab/trees.html` — les silhouettes du catalogue en volume, une à une
   (`treesLab.set({ variant, angle })`) ou par essence ; `&saison=hiver` dans
   l'adresse ; `node scripts/trees-shot.mjs <dossier> '<réglages JSON>' [hiver]`,
   où `eye` et `at` posent la caméra (palmes, frondes, touffes vues de près).
+- `demo/lab/tree-board.html` — la planche : chaque silhouette du catalogue en
+  été, automne, hiver et sous la neige côte à côte (plus le jumeau nu d'hiver
+  quand il existe), titrée des essences et vergers qui la
+  portent (`?variants=0,5&cols=2&cell=320` pour un sous-ensemble de près) ;
+  `node scripts/tree-board-shot.mjs <fichier.png> ['<paramètres>']`.
 - `demo/lab/forest.html` — une forêt pleine de neuf tuiles semée par la vraie
   `VegetationLayer` (peuplement et sous-étage) ; `forestLab.set({ wood, view,
   x, trees })` (`view: 'lisiere'` : le bois vu d'un pré ; `?essences=` : les
@@ -135,7 +145,7 @@ Bancs sans réseau, pilotables depuis la console ou par script. Règles d'emploi
   une route sinueuse, avec une lisière entre deux cultures ;
   `cropLab.set({ crop, next, height, pitchDeg })` dans la console.
 - `demo/lab/hedge.html` — haies et une parcelle de vigne sur un sol plat, bâtis par
-  `FurnitureLayer` et `buildRows`, avec des buissons témoins ; `?nuit`, `?saison=automne` ; `hedgeLab.set({ x, y, z, lookX, lookY, lookZ })`.
+  `FurnitureLayer` et `buildRows`, avec des buissons témoins ; `?nuit`, `?saison=automne|hiver` ; `hedgeLab.set({ x, y, z, lookX, lookY, lookZ })`.
 - `demo/lab/verge.html` — un champ plat traversé par une route droite et sa
   haie de bas-côté, avec la vraie `CropLayer` et la vraie `VergeStrips` ;
   `vergeLab.set({ crop, hedge, lookDeg, pitchDeg, height, x })` dans la console.

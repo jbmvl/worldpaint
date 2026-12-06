@@ -13,6 +13,7 @@
  * comme celles de l'été.
  */
 
+import { srgb } from '../core/color.js';
 import { defaultTheme } from './default.js';
 import { winterTheme } from './winter.js';
 
@@ -98,6 +99,15 @@ const cropStages = {
   wheat: [['coverCrop', 2 / 3], ['wheatSprouts', 1 / 3]],
 };
 
+// La vigne dorée, et par plages le rouge des cépages noirs : elle vire avant
+// les haies et plus franchement qu'elles.
+const furnitureColors = {
+  ...defaultTheme.furniture.colors,
+  vineLeafDeep: srgb('#8a7428'),
+  vineLeaf: srgb('#ad9233'),
+  vineLeafLight: srgb('#c2a645'),
+};
+
 // Facteurs sur le feuillage des haies, par plage : vert olive, vert éteint,
 // jaune terne, et quelques touches orangées. Des citrouilles dans les petites
 // parcelles au ras du sol, à moins de quarante mètres de la route.
@@ -109,6 +119,12 @@ const furniture = {
     [[0.95, 0.95, 0.8], 0.2],
     [[1.5, 1.22, 0.45], 0.3],
     [[1.85, 0.95, 0.32], 0.15],
+  ],
+  colors: furnitureColors,
+  vineTints: [
+    [[1, 1, 1], 0.55],
+    [[1.08, 0.82, 0.6], 0.25],
+    [[1.25, 0.55, 0.45], 0.2],
   ],
 };
 

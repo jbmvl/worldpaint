@@ -230,6 +230,7 @@ function treadGround(material, tread, ground) {
     if (snow) {
       shader.uniforms.uSnowLine = snow.line;
       shader.uniforms.uSnowAlbedo = snow.albedo;
+      shader.uniforms.uSnowNoise = snow.noise;
       shader.uniforms.uSnowOrigin = snow.origin;
     }
     shader.vertexShader = shader.vertexShader
@@ -246,7 +247,7 @@ int treadKind = int(groundKind > 0.5 ? groundKind : uUnclassified) - 1;
 vTrodden = TRODDEN_SELF[treadKind] > 0.5
   ? min(uSurfaceAlbedo[treadKind] * uTread, vec3(1.0))
   : uSurfaceAlbedo[${ground.bare}];${snow ? `
-vTrodden = mix(vTrodden, uSnowAlbedo.rgb, snowShare((modelMatrix * vec4(transformed, 1.0)).xyz, 0.0) * ${snow?.pathShare.toFixed(2)});` : ''}`);
+vTrodden = mix(vTrodden, uSnowAlbedo.rgb, snowSettled((modelMatrix * vec4(transformed, 1.0)).xyz, 0.0) * ${snow?.pathShare.toFixed(2)});` : ''}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vTrodden;')
       .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vTrodden;');

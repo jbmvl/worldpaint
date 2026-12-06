@@ -248,9 +248,9 @@ export const TREE_VARIANTS = [
   // Pin parasol, pin d'Alep : un fût nu, une cime large et plate.
   { aspect: 1.05, kind: 'broadleaf', hue: { r: 0.42, g: 0.9, b: 0.4 }, trunk: 0.07, crownBase: 0.72, spread: 0.42,
     volume: { trunkHeight: .78, crownY: .84, spread: 1.45, rise: .42, colorVariation: .05 }, bark: [.3, .17, .1] },
-  // Pin maritime : un long fût brun-rouge, une cime haute, étroite et sombre.
-  { aspect: 0.55, kind: 'broadleaf', hue: { r: 0.4, g: 0.86, b: 0.42 }, trunk: 0.055, crownBase: 0.8, spread: 0.26,
-    volume: { trunkHeight: .8, crownY: .85, spread: 1.05, rise: .38, lobes: 5, colorVariation: .06 }, bark: [.34, .17, .1] },
+  // Pin maritime : un long fût brun-rouge, une cime haute et sombre en plateaux étagés.
+  { aspect: 0.55, kind: 'pine', hue: { r: 0.4, g: 0.86, b: 0.42 }, trunk: 0.055, crownBase: 0.8, spread: 0.26,
+    volume: { trunkHeight: .88, crownY: .9, crownDepth: .3, spread: 1.1, lobes: 5, colorVariation: .06 }, bark: [.34, .17, .1] },
   // La bruyère d'une lande : un coussin bas et large, fleuri sur le dessus.
   { kind: 'heather', hue: { r: 0.6, g: 0.9, b: 0.5 }, trunk: 0, crownBase: 1, spread: 0.5,
     heightM: [0.25, 0.55], aspect: 2.2, volume: { tipColor: [.3, .07, .26] } },
@@ -280,8 +280,8 @@ export const TREE_VARIANTS = [
   { aspect: 0.5, kind: 'broadleaf', hue: { r: 0.42, g: 0.84, b: 0.36 }, trunk: 0.055, crownBase: 0.6, spread: 0.24,
     volume: { crownY: .66, spread: .7, rise: 1.4, lobes: 5, lobeSize: .92, colorVariation: .05 }, bark: [.14, .12, .1] },
   // Pin sylvestre : un fût orange en haut, une cime bleu-vert en quelques bouquets.
-  { aspect: 0.6, kind: 'broadleaf', hue: { r: 0.36, g: 0.84, b: 0.54 }, trunk: 0.05, crownBase: 0.78, spread: 0.28,
-    volume: { trunkHeight: .78, crownY: .83, spread: 1.15, rise: .5, lobes: 4, lobeSize: .9, colorVariation: .07 }, bark: [.55, .25, .09] },
+  { aspect: 0.6, kind: 'pine', hue: { r: 0.36, g: 0.84, b: 0.54 }, trunk: 0.05, crownBase: 0.78, spread: 0.28,
+    volume: { trunkHeight: .86, crownY: .9, crownDepth: .26, spread: 1.25, lobes: 4, colorVariation: .07 }, bark: [.55, .25, .09] },
   // Lentisque, arbousier, chêne vert en cépée : l'amas sombre et luisant d'un
   // maquis fermé, plus large que haut, lobes jointifs.
   { kind: 'maquisClump', hue: { r: 0.58, g: 0.82, b: 0.32 }, trunk: 0, crownBase: 1, spread: 0.5,
@@ -1362,6 +1362,26 @@ export const PUMP_CLEARANCE_M = 1.1;
  * Plafonné en mètres pour cette raison.
  */
 export const ROOF_PITCH = 0.55;
+
+/**
+ * Fumée des cheminées de toit (`layers/chimneySmoke.js`) : la part des
+ * cheminées qui fument, le gris des bouffées (dense à la sortie, plus pâle en
+ * se diluant), leur opacité, combien par conduit, leur durée de vie, la
+ * hauteur, la dérive et la largeur (naissance, fin) qu'elles atteignent, et ce
+ * que la nuit leur retire de clarté.
+ */
+export const CHIMNEY_SMOKE = {
+  share: 1 / 3,
+  dark: srgb('#55524f'),
+  light: srgb('#8c8985'),
+  opacity: 0.8,
+  puffs: 6,
+  lifeS: 7,
+  riseM: 6,
+  driftM: 3.5,
+  sizeM: [0.6, 2.4],
+  nightDim: 0.7,
+};
 export const ROOF_MAX_RISE_M = 4.2;
 /**
  * Ce que vaut chaque mot de `region.roofPitch`, en facteur de la pente de la
@@ -1967,6 +1987,8 @@ export const FURNITURE_COLORS = {
 
   // --- Cultures ------------------------------------------------------------
   vineWood: srgb('#6b5540'),
+  // Le bois de l'année, plus clair et plus roux que le vieux bois : il ne se voit que taillé (`hedges.vineRow.bare`).
+  vineCane: srgb('#9c7a58'),
   // Vert olive de la vigne, plus jaune que celui des haies : un vignoble ne
   // doit pas se lire comme un bocage.
   vineLeafDeep: srgb('#637131'),
@@ -2143,6 +2165,7 @@ export const defaultTheme = Object.freeze({
    * La limite d'altitude est celle du sol (`terrain.snow`).
    */
   roofs: { pitch: ROOF_PITCH, maxRiseM: ROOF_MAX_RISE_M, pitchFactors: ROOF_PITCH_FACTORS, snow: null },
+  chimneySmoke: CHIMNEY_SMOKE,
   windows: {
     widthM: WINDOW_WIDTH_M,
     heightM: WINDOW_HEIGHT_M,
@@ -2187,7 +2210,7 @@ export const defaultTheme = Object.freeze({
   lightWorks: LIGHT_WORKS,
   streets: STREET_LOOK,
   water: { waterways: WATERWAY_CLASSES, riparianBufferM: RIPARIAN_BUFFER_M, steps: WATER_STEPS },
-  furniture: { placeNameSign: PLACE_NAME_SIGN, colors: FURNITURE_COLORS, hedges: HEDGE_SHAPES, hedgeTints: null, pumpkins: null, snowmen: null, christmas: null, christmasMarket: null, lighthouse: LIGHTHOUSE_LIGHT, radioMast: RADIO_MAST, obstacleLight: OBSTACLE_LIGHT, ghost: CEMETERY_GHOST },
+  furniture: { placeNameSign: PLACE_NAME_SIGN, colors: FURNITURE_COLORS, hedges: HEDGE_SHAPES, hedgeTints: null, vineTints: null, pumpkins: null, snowmen: null, christmas: null, christmasMarket: null, lighthouse: LIGHTHOUSE_LIGHT, radioMast: RADIO_MAST, obstacleLight: OBSTACLE_LIGHT, ghost: CEMETERY_GHOST },
   volcanoes: VOLCANO_FIRE,
   floodlight: LANDMARK_FLOODLIGHT,
   life: LIFE_COLORS,

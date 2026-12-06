@@ -223,8 +223,7 @@ export function labelForMeshName(name) {
     const kind = name.slice(6);
     return LABEL_FAUNA[kind] || `bête (${kind})`;
   }
-  // Arbres : le peuplement est plus parlant que la tuile, et il est déduit du
-  // lieu — c'est `labelForObject` qui le complète, faute de position ici.
+  // La plante se nomme par sa silhouette et son lieu : `rename` le complète.
   if (name.startsWith('vegetation-')) return 'arbres';
   if (name.startsWith('terrain-')) return `terrain ${name.slice(8)}`;
 
@@ -303,21 +302,75 @@ export const LABEL_TREE_SPECIES = {
   palm: 'palmier',
 };
 
+/** Nom français d'une silhouette de `trees.variants` (`kind`), quand aucune essence du lieu ne la porte. */
+export const LABEL_PLANT_KINDS = {
+  broadleaf: 'feuillu',
+  column: 'arbre en colonne',
+  conifer: 'conifère',
+  pine: 'pin',
+  apple: 'pommier',
+  palm: 'palmier',
+  bushy: 'arbuste',
+  bramble: 'ronce',
+  lowShrub: 'arbrisseau',
+  gorse: 'ajonc',
+  thornyScrub: 'buisson épineux',
+  fern: 'fougère',
+  marram: 'oyat',
+  heather: 'bruyère',
+  maquisClump: 'touffe de maquis',
+  broom: 'genêt',
+  tussock: 'touffe d’herbe haute',
+};
+
+/**
+ * Nom de la plante elle-même, par sa silhouette (`variant`). Un arbre du
+ * peuplement ou planté prend le nom des essences du lieu qui la portent
+ * (`region.trees`, à défaut `trees.defaultSpecies`) ; une silhouette partagée
+ * nomme toutes ses essences. Le sous-étage tire dans ses propres silhouettes,
+ * qui ne sont pas des essences : il est nommé par sa forme. Fonction pure.
+ *
+ * @param {number} variant Indice dans `trees.variants`.
+ * @param {Object} trees Tranche `theme.trees`.
+ * @param {Object|null} [region]
+ * @param {boolean} [understory]
+ */
+export function labelForPlant(variant, trees, region = null, understory = false) {
+  const kind = trees?.variants?.[variant]?.kind;
+  const fallback = LABEL_PLANT_KINDS[kind] || kind || 'plante';
+  if (understory) return fallback;
+  const species = trees?.species ?? {};
+  const known = (list) => (Array.isArray(list) ? list.filter((word) => species[word]) : []);
+  const words = known(region?.trees).length ? known(region?.trees) : known(trees?.defaultSpecies);
+  const bearing = words.filter((word) => species[word].variants?.includes(variant));
+  return bearing.length ? bearing.map((word) => LABEL_TREE_SPECIES[word] || word).join(' ou ') : fallback;
+}
+
 /**
  * Nom lisible d'un bois : son peuplement (`vegetationLayer.forestTypeAt`) et
  * l'essence qui le domine (`forestSpeciesAt`), puis les autres essences du
- * pays qui l'accompagnent. L'arbre isolé n'est pas identifiable, le bois l'est.
+ * pays qui l'accompagnent. Il dit où pousse une plante, pas ce qu'elle est.
  */
-export function labelForForestType(type, species = null, region = null) {
-  if (!type?.name) return 'arbres';
+export function labelForStand(type, species = null, region = null) {
+  if (!type?.name) return 'bois';
   const name = (word) => LABEL_TREE_SPECIES[word] || word;
-  if (!species) return `arbres — ${type.name}`;
+  if (!species) return type.name;
   const dominant = name(species);
   const of = /^[aeiouéèêâîôû]/i.test(dominant) ? `d'${dominant}` : `de ${dominant}`;
   const others = (Array.isArray(region?.trees) ? region.trees : []).filter((word) => word !== species);
   return others.length
-    ? `arbres — ${type.name} ${of} (avec ${others.map(name).join(', ')})`
-    : `arbres — ${type.name} ${of}`;
+    ? `${type.name} ${of} (avec ${others.map(name).join(', ')})`
+    : `${type.name} ${of}`;
+}
+
+/**
+ * Étiquette d'une plante : ce qu'elle est, puis où elle pousse — dans un bois
+ * (`stand`, de `labelForStand`), en sous-bois, ou hors bois (`stand` nul).
+ * Fonction pure.
+ */
+export function labelForVegetation(plant, { stand = null, understory = false } = {}) {
+  if (!stand) return `${plant} — hors bois`;
+  return understory ? `${plant} — sous-bois, ${stand}` : `${plant} — ${stand}`;
 }
 
 /** Nom lisible d'une culture. */
@@ -499,8 +552,9 @@ export function nearestVertex(mesh, eye, maxSamples = LABEL_SAMPLES_PER_MESH) {
  * @param {Set<string>} [options.skip] Noms à ne pas traverser (branche
  *        entière écartée) : ce qui s'étiquette autrement, et ce que
  *        l'application a ajouté à la scène.
- * @param {Function} [options.rename] `(name, point) => string` — dernier mot
- *        sur le texte, pour ce qui dépend du lieu (le peuplement d'un bois).
+ * @param {Function} [options.rename] `(name, point, object) => string` — dernier
+ *        mot sur le texte, pour ce que le nom seul ne dit pas (la plante d'une
+ *        silhouette, le bois où elle pousse).
  * @returns {Array<{id:string, text:string, x:number, y:number, z:number, distance:number}>}
  */
 export function collectSceneLabels({
@@ -529,7 +583,7 @@ export function collectSceneLabels({
           if (d2 <= radius2) {
             out.push({
               id: `mesh:${object.name}:${object.id ?? out.length}`,
-              text: rename ? rename(object.name, point) || text : text,
+              text: rename ? rename(object.name, point, object) || text : text,
               source: sourceForMeshName(object.name),
               x: point.x,
               y: point.y,

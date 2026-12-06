@@ -245,7 +245,7 @@ et `time` permettent de reproduire une vue depuis `waterLab.set()`.
 ### La glace
 
 Quand le thème porte `terrain.ice` (hiver), l'eau du sol gèle là où la neige tient
-à sa cote (`terrain/iceCover.js` : `snowShare` à pente nulle, seuil resserré). La
+à sa cote (`terrain/iceCover.js` : `snowSettled` à pente nulle). La
 carte des matières ne distingue pas un lac d'une rivière : la règle ne lit que
 la cote, donc lacs, étangs, flaques **et** rivières au-dessus de la limite des
 neiges sont pris ; la mer, à zéro, ne l'est jamais. La glace est mate (albédo
@@ -398,14 +398,18 @@ altitude lue par le CPU ne la connaît.
 
 La part de neige (`terrain/snowCover.js`) vient de l'altitude et de la pente,
 au GLSL pour le sol (bulle et lointain) et au CPU (`snowShareAt`) pour ce qui
-est dessiné à part. Ce qui prend la couleur du sol à la pose le lit au CPU : le
+prend la couleur du sol. Seul le sol se fond dans la transition : ce qui se
+pose dessus — toits, chemins de terre, glace, bourrelets, bonshommes, plantes
+ensevelies — lit `snowSettled`/`snowSettledAt`, nulle tant que le sol n'est
+pas tout blanc à sa cote, pour ne jamais porter de neige à demi. Ce qui prend la couleur du sol à la pose le lit au CPU : le
 dos de la falaise de déblai (`groundAlbedoAt(kind, x, z, y)`). Ce qui est bas
-disparaît sous l'épaisseur du manteau (`terrain.snow.depthM`, `snowBuriesAt`) :
+disparaît sous l'épaisseur du manteau là où le sol est tout blanc
+(`terrain.snow.depthM`, `snowBuriesAt`) :
 buissons de jardin et rangs de lavande ; arbres et grands buissons dépassent.
 Les parois trop raides pour retenir la neige restent à nu, talus compris.
 Les chaussées revêtues sont déneigées ; les chemins de terre (track, path,
 steps) ne le sont pas : leur couleur de sommet (`treadGround`, `roadNetwork.js`)
-vire au blanc selon la part de neige du sol, sur les uniformes de la bulle.
+vire au blanc là où le sol est tout blanc, sur les uniformes de la bulle.
 
 ## Ce qui n'est pas lu, et ce que ça donne à l'écran
 

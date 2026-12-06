@@ -33,7 +33,7 @@ import { GenerationMetrics } from './inspect/generationMetrics.js';
  * chaussées, compte de bâtiments, emprise ferroviaire, lieux nommés) →
  * arbres (reçoivent aussi les plantations publiées par mobilier et jardins ;
  * une tuile semée hors de portée de l'index des chaussées se resème quand il
- * va jusqu'à elle) → cultures → cheminées, bêtes et tracteurs (publiés par
+ * va jusqu'à elle) → cultures → dortoirs, bêtes et tracteurs (publiés par
  * le mobilier et le bâti, animés par `lifeLayer`, `faunaLayer` et
  * `tractorLayer`).
  *
@@ -1109,6 +1109,7 @@ export class WorldComposer {
     this.crops.advance(delta);
     if (!this._building) this.crops.update(at.x, at.z);
     this.life.advance(delta, at, this._lifeGround);
+    this.buildings.advance(delta);
     // La position sert à `faunaLayer` pour n'oublier une traversée déclenchée
     // qu'une fois l'observateur passé au large, et pour faire fuir une bête
     // marquée `flee` qui le voit approcher ; l'échantillonnage du relief lui
@@ -1192,6 +1193,7 @@ export class WorldComposer {
     this.furniture.setWindDirection(direction, force);
     this.life.setWindDirection(direction);
     this.tractors.setWindDirection(direction);
+    this.buildings.setWindDirection(direction);
   }
 
   /**

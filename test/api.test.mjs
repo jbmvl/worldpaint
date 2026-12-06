@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 
 import * as api from '../src/index.js';
 import { defaultTheme } from '../src/themes/default.js';
-import { World, createWorld, DEFAULT_VIEW } from '../src/world.js';
+import { World, createWorld, DEFAULT_VIEW, SHADOW_LEAD_M } from '../src/world.js';
 import { RoadIndex } from '../src/layers/roadGraph.js';
 import {
   publishFountains,
@@ -502,7 +502,7 @@ test('le lieu publie la région du décor et son biome', () => {
   assert.deepEqual(world.place, { id: 'etna', name: 'Etna', biome: 'dry_scrub' });
 });
 
-test('sans point d’ombre, la boîte se pose sur la caméra', () => {
+test('sans point d’ombre, la boîte se pose devant la caméra, à l’horizontale', () => {
   const composer = fakeComposer();
   let shadow = null;
   const environment = {
@@ -518,8 +518,12 @@ test('sans point d’ombre, la boîte se pose sur la caméra', () => {
   };
   const world = new World({ composer, environment, elevation: null, ownsElevation: false });
   const position = { x: 5, y: 6, z: 7 };
-  world.updateSky({ camera: { position }, date: new Date(0), lng: 0, lat: 0 });
-  assert.equal(shadow, position);
+  // Caméra tournée vers l’est (-z local → +x monde) et penchée vers le sol.
+  const elements = [0, 0, 1, 0, 0, 1, 0, 0, -0.8, 0.6, 0, 0, 0, 0, 0, 1];
+  world.updateSky({ camera: { position, matrixWorld: { elements } }, date: new Date(0), lng: 0, lat: 0 });
+  assert.equal(shadow.x, 5 + SHADOW_LEAD_M);
+  assert.equal(shadow.y, 6);
+  assert.equal(shadow.z, 7);
 });
 
 test('dispose ne libère le relief que s’il nous appartient', () => {

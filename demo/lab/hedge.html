@@ -21,7 +21,7 @@
  *
  *   hedgeLab.set({ x: 0, y: 1.7, z: 12, lookX: 0, lookZ: -20 })
  *
- * `?saison=automne` : la tranche d'automne (`themes/autumn.js`).
+ * `?saison=automne|hiver` : la tranche de la saison (`themes/autumn.js`, `themes/winter.js`).
  */
 import * as THREE from 'three';
 import { FurnitureLayer } from '/src/layers/furnitureLayer.js';
@@ -29,6 +29,7 @@ import { createFurnitureMaterial, furnitureSpecsFor } from '/src/layers/furnitur
 import { createProfileBuffer } from '/src/layers/ribbonGeometry.js';
 import { resolveTheme } from '/src/themes/theme.js';
 import { autumnTheme } from '/src/themes/autumn.js';
+import { winterTheme } from '/src/themes/winter.js';
 import { buildRows } from '/src/layers/furniture/parcels.js';
 import { treePrototype } from '/src/models/treeKit.js';
 import { createFoliageMaterial } from '/src/materials/foliageMaterial.js';
@@ -57,7 +58,7 @@ scene.add(
 );
 
 const layer = Object.create(FurnitureLayer.prototype);
-const theme = resolveTheme(new URLSearchParams(location.search).get('saison') === 'automne' ? autumnTheme : null);
+const theme = resolveTheme({ automne: autumnTheme, hiver: winterTheme }[new URLSearchParams(location.search).get('saison')] ?? null);
 layer.theme = theme;
 layer.specs = furnitureSpecsFor(theme.furniture.colors);
 layer.bubble = { frame: createLocalFrame(-0.145, 47.131, 15) };

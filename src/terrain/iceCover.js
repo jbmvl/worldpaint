@@ -3,13 +3,13 @@
  *
  * La carte des matières ne distingue pas un lac d'une rivière ou de la mer
  * (une seule matière `water`) : la règle est donc posée sur la cote seule.
- * L'eau du sol gèle où `snowShare` (pente nulle) dit neige, c'est-à-dire
- * au-dessus de la limite des neiges ; la mer, à zéro, n'y est jamais, et une
+ * L'eau du sol gèle où `snowSettled` (pente nulle) dit neige, c'est-à-dire
+ * là où le sol est tout blanc à sa cote ; la mer, à zéro, n'y est jamais, et une
  * rivière de montagne à cette hauteur est le plus souvent prise elle aussi.
  * La bulle et le lointain lisent les mêmes uniformes et le même seuil.
  * Réglages : `terrain.ice` du thème, `null` hors hiver (chemin inchangé).
  */
-import { snowShareAt } from './snowCover.js';
+import { snowSettledAt } from './snowCover.js';
 
 /** Part de neige (pente nulle) où la glace commence et celle où elle est prise. */
 export const ICE_EDGE = [0.35, 0.65];
@@ -36,7 +36,7 @@ export const ICE_COVER_GLSL = `
   uniform vec4 uIceLook;
   float iceShare(vec3 pos) {
     if (uIceAlbedo.a <= 0.0) return 0.0;
-    return smoothstep(${ICE_EDGE[0]}, ${ICE_EDGE[1]}, snowShare(pos, 0.0));
+    return smoothstep(${ICE_EDGE[0]}, ${ICE_EDGE[1]}, snowSettled(pos, 0.0));
   }
 `;
 
@@ -51,5 +51,5 @@ const smoothstep = (a, b, v) => {
  */
 export function iceShareAt(snow, ice, origin, x, y, z) {
   if (!ice) return 0;
-  return smoothstep(ICE_EDGE[0], ICE_EDGE[1], snowShareAt(snow, origin, x, y, z, 0));
+  return smoothstep(ICE_EDGE[0], ICE_EDGE[1], snowSettledAt(snow, origin, x, y, z, 0));
 }

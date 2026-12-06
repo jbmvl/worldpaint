@@ -6,7 +6,7 @@
  * Tout est réglé par le thème (`furniture.snowmen`, `furniture.christmas`,
  * `null` par défaut : rien n'est posé). Les deux familles sont indépendantes :
  * les décorations de Noël se posent avec ou sans neige, le bonhomme de neige
- * seulement là où le sol en porte (`snowShareAt`, la même source que le
+ * seulement là où le sol est tout blanc (`snowSettledAt`, la même source que le
  * terrain — aucun seuil d'altitude n'est réinventé ici).
  *
  * Chaque tirage dérive de la position au sol quantifiée (`randomAt`) ; les
@@ -14,7 +14,7 @@
  * coupe au loin, et un plafond atteint ne fait que ne plus poser.
  */
 import { randomAt } from '../../core/groundSeed.js';
-import { snowOrigin, snowShareAt } from '../../terrain/snowCover.js';
+import { snowOrigin, snowSettledAt } from '../../terrain/snowCover.js';
 import { nearestNamedPlace } from '../settlement.js';
 import { FURNITURE_LIMITS, PLANTED_TREE } from './catalog.js';
 import { PET_DOORSTEP_M, PET_PLACE_REACH_M, insideAnyHouse } from './domesticFauna.js';
@@ -40,7 +40,7 @@ const SNOWMAN_SPOT_TRIES = 4;
 
 /** Vrai si le sol porte assez de neige pour un bonhomme. Fonction pure. */
 export function snowmanAllowed(snow, origin, x, y, z) {
-  return snowShareAt(snow, origin, x, y, z) > SNOWMAN_SNOW_MIN;
+  return snowSettledAt(snow, origin, x, y, z) > SNOWMAN_SNOW_MIN;
 }
 
 /** Vrai si le lampadaire posé en (x, z) porte l'étoile : un sur `every`, tiré sur sa position. Fonction pure. */

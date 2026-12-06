@@ -5,6 +5,8 @@
  * Les niveaux lointains échantillonnent les mêmes lobes et gardent le repère
  * normalisé du volume complet ; aucun nouveau tirage ne déplace une houppe.
  * Une variante `bare` (hiver) n'a pas de lobes : sa ramure vient de `bareCrown.js`.
+ * Un pin (`pine`) étage ses lobes en plateaux aplatis le long du haut du fût,
+ * chacun porté par sa branche : au même budget qu'une houppe ronde.
  */
 import { Kit, seededUnit } from './kit.js';
 import { defaultTheme } from '../themes/default.js';
@@ -20,6 +22,7 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
   const leaf = look.leaf.map((v,i) => v * [hue.r,hue.g,hue.b][i]);
   const column = variant.kind === 'column';
   const conifer = variant.kind === 'conifer';
+  const pine = variant.kind === 'pine';
   const bush = variant.kind === 'bushy' || variant.heightM;
   const fronds = ['fern', 'marram', 'tussock', 'palm'].includes(variant.kind);
   const trunk = bush ? .18 : conifer ? .23 : column ? .3 : .4;
@@ -74,17 +77,32 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
   } else {
     const lobes = profile.lobes ?? (column ? 3 : 5);
     for (let j=0; j<lobes; j++) {
-      const angle = j * 2.4;
-      const radius = (column ? .09 : j ? .22 : .04) * (profile.spread ?? 1);
-      const cx = Math.cos(angle)*radius;
-      const cz = Math.sin(angle)*radius;
-      // Peuplier : houppe haute sur fût nu, plus large au-dessus du milieu et à
-      // cime ronde ; effilée jusqu'au sol, elle se lirait en cyprès.
-      const cy = column ? .6+j*.15 : (profile.crownY ?? (bush ? .3 : .62)) + (j ? random()*.1 : .1);
-      // Des lobes petits devant leur écart laissent passer le jour (bouleau, olivier).
       const size = profile.lobeSize ?? 1;
-      const rx = (column ? [.2, .26, .22][j] : j ? .25 : .32) * size;
-      const ry = (column ? .2 : j ? .25 : .27) * (profile.rise ?? 1) * size;
+      let cx, cy, cz, rx, ry;
+      if (pine) {
+        // Plateaux : le plus haut au-dessus du fût, les autres descendent de
+        // `crownDepth` en s'écartant ; c'est le vide entre eux qui fait le pin.
+        const depth = j ? (j - .5 + random() * .6) / (lobes - 1) : 0;
+        const angle = j * 2.4 + (random() - .5) * .8;
+        const radius = j ? (.14 + .16 * depth) * (profile.spread ?? 1) : 0;
+        cx = Math.cos(angle) * radius;
+        cz = Math.sin(angle) * radius;
+        cy = (profile.crownY ?? .9) - (profile.crownDepth ?? .25) * depth;
+        rx = (j ? .15 + random() * .06 : .17) * size;
+        ry = rx * .32 * (profile.rise ?? 1);
+      } else {
+        const angle = j * 2.4;
+        const radius = (column ? .05 : j ? .22 : .04) * (profile.spread ?? 1);
+        cx = Math.cos(angle)*radius;
+        cz = Math.sin(angle)*radius;
+        // Peuplier : houppe haute sur fût nu, plus large au-dessus du milieu et à
+        // cime ronde ; effilée jusqu'au sol, elle se lirait en cyprès. Des lobes
+        // allongés qui se recouvrent de moitié font un fuseau, pas une pile de boules.
+        cy = column ? .58+j*.14 : (profile.crownY ?? (bush ? .3 : .62)) + (j ? random()*.1 : .1);
+        // Des lobes petits devant leur écart laissent passer le jour (bouleau, olivier).
+        rx = (column ? [.17, .21, .15][j] : j ? .25 : .32) * size;
+        ry = (column ? [.24, .27, .22][j] : j ? .25 : .27) * (profile.rise ?? 1) * size;
+      }
       const segments=7, rings=4;
       const points=[];
       const lacet = random() * Math.PI * 2;
@@ -135,7 +153,11 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
         }
       }
       // Les charpentières ne se voient que de près : les niveaux lointains n'en ont pas.
-      if(variant.trunk > 0 && !column && !profile.fork && j>0) branch(kit, trunk, cy, cz, .025, bark);
+      if (pine && j > 0) limb(kit, cy - (profile.crownDepth ?? .25) * .35, cx, cy, cz, .03, bark);
+      else if(variant.trunk > 0 && !column && !pine && !profile.fork && j>0) {
+        // Partie du haut du fût : plus bas, une charpentière presque droite doublerait le tronc.
+        limb(kit, Math.min(Math.max(trunk, (profile.trunkHeight ?? .7) - .12), cy - .05), cx, cy, cz, .025, bark);
+      }
     }
   }
   // Même boîte pour la projection et le volume, sans rognage de la houppe.
@@ -300,10 +322,11 @@ function fanFrond(target, frond, level) {
   }
 }
 
-/** Charpentière du tronc vers un lobe : un prisme triangulaire ouvert, ses bouts sont dans le tronc et dans la houppe. */
-function branch(kit, fromY, toY, toZ, width, color) {
+/** Charpentière du fût jusqu'au cœur de son lobe, dans sa direction : un prisme ouvert, ses bouts sont dans le tronc et dans la houppe. */
+function limb(kit, fromY, x, y, z, width, color) {
+  const reach = Math.hypot(x, z);
   const radius = width / Math.sqrt(3);
-  kit.cylinder({radiusBottom: radius, radiusTop: radius, height: Math.hypot(toY - fromY, toZ), radial: 3, cap: false, y: fromY, tilt: Math.atan2(toZ, toY - fromY), color});
+  kit.cylinder({radiusBottom: radius, radiusTop: radius * .6, height: Math.hypot(y - fromY, reach), radial: 3, cap: false, y: fromY, tilt: Math.atan2(reach, y - fromY), yaw: Math.atan2(x, z), color});
 }
 
 function appendFruit(kit, [x, y, z], radius, color) {

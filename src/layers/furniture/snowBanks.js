@@ -1,7 +1,7 @@
 /*
  * snowBanks — les bourrelets de neige chassée le long des routes déneigées.
  *
- * Une chaussée revêtue est déblayée là où la neige tient (`snowShareAt` au bord
+ * Une chaussée revêtue est déblayée là où la neige tient (`snowSettledAt` au bord
  * de la plate-forme) ; ce que le chasse-neige repousse s'amoncelle de chaque
  * côté, juste hors de la rive, dans l'emprise : c'est du mobilier de rive. Les
  * chemins de terre ne sont pas déneigés (leur ruban se mêle à la neige) et la
@@ -19,7 +19,7 @@
 import { appendProfile } from '../ribbonGeometry.js';
 import { facetJitter } from '../facetJitter.js';
 import { contiguousRuns } from '../furniturePlacement.js';
-import { snowOrigin, snowShareAt } from '../../terrain/snowCover.js';
+import { snowOrigin, snowSettledAt } from '../../terrain/snowCover.js';
 import { reliefFrames, roomOn } from './roadsideRelief.js';
 
 const BANK_SEED = 9311;
@@ -103,7 +103,7 @@ export function buildSnowBanks(layer, context, segment, rowsInfo) {
 
   const sizes = new Map();
   for (const row of rowsInfo) {
-    sizes.set(row, snowBankSize(snowShareAt(snow, origin, row.x, platform[row.r], row.z), banks));
+    sizes.set(row, snowBankSize(snowSettledAt(snow, origin, row.x, platform[row.r], row.z), banks));
   }
 
   for (const side of [-1, 1]) {

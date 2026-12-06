@@ -32,7 +32,7 @@ import { srgb } from '../core/color.js';
 import { buildingStyleAt, roofsFor, townHeightFor, townPaletteFor } from './townStyle.js';
 import { isWallFootprint, facadeThickness, isTransitStop, isTransitShelter, isolatedTinyFootprintsSteps, barnFor, passageMiddle } from './buildingInterpretation.js';
 import { stoneTintFor } from '../core/regionInterpretation.js';
-import { snowOrigin, snowShareAt } from '../terrain/snowCover.js';
+import { snowOrigin, snowSettledAt } from '../terrain/snowCover.js';
 import { orientedBox, roofTriangles, roofRise, roofSnowColor, ringArea, roofClutterFor, ridgeStacksFor } from './roofGeometry.js';
 import { windowFamilyFor, windowLookFor } from './windowFamilies.js';
 import { pointInRing } from './furniturePlacement.js';
@@ -49,6 +49,7 @@ import { LabelAtlas, pushLabelQuad, labelFontPxForCellHeight, LABEL_PX_PER_M } f
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
 import { createFacetBuffer, facetGeometry, pushValues } from './facetBuffers.js';
 import { CellMeshes } from './cellMeshes.js';
+import { ChimneySmoke } from './chimneySmoke.js';
 
 /** Couche vectorielle portant les empreintes. */
 export const BUILDING_SOURCE_LAYER = 'building';
@@ -1994,6 +1995,9 @@ export class BuildingLayer {
      */
     this.terraces = [];
     this._terraceSink = null;
+    /** Sommets des conduits qui fument, remplis pendant une reconstruction. */
+    this._smokeSink = null;
+    this.smoke = new ChimneySmoke({ THREE, scene, theme });
     /**
      * Devantures posées à la dernière reconstruction : le pan de façade qui
      * porte la vitrine et l'enseigne d'un commerce, sa normale sortante (vers
@@ -2142,6 +2146,8 @@ export class BuildingLayer {
     const houses = [];
     const terraces = [];
     this._terraceSink = terraces;
+    const smokes = [];
+    this._smokeSink = smokes;
     const shopfronts = [];
     this._shopfrontSink = shopfronts;
     const landmarks = [];
@@ -2362,6 +2368,8 @@ export class BuildingLayer {
     this.footprints = footprints;
     this.terraces = terraces;
     this._terraceSink = null;
+    this.smoke.set(smokes);
+    this._smokeSink = null;
     this.shopfronts = shopfronts;
     this._shopfrontSink = null;
     this.landmarks = landmarks;
@@ -2778,10 +2786,10 @@ export class BuildingLayer {
       this._pushKitAt(walls, stiltsKit(box, wallBottom, groundAt, barn), 0, 0, 0);
     }
 
-    // Neige des toits : la part du sol à l'égout, au centre de l'emprise.
+    // Neige des toits : la part du sol tout blanc à l'égout, au centre de l'emprise.
     const roofSnow = this.theme.roofs.snow;
     const snowShare = roofSnow
-      ? snowShareAt(this.theme.terrain.snow, snowOrigin(this.bubble.frame), box?.cx ?? footprint[0].x, eaves, box?.cz ?? footprint[0].z)
+      ? snowSettledAt(this.theme.terrain.snow, snowOrigin(this.bubble.frame), box?.cx ?? footprint[0].x, eaves, box?.cz ?? footprint[0].z)
       : 0;
     const flatRoofColor = roofSnowColor(roofColor, snowShare, 1, roofSnow);
 
@@ -2833,7 +2841,11 @@ export class BuildingLayer {
       !barn &&
       randomAt(this.bubble.frame, box.cx, box.cz, 421) < CHIMNEY_SHARE
     ) {
-      this._appendChimney(walls, box, top);
+      const flue = this._appendChimney(walls, box, top);
+      const { frame } = this.bubble;
+      if (this._smokeSink && randomAt(frame, box.cx, box.cz, 443) < this.smoke.look.share) {
+        this._smokeSink.push({ ...flue, phase: randomAt(frame, box.cx, box.cz, 449) });
+      }
     }
 
     if (box && shape === 'flat' && !look) this._appendRoofClutter(walls, box, footprint, eaves, wallColor);
@@ -2980,6 +2992,7 @@ export class BuildingLayer {
    * au milieu se lirait comme un clocher (voir `_appendSteeple`), une vraie
    * cheminée sort près d'un pignon.
    *
+   * @returns {{x:number,y:number,z:number}} Le sommet du conduit, d'où sort la fumée.
    */
   _appendChimney(walls, box, top) {
     const foot = chimneyFootFor(this.bubble.frame, box);
@@ -2998,6 +3011,7 @@ export class BuildingLayer {
     // Posée juste sous le faîtage : elle perce le comble plutôt que de flotter dessus.
     const base = top - 0.6;
     this._pushKitAt(walls, kit, foot.x, base, foot.z);
+    return { x: foot.x, y: base + foot.height + 0.12, z: foot.z };
   }
 
   /**
@@ -3220,6 +3234,17 @@ export class BuildingLayer {
     this.windowMaterial.opacity = value;
     setFloodlightNight(this.floodlights, value);
     if (this.windowMesh) this.windowMesh.visible = value > 0.01;
+    this.smoke.setNight(value);
+  }
+
+  /** @param {number} delta Secondes écoulées. */
+  advance(delta) {
+    this.smoke.advance(delta);
+  }
+
+  /** Direction du vent, en radians : elle couche la fumée des cheminées. */
+  setWindDirection(direction) {
+    this.smoke.setWindDirection(direction);
   }
 
   _clearWindows() {
@@ -3244,6 +3269,7 @@ export class BuildingLayer {
     this.cells.dispose();
     this._clearWindows();
     this._clearLabels();
+    this.smoke.dispose();
     this.material.dispose();
     this.windowMaterial.dispose();
     this.labelMaterial.dispose();

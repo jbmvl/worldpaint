@@ -212,7 +212,7 @@ export class FarRelief {
    * @param {Array<{x:number, y:number, z:number}>} palette.albedos Couleur linéaire par matière, vue de loin.
    * @param {number[]} palette.slope `[slopeStart, slopeEnd]` du thème, en pente relative.
    * @param {number} palette.rockStrength
-   * @param {{line:Object, albedo:Object}} [palette.snow] Valeurs de `uSnowLine` et `uSnowAlbedo` de la bulle.
+   * @param {{line:Object, albedo:Object, noise:number}} [palette.snow] Valeurs de `uSnowLine`, `uSnowAlbedo` et `uSnowNoise` de la bulle.
    * @param {{albedo:Object, look:Object}} [palette.ice] Valeurs de `uIceAlbedo` et `uIceLook` de la bulle.
    */
   setPalette(palette) {
@@ -223,6 +223,7 @@ export class FarRelief {
     if (palette.snow) {
       this._palette.uSnowLine.value.copy(palette.snow.line);
       this._palette.uSnowAlbedo.value.copy(palette.snow.albedo);
+      this._palette.uSnowNoise.value = palette.snow.noise;
     }
     if (palette.ice) {
       this._palette.uIceAlbedo.value.copy(palette.ice.albedo);

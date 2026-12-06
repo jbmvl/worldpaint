@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Planche des arbres</title>
+<style>body{margin:0;background:#26302b;font:12px system-ui;color:#eef2ea}canvas{display:block}.cell{position:absolute;padding:3px 6px;white-space:nowrap;overflow:hidden}.cell b{color:#fff}.season{position:absolute;font-size:10px;color:#ffffffb0;padding:2px 4px}</style>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script></head>
+<body><script type="module">
+/* Banc hors réseau : chaque silhouette du catalogue dans les trois saisons
+ * (été, automne, hiver), côte à côte, avec les essences et plantations qui la
+ * portent, puis sous la neige (le manteau d'hiver, sa ligne sous le sol) ; un feuillu qui a un jumeau nu d'hiver (`bareTwin`) le montre en
+ * quatrième vue. `?variants=0,5,22` restreint la planche, `?cols=` et `?cell=` règlent
+ * la grille et la taille d'une vue. */
+import * as THREE from 'three';
+import { VegetationLayer } from '/src/layers/vegetationLayer.js';
+import { defaultTheme } from '/src/themes/default.js';
+import { autumnTheme } from '/src/themes/autumn.js';
+import { winterTheme } from '/src/themes/winter.js';
+import { resolveTheme } from '/src/themes/theme.js';
+import { createLocalFrame } from '/src/core/tileMath.js';
+import { LABEL_TREE_SPECIES } from '/src/inspect/objectLabels.js';
+import { snowUniforms, snowOrigin } from '/src/terrain/snowCover.js';
+
+const query = new URLSearchParams(location.search);
+const trees = defaultTheme.trees;
+const shown = query.has('variants') ? query.get('variants').split(',').map(Number) : trees.variants.map((_, i) => i);
+const cols = Number(query.get('cols')) || 6;
+const view = Number(query.get('cell')) || 160;
+const viewH = Math.round(view * 1.3), label = 34, gap = 6;
+const cellW = view * 5 + gap, cellH = viewH + label;
+const rows = Math.ceil(shown.length / cols);
+const width = cols * cellW, height = rows * cellH;
+
+const frame = createLocalFrame(-0.145, 47.131, 15);
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(width, height);
+renderer.setScissorTest(true);
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+// Les arbres en damier, assez espacés pour qu'aucun n'entre dans la vue d'un autre.
+const spacing = 60;
+const spot = (k) => [(k % 6) * spacing - 150, -Math.floor(k / 6) * spacing];
+const heightOf = (v) => (v.heightM ? v.heightM[1] : v.kind === 'apple' ? 3.6 : 12);
+// Le jumeau nu se pose à côté de l'arbre d'hiver, dans la même scène.
+const twinOffset = 30;
+const winterVariants = resolveTheme(winterTheme).trees.variants;
+// Le manteau de l'hiver, tout blanc à toute cote : ensevelit les buissons bas et blanchit le dessus des masses.
+const snowLook = { ...winterTheme.terrain.snow, lineM: -1000 };
+const snowy = snowUniforms(THREE, snowLook);
+snowy.uSnowOrigin.value.set(...snowOrigin(frame));
+const snowBubble = { materials: { surfaceUniforms: { snow: { line: snowy.uSnowLine, albedo: snowy.uSnowAlbedo, noise: snowy.uSnowNoise, origin: snowy.uSnowOrigin } } } };
+
+const seasons = [
+  { name: 'été', theme: undefined, ground: 0x789250 },
+  { name: 'automne', theme: resolveTheme(autumnTheme), ground: 0x7d844c },
+  { name: 'hiver', theme: resolveTheme(winterTheme), ground: 0x8a8a6e },
+  { name: 'neige', theme: resolveTheme({ ...winterTheme, terrain: { ...winterTheme.terrain, snow: snowLook } }), ground: 0xe6eaf0, bubble: snowBubble },
+].map((season) => {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#bccfd7');
+  scene.add(new THREE.HemisphereLight(0xdce8ff, 0x637547, 1.5));
+  const sun = new THREE.DirectionalLight(0xfff4db, 2);
+  sun.position.set(-60, 120, 60); sun.target.position.set(0, 0, -150); sun.castShadow = true;
+  Object.assign(sun.shadow.camera, { left: -250, right: 250, top: 250, bottom: -250, far: 600 });
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6; sun.shadow.mapSize.set(4096, 4096);
+  scene.add(sun, sun.target);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: season.ground }));
+  ground.receiveShadow = true; scene.add(ground);
+  const layer = new VegetationLayer({ THREE, scene, theme: season.theme, bubble: { frame, surfaceElevationAtLocal: () => 0, verticalScale: 1, ...season.bubble } });
+  layer.setWind({ amplitude: 0, speed: 0 });
+  layer.setPlants('planche', shown.map((variant, k) => {
+    const v = trees.variants[variant]; const [x, z] = spot(k);
+    return { variant, x, z, y: 0, height: heightOf(v), aspect: v.aspect || 0.72, rotation: 0, color: [1, 1, 1] };
+  }).concat(!['hiver', 'neige'].includes(season.name) ? [] : shown.flatMap((variant, k) => {
+    const twin = winterVariants[variant].bareTwin; if (twin === undefined) return [];
+    const v = trees.variants[variant]; const [x, z] = spot(k);
+    return [{ variant: twin, x: x + twinOffset, z, y: 0, height: heightOf(v), aspect: v.aspect || 0.72, rotation: 0, color: [1, 1, 1] }];
+  })));
+  return { ...season, scene };
+});
+
+// Qui porte chaque silhouette : essences du pays et plantations d'usage.
+const bearers = trees.variants.map(() => []);
+for (const [word, s] of Object.entries(trees.species)) for (const v of s.variants) bearers[v].push(LABEL_TREE_SPECIES[word] || word);
+for (const [word, p] of Object.entries(trees.plantations)) for (const v of p.variants) bearers[v].push(`verger ${word.replace('tree', '').toLowerCase()}`);
+
+const camera = new THREE.PerspectiveCamera(40, view / viewH, 0.1, 500);
+shown.forEach((variant, k) => {
+  const v = trees.variants[variant]; const [x, z] = spot(k); const h = heightOf(v);
+  const left = (k % cols) * cellW, top = Math.floor(k / cols) * cellH;
+  const tag = document.createElement('div');
+  tag.className = 'cell'; tag.style.cssText = `left:${left}px;top:${top}px;width:${cellW - 12}px`;
+  tag.innerHTML = `<b>#${variant} ${v.kind}</b> · ${h} m<br>${bearers[variant].join(', ') || '—'}`;
+  document.body.appendChild(tag);
+  // Un buisson plus large que haut se cadre sur sa largeur.
+  const size = Math.max(h, h * (v.aspect || 0.72) * 1.25);
+  const views = [...seasons.map((season) => ({ ...season, dx: 0 }))];
+  if (winterVariants[variant].bareTwin !== undefined) views.push({ ...seasons[2], name: 'hiver nu (exception)', dx: twinOffset });
+  views.forEach((season, s) => {
+    camera.position.set(x + season.dx + size * 0.9, h * 0.55, z + size * 2.4);
+    camera.lookAt(x + season.dx, h * 0.48, z);
+    const vx = left + s * view, vy = height - (top + label + viewH);
+    renderer.setViewport(vx, vy, view - 2, viewH); renderer.setScissor(vx, vy, view - 2, viewH);
+    renderer.render(season.scene, camera);
+    const name = document.createElement('div');
+    name.className = 'season'; name.style.cssText = `left:${left + s * view}px;top:${top + label}px`; name.textContent = season.name;
+    document.body.appendChild(name);
+  });
+});
+window.treeBoard = { width, height, count: shown.length };
+window.treeBoardReady = true;
+</script></body></html>

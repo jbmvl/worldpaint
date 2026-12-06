@@ -30,7 +30,9 @@ import {
 import { ElevationField, DEM_TILE_PIXELS } from '../src/core/elevationField.js';
 import {
   labelForMeshName,
-  labelForForestType,
+  labelForPlant,
+  labelForStand,
+  labelForVegetation,
   nearestInstance,
   nearestVertex,
   collectSceneLabels,
@@ -9659,9 +9661,27 @@ test('l’étiquette d’un bois nomme son essence dominante, puis celles qui l�
   const futaie = FOREST_TYPES.find((t) => t.name === 'futaie');
   const pessiere = FOREST_TYPES.find((t) => t.name === 'pessière');
   const region = { trees: ['oak', 'birch', 'spruce'] };
-  assert.equal(labelForForestType(futaie, 'oak', region), 'arbres — futaie de chêne (avec bouleau, épicéa)');
-  assert.equal(labelForForestType(pessiere, 'spruce', { trees: ['spruce'] }), "arbres — pessière d'épicéa");
-  assert.equal(labelForForestType(null), 'arbres');
+  assert.equal(labelForStand(futaie, 'oak', region), 'futaie de chêne (avec bouleau, épicéa)');
+  assert.equal(labelForStand(pessiere, 'spruce', { trees: ['spruce'] }), "pessière d'épicéa");
+  assert.equal(labelForStand(null), 'bois');
+});
+
+test('l’étiquette d’une plante dit ce qu’elle est avant le bois où elle pousse', () => {
+  const trees = defaultTheme.trees;
+  const kindAt = (kind) => trees.variants.findIndex((v) => v.kind === kind);
+  const alps = { trees: ['larch', 'spruce', 'scots_pine'] };
+  const larch = trees.species.larch.variants[0];
+  // Un arbre du peuplement prend le nom de l'essence du lieu qui porte sa silhouette.
+  assert.equal(labelForPlant(larch, trees, alps), 'mélèze');
+  // Le sous-étage n'est pas une essence : une ronce reste une ronce, même sous les mélèzes.
+  assert.equal(labelForPlant(kindAt('bramble'), trees, alps, true), 'ronce');
+  assert.equal(labelForPlant(trees.essences.bushy[0], trees, alps, true), 'arbuste');
+  // Silhouette partagée : les deux essences du lieu sont nommées.
+  assert.equal(labelForPlant(trees.species.oak.variants[0], trees, { trees: ['oak', 'chestnut'] }), 'chêne ou châtaignier');
+  const stand = labelForStand(FOREST_TYPES.find((t) => t.name === 'mélézin'), 'larch', alps);
+  assert.equal(labelForVegetation('ronce', { stand, understory: true }), 'ronce — sous-bois, mélézin de mélèze (avec épicéa, pin sylvestre)');
+  assert.equal(labelForVegetation('mélèze', { stand }), 'mélèze — mélézin de mélèze (avec épicéa, pin sylvestre)');
+  assert.equal(labelForVegetation('arbuste'), 'arbuste — hors bois');
 });
 
 test('un pays sans essence prend le bois mêlé du thème', () => {

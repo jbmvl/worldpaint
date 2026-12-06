@@ -141,7 +141,7 @@ export function distanceAlong(path, { x, z }) {
  * ligne ancrée au sol), aux multiples du pas : un tracé que la portée tronque
  * ne fait pas glisser ses lobes.
  */
-function lobeCentres(path, spacing, lengthM, start) {
+export function lobeCentres(path, spacing, lengthM, start) {
   const lengths = [0];
   for (let r = 1; r < path.length; r++) lengths.push(lengths[r - 1] + Math.hypot(path[r].x - path[r - 1].x, path[r].z - path[r - 1].z));
   const total = lengths[path.length - 1];

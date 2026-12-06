@@ -397,7 +397,7 @@ export class TerrainMaterialFactory {
     const u = this._uniforms;
     if (!u) return null;
     const snow = this.look.snow
-      ? { line: u.uSnowLine, albedo: u.uSnowAlbedo, origin: u.uSnowOrigin, pathShare: snowLook(this.look.snow).pathShare }
+      ? { line: u.uSnowLine, albedo: u.uSnowAlbedo, noise: u.uSnowNoise, origin: u.uSnowOrigin, pathShare: snowLook(this.look.snow).pathShare }
       : null;
     return { albedo: u.uSurfaceAlbedo, unclassified: u.uUnclassified, snow };
   }
@@ -417,7 +417,7 @@ export class TerrainMaterialFactory {
       return albedo.clone().lerp(new this.THREE.Vector3(...this._canopyAlbedo(canopy)), this._canopyShare(canopy));
     });
     const slope = uniforms.uSlopeRange.value;
-    const snow = { line: uniforms.uSnowLine.value, albedo: uniforms.uSnowAlbedo.value };
+    const snow = { line: uniforms.uSnowLine.value, albedo: uniforms.uSnowAlbedo.value, noise: uniforms.uSnowNoise.value };
     const ice = { albedo: uniforms.uIceAlbedo.value, look: uniforms.uIceLook.value };
     return { albedos, slope: [slope.x, slope.y], rockStrength: uniforms.uRockStrength.value, snow, ice };
   }

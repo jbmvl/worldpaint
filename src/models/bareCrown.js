@@ -1,24 +1,21 @@
 /*
  * bareCrown — la houppe d'un arbre sans feuilles : le fût, 4 à 6 charpentières
- * qui s'écartent en montant, et des rameaux plus fins à leur milieu et à leur
- * bout, le tout de la couleur de l'écorce. `variant.bare` remplace les lobes.
+ * courbes, des branches qui s'en détachent de part et d'autre, et des rameaux
+ * qui se fourchent en éventail vers le haut au bout de chacune. `variant.bare`
+ * remplace les lobes. Le bois s'éclaircit et se grise de l'écorce vers les
+ * rameaux, comme une ramure vue contre le ciel.
  *
  * L'enveloppe est celle de la houppe d'été de la même variante (`crownY`,
  * `spread`, `rise`, `lobeSize`) : un chêne nu reste large, un peuplier nu
  * reste en colonne. Un mélèze (`conifer`) garde sa pointe et son cône.
- * Tous les tirages se font avant tout dessin et dans le même ordre à chaque
- * niveau de détail ; un niveau lointain dessine un sous-ensemble des mêmes
- * charpentières, jamais d'autres.
+ * La ramure entière est tirée avant tout dessin, dans le même ordre à chaque
+ * niveau de détail ; un niveau lointain en dessine les ordres les plus gros,
+ * jamais d'autres pièces.
  */
 
 /** Rang d'élévation de la charpentière k : les premières déjà réparties du bas au haut de la houppe. */
 const RANKS = [.45, .9, .05, .7, .25, .55, .8, .15];
 
-/** Chaque niveau lointain épaissit un peu : un rameau fin disparaîtrait avant d'être lu. */
-const THICKEN = [1, 1.25, 1.6];
-const TRUNK_RADIAL = [6, 4, 3];
-const LIMB_RADIAL = [4, 3, 3];
-const LIMB_COUNT_MAX = [6, 4, 3];
 
 /** Enveloppe de la houppe d'été, dans le repère du prototype avant normalisation. */
 function envelope(variant, profile) {
@@ -75,18 +72,80 @@ function stick(target, a, b, radiusBottom, radiusTop, radial, color) {
   });
 }
 
-/**
- * Rameau en pointe (trois faces), parti de `from` dans le sens de la
- * charpentière écarté de `turn` radians et relevé ; `forks` le prolonge de
- * deux brindilles plus courtes.
- */
-function twig(target, from, azimuth, turn, length, radius, color, lift = .5, forks = false) {
-  const a = azimuth + turn;
-  const flat = Math.sqrt(1 - lift * lift);
-  const to = [from[0] + Math.cos(a) * length * flat, from[1] + length * lift, from[2] + Math.sin(a) * length * flat];
-  stick(target, from, to, radius, 0, 3, color);
-  if (forks) for (const side of [-1, 1]) twig(target, to, a, side * .7, length * .6, radius * .55, color, .55);
+/** Point à `length` de `from`, dans l'azimut donné, relevé de `lift` (sinus de l'angle au plan). */
+function toward(from, azimuth, lift, length) {
+  const flat = Math.sqrt(1 - lift * lift) * length;
+  return [from[0] + Math.cos(azimuth) * flat, from[1] + lift * length, from[2] + Math.sin(azimuth) * flat];
 }
+
+const bezier = (a, c, b, t) => a.map((v, i) => (1 - t) * (1 - t) * v + 2 * (1 - t) * t * c[i] + t * t * b[i]);
+
+/**
+ * Rameau parti de `from`, fourché en deux brindilles qui s'ouvrent
+ * en montant : c'est cette dentelle qui fait la silhouette d'un arbre nu.
+ */
+function spray(parts, from, azimuth, lift, length, radius) {
+  const to = toward(from, azimuth, lift, length);
+  parts.push({ a: from, b: to, r0: radius, r1: radius * .4, near: 0, far: 0 });
+  for (const side of [-1, 1]) {
+    parts.push({ a: to, b: toward(to, azimuth + side * .55, Math.min(.92, lift + .2), length * .55), r0: radius * .4, r1: 0, near: 0, far: 0 });
+  }
+}
+
+/**
+ * Toute la ramure, en pièces `{a, b, r0, r1, near, far}` : chacune n'est
+ * dessinée qu'aux niveaux de détail `near` à `far`. Au loin, une charpentière
+ * est sa corde ; les rameaux ne sont dessinés que de près.
+ */
+function grow(env, trunk, random) {
+  const parts = [];
+  const limbs = drawLimbs(env, random);
+  const leaderTop = env.cone || env.column ? env.top * 1.05 : env.cy + env.hy * .45;
+  parts.push({ a: [0, 0, 0], b: [0, leaderTop, 0], r0: trunk * .45, r1: trunk * .06, near: 0, far: 2, trunk: true });
+  const twigLength = env.cone ? .3 * env.hw : .3 * Math.min(env.hw, env.hy * 1.5);
+  for (const { azimuth, foot, reach, tipY, frac, bend, side, fan } of limbs) {
+    const c = Math.cos(azimuth), s = Math.sin(azimuth);
+    const from = [0, foot, 0];
+    const tip = [c * reach, tipY, s * reach];
+    const base = trunk * .28 * (1 - .35 * frac);
+    const length = Math.hypot(tip[0], tip[1] - foot, tip[2]);
+    // Tirés pour chaque charpentière, cône compris : l'ordre des tirages ne dépend pas de la forme.
+    const spread = [.7 + random() * .4, .7 + random() * .4];
+    const lifts = [.35 + random() * .3, .35 + random() * .3];
+    const sway = (random() - .5) * .4;
+    if (env.cone) {
+      // Le mélèze peuple des versants entiers : une branche droite, un rameau au bout.
+      parts.push({ a: from, b: tip, r0: base, r1: base * .3, near: 0, far: 2, limb: true });
+      spray(parts, tip, azimuth + sway, .35, twigLength, trunk * .08);
+      continue;
+    }
+    // Le bois ne monte jamais droit : une courbe, en trois tronçons.
+    const control = [tip[0] * .5 - s * bend * length * .12, lerp(foot, tipY, .5) + length * .12, tip[2] * .5 + c * bend * length * .12];
+    const knots = [from, bezier(from, control, tip, .35), bezier(from, control, tip, .7), tip];
+    const radii = [base, base * .72, base * .48, base * .22];
+    for (let k = 0; k < 3; k++) parts.push({ a: knots[k], b: knots[k + 1], r0: radii[k], r1: radii[k + 1], near: 0, far: 0, limb: true });
+    parts.push({ a: from, b: tip, r0: base, r1: base * .3, near: 1, far: 2, limb: true });
+    // Deux branches de part et d'autre, chacune finie en éventail de rameaux.
+    for (let j = 0; j < 2; j++) {
+      const at = knots[j + 1];
+      const way = (j === 0 ? -side : side);
+      const az = azimuth + way * spread[j];
+      const reachB = length * (.42 - .1 * j);
+      const end = toward(at, az, lifts[j], reachB);
+      const r = radii[j + 1] * .55;
+      parts.push({ a: at, b: end, r0: r, r1: r * .35, near: 0, far: 1 - j });
+      for (const turn of [-.5, .45]) spray(parts, end, az + turn * fan, lifts[j] + .2, twigLength * .7, trunk * .05);
+    }
+    // Au bout, un bouquet qui monte.
+    for (const turn of [-.65, 0, .6]) spray(parts, tip, azimuth + turn * fan + sway, turn === 0 ? .8 : .5, twigLength, trunk * .06);
+  }
+  return parts;
+}
+
+/** Chaque niveau lointain épaissit un peu : un rameau fin disparaîtrait avant d'être lu. */
+const THICKEN = [1, 1.3, 1.7];
+const TRUNK_RADIAL = [6, 4, 3];
+const LIMB_RADIAL = [4, 3, 3];
 
 /**
  * Dessine le fût et la ramure sur `target` au niveau `detail` (0, 1, 2).
@@ -95,46 +154,17 @@ function twig(target, from, azimuth, turn, length, radius, color, lift = .5, for
  */
 export function bareCrown(target, variant, profile, bark, random, detail = 0) {
   const env = envelope(variant, profile);
-  const limbs = drawLimbs(env, random);
+  const parts = grow(env, variant.trunk, random);
   const level = Math.min(2, detail);
   const thick = THICKEN[level];
-  const trunk = variant.trunk;
-  const fine = bark.map(v => v * 1.3);
-  const leaderTop = env.cone || env.column ? env.top * 1.05 : env.cy + env.hy * .45;
-  stick(target, [0, 0, 0], [0, leaderTop, 0], trunk * .45 * thick, trunk * .06 * thick, TRUNK_RADIAL[level], bark);
-  const twigLength = env.cone ? .3 * env.hw : .38 * Math.min(env.hw, env.hy * 1.5);
-  for (const limb of limbs.slice(0, LIMB_COUNT_MAX[level])) {
-    const { azimuth, foot, reach, tipY, frac, bend, side, fan } = limb;
-    const c = Math.cos(azimuth), s = Math.sin(azimuth);
-    const from = [0, foot, 0];
-    const tip = [c * reach, tipY, s * reach];
-    const base = trunk * .28 * (1 - .35 * frac) * thick;
-    if (level === 0 && env.cone) {
-      // Le mélèze peuple des versants entiers : une branche droite et un rameau au bout.
-      stick(target, from, tip, base, base * .3, LIMB_RADIAL[0], bark);
-      twig(target, tip, azimuth, -side * .5 * fan, twigLength, trunk * .1, fine);
-      twig(target, tip, azimuth, side * .5 * fan, twigLength, trunk * .1, fine);
-    } else if (level === 0) {
-      // Un coude : le bois ne monte jamais droit.
-      const length = Math.hypot(tip[0], tip[1] - foot, tip[2]);
-      const mid = [tip[0] * .5 - s * bend * length * .07, lerp(foot, tipY, .5) + length * .08, tip[2] * .5 + c * bend * length * .07];
-      stick(target, from, mid, base, base * .62, LIMB_RADIAL[0], bark);
-      stick(target, mid, tip, base * .62, base * .25, 3, bark);
-      const small = trunk * .09;
-      const along = [lerp(from[0], mid[0], .5), lerp(from[1], mid[1], .5), lerp(from[2], mid[2], .5)];
-      twig(target, along, azimuth, -side * (.6 + fan * .4), twigLength * .8, small, fine, .5);
-      twig(target, mid, azimuth, side * (.7 + fan * .4), twigLength, small, fine, .5);
-      twig(target, tip, azimuth, -side * .6 * fan, twigLength, small, fine, .5, true);
-      twig(target, tip, azimuth, 0, twigLength * 1.1, small, fine, .8, true);
-      twig(target, tip, azimuth, side * .65 * fan, twigLength, small, fine, .5, true);
-    } else {
-      stick(target, from, tip, base, base * .3, LIMB_RADIAL[level], bark);
-      const small = trunk * .1 * thick;
-      if (level === 1) {
-        twig(target, tip, azimuth, -side * .55 * fan, twigLength, small, fine);
-        twig(target, tip, azimuth, side * .55 * fan, twigLength, small, fine);
-      } else if (!env.cone) twig(target, tip, azimuth, 0, twigLength, small, fine, .8);
-    }
+  // Vers les rameaux, l'écorce se grise et s'éclaircit d'au plus 1,3 fois.
+  const twig = bark.map(v => v * 1.3);
+  const branch = bark.map((v, i) => (v + twig[i]) / 2);
+  for (const part of parts) {
+    if (level < part.near || level > part.far) continue;
+    const radial = part.trunk ? TRUNK_RADIAL[level] : part.limb ? LIMB_RADIAL[level] : 3;
+    const color = part.trunk || part.limb ? bark : part.r1 > 0 ? branch : twig;
+    stick(target, part.a, part.b, part.r0 * thick, part.r1 * thick, radial, color);
   }
   // Les rameaux dépassent l'enveloppe des bouts de charpentières : la boîte les contient.
   return { width: env.hw * 2.3, top: env.top * 1.08 };
