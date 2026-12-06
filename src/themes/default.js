@@ -269,10 +269,10 @@ export const TREE_VARIANTS = [
   // Mélèze : un conifère clair, aux étages espacés.
   { aspect: 0.5, kind: 'conifer', hue: { r: 0.7, g: 1.12, b: 0.5 }, trunk: 0.05, crownBase: 0.85, spread: 0.24, volume: { tiers: 3, taper: .35 } },
   // Olivier : un fût court et trapu qui se divise en trois charpentières
-  // penchées (`fork`), sous une houppe gris-vert argenté en dôme irrégulier,
+  // penchées (`mainLimbs`), sous une houppe gris-vert argenté en dôme irrégulier,
   // aussi large que haute ; ses lobes se chevauchent, le jour passe entre eux.
   { aspect: 1.1, kind: 'broadleaf', hue: { r: 0.8, g: 1, b: 1.15 }, trunk: 0.11, crownBase: 0.42, spread: 0.42,
-    volume: { trunkHeight: .2, fork: 3, forkTilt: .45, crownY: .58, spread: 1, rise: .85, lobes: 7, lobeSize: .92, colorVariation: .07 }, bark: [.2, .18, .15] },
+    volume: { trunkHeight: .2, mainLimbs: 3, limbAngle: .45, crownY: .58, spread: 1, rise: .85, lobes: 7, lobeSize: .92, colorVariation: .07 }, bark: [.2, .18, .15] },
   // Charme : une houppe ovale, serrée et sombre, sur un fût gris.
   { aspect: 0.7, kind: 'broadleaf', hue: { r: 0.5, g: 0.94, b: 0.36 }, trunk: 0.065, crownBase: 0.55, spread: 0.3,
     volume: { crownY: .6, spread: .9, rise: 1.1, lobes: 5, lobeSize: 1, colorVariation: .05 }, bark: [.33, .32, .29] },

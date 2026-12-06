@@ -16,10 +16,10 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
   const kit = new Kit();
   const reduced = detail > 0 ? new Kit() : null;
   const random = seededUnit(7901 + index * 131);
-  const hue = variant.hue;
   const bark = variant.bark || look.bark;
   const profile = variant.volume || {};
-  const leaf = look.leaf.map((v,i) => v * [hue.r,hue.g,hue.b][i]);
+  const leafAt = foliageColors(look, variant);
+  const leaf = leafAt(0);
   const column = variant.kind === 'column';
   const conifer = variant.kind === 'conifer';
   const pine = variant.kind === 'pine';
@@ -33,76 +33,92 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
     return fitToUnitBox(result, width, top, 0);
   }
   // Sans fonds : l'un est au sol, l'autre dans la houppe.
-  if (variant.trunk > 0 && profile.fork) {
-    // Fût court, puis charpentières penchées qui s'écartent vers la houppe :
-    // c'est la fourche, et non un mât, qui fait lire l'olivier.
-    const forkY = profile.trunkHeight ?? .2;
-    const limb = Math.max(.1, (profile.crownY ?? .6) - forkY);
-    const tilt = profile.forkTilt ?? .4;
-    const turn = random() * Math.PI * 2;
-    // Tirés une fois : le niveau lointain garde les mêmes charpentières.
-    const tilts = Array.from({ length: profile.fork }, () => tilt * (.8 + random() * .4));
-    for (const target of reduced ? [kit, reduced] : [kit]) {
-      const radial = target === kit ? 6 : detail === 1 ? 4 : 3;
-      target.cylinder({radiusBottom: variant.trunk * .5, radiusTop: variant.trunk * .38, height: forkY + .02, radial, color: bark, cap: false});
-      for (let k = 0; k < profile.fork; k++) {
-        target.cylinder({
-          radiusBottom: variant.trunk * .3, radiusTop: variant.trunk * .16, height: limb / Math.cos(tilt), radial, cap: false,
-          y: forkY, tilt: tilts[k], yaw: turn + k * Math.PI * 2 / profile.fork, color: bark,
-        });
-      }
-    }
-  } else {
-    if (variant.trunk > 0) kit.cylinder({radiusBottom: variant.trunk * .45, radiusTop: variant.trunk * .24, height: profile.trunkHeight ?? .7, radial: 6, color: bark, cap: false});
-    if (reduced && variant.trunk > 0) reduced.cylinder({radiusBottom: variant.trunk * .45, radiusTop: variant.trunk * .24, height: profile.trunkHeight ?? .7, radial: detail === 1 ? 4 : 3, color: bark, cap: false});
-  }
+  const stem = variant.trunk > 0 ? drawStem(kit, reduced, variant, profile, bark, random, detail) : { x: 0, z: 0, tips: [] };
+  const forked = stem.tips.length > 0;
   if (variant.kind === 'palm') {
     palmCrown(kit, reduced, profile, leaf, random, detail);
   } else if (fronds) {
     groundFronds(kit, reduced, variant.kind, profile, leaf, random, detail);
   } else if (conifer) {
-    // Des cônes pointus empilés, chacun deux fois plus haut que l'écart entre
-    // deux étages : la moitié basse de chacun déborde de celui du dessus, et
-    // c'est ce ressaut qui fait lire un sapin plutôt qu'un fuseau. Le dernier
-    // dépasse seul, en pointe. `taper` : rayon du dernier rapporté au premier.
-    const tiers = profile.tiers ?? 4;
-    const taper = profile.taper ?? .3;
-    const base = .12, step = .76 / tiers;
-    for (let i=0; i<tiers; i++) {
-      const y = base + i * step;
-      const tier = {radiusBottom: .45 * (1 - (1 - taper) * i / (tiers - 1)), radiusTop: 0, height: i < tiers - 1 ? 2 * step : 1 - y, y, yaw: i * 2.1, color: leaf, colorTop: leaf.map(v=>v*1.15)};
-      kit.cylinder({...tier, radial: 7});
-      if (reduced) reduced.cylinder({...tier, radial: detail === 1 ? 5 : 3});
-    }
+    coniferTiers(kit, reduced, profile, leafAt, detail, stem);
   } else {
     const lobes = profile.lobes ?? (column ? 3 : 5);
+    const layout = forked && profile.layout === 'limbs' ? 'limbs' : profile.layout === 'tiers' ? 'tiers' : 'cluster';
+    const porosity = profile.porosity ?? 0;
+    const asymmetry = profile.asymmetry ?? 0;
+    const droop = profile.droop ?? 0;
+    const flat = profile.crownTop === 'flat';
+    const pointed = profile.crownTop === 'pointed';
     for (let j=0; j<lobes; j++) {
-      const size = profile.lobeSize ?? 1;
-      let cx, cy, cz, rx, ry;
+      const size = (profile.lobeSize ?? 1) * (1 - .3 * porosity);
+      let cx, cy, cz, rx, ry, apex = false;
       if (pine) {
         // Plateaux : le plus haut au-dessus du fût, les autres descendent de
         // `crownDepth` en s'écartant ; c'est le vide entre eux qui fait le pin.
-        const depth = j ? (j - .5 + random() * .6) / (lobes - 1) : 0;
+        const depth = j ? (j - .5 + random() * .6) / (lobes - 1) * (flat ? .6 : 1) : 0;
         const angle = j * 2.4 + (random() - .5) * .8;
-        const radius = j ? (.14 + .16 * depth) * (profile.spread ?? 1) : 0;
+        const radius = j ? (.14 + .16 * depth) * (profile.spread ?? 1) * (1 + .5 * porosity) : asymmetry * .08;
         cx = Math.cos(angle) * radius;
         cz = Math.sin(angle) * radius;
         cy = (profile.crownY ?? .9) - (profile.crownDepth ?? .25) * depth;
-        rx = (j ? .15 + random() * .06 : .17) * size;
+        rx = (j ? .15 + random() * .06 : flat ? .21 : .17) * size;
         ry = rx * .32 * (profile.rise ?? 1);
+      } else if (layout === 'limbs') {
+        // Une masse au bout de chaque charpentière, les suivantes entre deux et plus haut :
+        // le creux au-dessus de la fourche fait lire la ramure.
+        const n = stem.tips.length;
+        const k = j % n;
+        const tip = stem.tips[k];
+        const outer = j < n;
+        const next = stem.tips[(k + 1) % n];
+        const base = outer ? tip : [(tip[0] + next[0]) * .5, Math.max(tip[1], next[1]), (tip[2] + next[2]) * .5];
+        const reach = outer ? 1 + .5 * porosity : .55;
+        const angle = Math.atan2(base[2] - stem.z, base[0] - stem.x);
+        const r = Math.hypot(base[0] - stem.x, base[2] - stem.z) * reach * (profile.spread ?? 1);
+        cx = stem.x + Math.cos(angle) * r;
+        cz = stem.z + Math.sin(angle) * r;
+        cy = base[1] + (outer ? .04 : .1) + random() * .06;
+        rx = (outer ? .25 : .22) * size;
+        ry = .25 * (profile.rise ?? 1) * size;
+      } else if (layout === 'tiers') {
+        // Étages : de larges masses basses, de plus petites vers la cime.
+        const f = lobes > 1 ? j / (lobes - 1) : 0;
+        const angle = j * 2.4;
+        const radius = (.16 * (1 - f) + .02) * (profile.spread ?? 1) * (1 + .5 * porosity);
+        cx = Math.cos(angle) * radius;
+        cz = Math.sin(angle) * radius;
+        cy = (profile.crownY ?? .62) + (f - .5) * .5 * (profile.rise ?? 1) + random() * .04;
+        rx = (.3 - .12 * f) * size;
+        ry = (.22 - .04 * f) * (profile.rise ?? 1) * size;
+        apex = j === lobes - 1;
       } else {
         const angle = j * 2.4;
-        const radius = (column ? .05 : j ? .22 : .04) * (profile.spread ?? 1);
+        const radius = (column ? .05 : j ? .22 : .04) * (profile.spread ?? 1) * (1 + .5 * porosity);
         cx = Math.cos(angle)*radius;
         cz = Math.sin(angle)*radius;
         // Peuplier : houppe haute sur fût nu, plus large au-dessus du milieu et à
         // cime ronde ; effilée jusqu'au sol, elle se lirait en cyprès. Des lobes
         // allongés qui se recouvrent de moitié font un fuseau, pas une pile de boules.
-        cy = column ? .58+j*.14 : (profile.crownY ?? (bush ? .3 : .62)) + (j ? random()*.1 : .1);
+        cy = column ? (profile.crownY ?? .58) + j * (profile.tierGap ?? .14) : (profile.crownY ?? (bush ? .3 : .62)) + (j ? random()*.1 : .1);
         // Des lobes petits devant leur écart laissent passer le jour (bouleau, olivier).
-        rx = (column ? [.17, .21, .15][j] : j ? .25 : .32) * size;
-        ry = (column ? [.24, .27, .22][j] : j ? .25 : .27) * (profile.rise ?? 1) * size;
+        rx = (column ? COLUMN_LOBES[j % 3][0] : j ? .25 : .32) * size;
+        ry = (column ? COLUMN_LOBES[j % 3][1] : j ? .25 : .27) * (profile.rise ?? 1) * size;
+        apex = column ? j === lobes - 1 : j === 0;
+        if (!column) { cx += stem.x; cz += stem.z; }
       }
+      if (pine) { cx += stem.x; cz += stem.z; }
+      if (layout === 'tiers') { cx += stem.x; cz += stem.z; }
+      if (asymmetry && !pine) {
+        // Un côté plus fourni que l'autre : le côté du jour, ou celui qui a gagné sur ses voisins.
+        const side = Math.cos(Math.atan2(cz - stem.z, cx - stem.x));
+        cx += asymmetry * .06;
+        rx *= 1 + asymmetry * .25 * side;
+      }
+      if (droop && j > 0) cy -= droop * .06;
+      // Haut et bas du lobe : un sommet aplati, une cime en pointe, des masses qui pendent.
+      const up = ry * (flat ? .6 : pointed && apex ? 1.6 : 1);
+      const down = ry * (1 + droop);
+      if (pointed && apex) rx *= .85;
       const segments=7, rings=4;
       const points=[];
       const lacet = random() * Math.PI * 2;
@@ -120,13 +136,16 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
           const y = Math.sin(latitude);
           const z = pole ? 0 : Math.sin(azimuth)*Math.cos(latitude)*jitter;
           const xr = x*cosR-y*sinR, yr = x*sinR+y*cosR;
-          row.push([cx+(xr*cosL-z*sinL)*rx, cy+yr*ry, cz+(xr*sinL+z*cosL)*rx]);
+          row.push([cx+(xr*cosL-z*sinL)*rx, cy+yr*(yr > 0 ? up : down), cz+(xr*sinL+z*cosL)*rx]);
         }
         points.push(row);
       }
+      // Les masses hautes et extérieures virent les premières (`hueTop`).
+      const turn = lobeTurn(j, lobes, layout, pine, column);
+      const tone = (r) => (profile.tipColor && r === rings - 1 ? profile.tipColor : leafAt(Math.min(1, turn + r / (rings - 1) * .4)));
       for(let r=0;r<rings;r++) for(let a=0;a<segments;a++) {
         const b=(a+1)%segments;
-        const color=(profile.tipColor && r === rings - 1 ? profile.tipColor : leaf).map(v=>v*(1 + (r - 2) * (profile.colorVariation ?? .07)));
+        const color=tone(r).map(v=>v*(1 + (r - 2) * (profile.colorVariation ?? .07)));
         if(r>0 && r<rings-1 && random()<.5) {
           kit.tri(points[r][a],points[r+1][a],points[r+1][b],color);
           kit.tri(points[r][a],points[r+1][b],points[r][b],color);
@@ -140,7 +159,7 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
         const columns = detail === 1 ? [0, 1, 3, 4, 6] : [0, 2, 4, 6];
         for (let r = 0; r < rows.length - 1; r++) for (let a = 0; a < columns.length; a++) {
           const b = (a + 1) % columns.length;
-          const color = (profile.tipColor && r === rows.length - 2 ? profile.tipColor : leaf).map(v => v * (1 + (rows[r] - 2) * (profile.colorVariation ?? .07)));
+          const color = (profile.tipColor && r === rows.length - 2 ? profile.tipColor : leafAt(Math.min(1, turn + rows[r] / (rings - 1) * .4))).map(v => v * (1 + (rows[r] - 2) * (profile.colorVariation ?? .07)));
           if (r > 0) reduced.tri(points[rows[r]][columns[a]], points[rows[r + 1]][columns[a]], points[rows[r]][columns[b]], color);
           if (r < rows.length - 2) reduced.tri(points[rows[r]][columns[b]], points[rows[r + 1]][columns[a]], points[rows[r + 1]][columns[b]], color);
         }
@@ -153,10 +172,13 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
         }
       }
       // Les charpentières ne se voient que de près : les niveaux lointains n'en ont pas.
-      if (pine && j > 0) limb(kit, cy - (profile.crownDepth ?? .25) * .35, cx, cy, cz, .03, bark);
-      else if(variant.trunk > 0 && !column && !pine && !profile.fork && j>0) {
+      if (pine && j > 0) {
+        const fromY = cy - (profile.crownDepth ?? .25) * .35;
+        limb(kit, stem.at(fromY), cx, cy, cz, profile.limbWidth ?? .03, bark);
+      } else if(variant.trunk > 0 && !column && !pine && !forked && j>0) {
         // Partie du haut du fût : plus bas, une charpentière presque droite doublerait le tronc.
-        limb(kit, Math.min(Math.max(trunk, (profile.trunkHeight ?? .7) - .12), cy - .05), cx, cy, cz, .025, bark);
+        const fromY = Math.min(Math.max(trunk, (profile.trunkHeight ?? .7) - .12), cy - .05);
+        limb(kit, stem.at(fromY), cx, cy, cz, profile.limbWidth ?? .025, bark);
       }
     }
   }
@@ -169,6 +191,155 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
     bottom=Math.min(bottom,positions[i+1]);
   }
   return fitToUnitBox(reduced || kit, width, height, bottom);
+}
+
+/** Lobes d'un peuplier, par rang : demi-largeur et demi-hauteur. */
+const COLUMN_LOBES = [[.17, .24], [.21, .27], [.15, .22]];
+
+/**
+ * Couleur des feuilles à un degré de virage `t` : `hue` au cœur, `hueTop` aux
+ * masses hautes et extérieures. Sans `hueTop`, une seule teinte.
+ */
+function foliageColors(look, variant) {
+  const { hue, hueTop } = variant;
+  const base = look.leaf.map((v, i) => v * [hue.r, hue.g, hue.b][i]);
+  if (!hueTop) return () => base;
+  const top = look.leaf.map((v, i) => v * [hueTop.r, hueTop.g, hueTop.b][i]);
+  return (t) => base.map((v, i) => v + (top[i] - v) * t);
+}
+
+/** Part de virage d'une masse : la plus haute et celles du pourtour avant le cœur. */
+function lobeTurn(j, lobes, layout, pine, column) {
+  if (layout === 'tiers' || column) return lobes > 1 ? .6 * j / (lobes - 1) : 0;
+  if (pine || layout === 'limbs') return j ? .45 : .6;
+  return j ? .45 : .3;
+}
+
+/**
+ * Le fût : droit, penché (`lean`), arqué (`bend`), bicolore (`barkTop`), ou
+ * divisé en charpentières (`mainLimbs`) au-dessus d'un pied court, ou en
+ * troncs dès le sol (`stems`, une cépée). Rend le haut du fût, le bout des
+ * charpentières, et `at(y)`, le point du fût à une hauteur.
+ */
+function drawStem(kit, reduced, variant, profile, bark, random, detail) {
+  const targets = reduced ? [kit, reduced] : [kit];
+  const radialOf = (target) => (target === kit ? 6 : detail === 1 ? 4 : 3);
+  const count = profile.stems ?? profile.mainLimbs ?? 0;
+  const lean = profile.lean ?? 0;
+  const bend = profile.bend ?? 0;
+  const barkTop = profile.barkTop ?? bark;
+  const r = variant.trunk;
+  const straight = !lean && !bend && !profile.barkTop;
+  if (!count) {
+    const height = profile.trunkHeight ?? .7;
+    if (straight) {
+      for (const target of targets) target.cylinder({radiusBottom: r * .45, radiusTop: r * .24, height, radial: radialOf(target), color: bark, cap: false});
+      return { x: 0, z: 0, tips: [], at: (y) => [0, y, 0] };
+    }
+    // Penché vers +x : la rotation de l'instance choisit le côté.
+    const top = [Math.sin(lean) * height, Math.cos(lean) * height, 0];
+    const mid = [top[0] * .45, top[1] * .5, bend * height * .3];
+    for (const target of targets) {
+      stick(target, [0, 0, 0], mid, r * .45, r * .34, radialOf(target), bark);
+      stick(target, mid, top, r * .34, r * .24, radialOf(target), barkTop);
+    }
+    return { x: top[0], z: top[2], tips: [], at: (y) => along([0, 0, 0], mid, top, y) };
+  }
+  // Fût court, puis charpentières penchées qui s'écartent vers la houppe :
+  // c'est la fourche, et non un mât, qui fait lire un olivier ou un chêne.
+  const cepee = profile.stems !== undefined;
+  const forkY = cepee ? 0 : profile.trunkHeight ?? .2;
+  const length = Math.max(.1, (profile.crownY ?? .6) - forkY);
+  const tilt = profile.limbAngle ?? .4;
+  const turn = random() * Math.PI * 2;
+  // Tirés une fois : le niveau lointain garde les mêmes charpentières.
+  const tilts = Array.from({ length: count }, () => tilt * (.8 + random() * .4));
+  const fork = [Math.sin(lean) * forkY, forkY, 0];
+  const [bottom, top] = cepee ? [.42, .26] : [.3, .16];
+  const tips = tilts.map((t, k) => {
+    const yaw = turn + k * Math.PI * 2 / count;
+    const reach = length / Math.cos(tilt);
+    return [fork[0] + Math.sin(t) * Math.sin(yaw) * reach, fork[1] + Math.cos(t) * reach, fork[2] + Math.sin(t) * Math.cos(yaw) * reach];
+  });
+  for (const target of targets) {
+    const radial = radialOf(target);
+    if (!cepee) {
+      if (lean) stick(target, [0, 0, 0], [fork[0], forkY + .02, 0], r * .5, r * .38, radial, bark);
+      else target.cylinder({radiusBottom: r * .5, radiusTop: r * .38, height: forkY + .02, radial, color: bark, cap: false});
+    }
+    for (let k = 0; k < count; k++) {
+      if (lean || profile.barkTop) stick(target, fork, tips[k], r * bottom, r * top, radial, k % 2 ? barkTop : bark);
+      else target.cylinder({
+        radiusBottom: r * bottom, radiusTop: r * top, height: length / Math.cos(tilt), radial, cap: false,
+        y: forkY, tilt: tilts[k], yaw: turn + k * Math.PI * 2 / count, color: bark,
+      });
+    }
+  }
+  return { x: fork[0], z: fork[2], tips, at: (y) => [fork[0], y, fork[2]] };
+}
+
+/** Point d'une ligne brisée en deux tronçons, à une hauteur donnée. */
+function along(a, b, c, y) {
+  const [p, q] = y <= b[1] ? [a, b] : [b, c];
+  const t = Math.max(0, Math.min(1, (y - p[1]) / ((q[1] - p[1]) || 1)));
+  return [p[0] + (q[0] - p[0]) * t, y, p[2] + (q[2] - p[2]) * t];
+}
+
+/** Tronçon ouvert d'un point à un autre. */
+function stick(target, from, to, radiusBottom, radiusTop, radial, color) {
+  const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
+  const reach = Math.hypot(dx, dz);
+  target.cylinder({radiusBottom, radiusTop, height: Math.hypot(dy, reach), radial, cap: false,
+    x: from[0], y: from[1], z: from[2], tilt: Math.atan2(reach, dy), yaw: Math.atan2(dx, dz), color});
+}
+
+/**
+ * Conifère : des cônes pointus empilés, chacun deux fois plus haut que l'écart
+ * entre deux étages : la moitié basse de chacun déborde de celui du dessus, et
+ * c'est ce ressaut qui fait lire un sapin plutôt qu'un fuseau. Le dernier
+ * dépasse seul, en pointe. `taper` : rayon du dernier rapporté au premier ;
+ * `crownBase` : hauteur du premier étage ; `tierGap` : part de l'étage qui ne
+ * recouvre pas le suivant (le jour passe entre les étages d'un mélèze) ;
+ * `droop` : jupe festonnée qui retombe ; `crownTop: 'flat'` : cime émoussée.
+ */
+function coniferTiers(kit, reduced, profile, leafAt, detail, stem) {
+  const tiers = profile.tiers ?? 4;
+  const taper = profile.taper ?? .3;
+  const base = profile.crownBase ?? .12;
+  const step = (.88 - base) / tiers;
+  const cover = 2 - (profile.tierGap ?? 0);
+  const droop = profile.droop ?? 0;
+  const flat = profile.crownTop === 'flat';
+  for (let i=0; i<tiers; i++) {
+    const y = base + i * step;
+    const last = i === tiers - 1;
+    const leaf = leafAt(tiers > 1 ? .3 + .7 * i / (tiers - 1) : 1);
+    const tier = {radiusBottom: .45 * (1 - (1 - taper) * i / (tiers - 1)), radiusTop: 0, height: !last ? cover * step : (1 - y) * (flat ? .6 : 1), y, yaw: i * 2.1, color: leaf, colorTop: leaf.map(v=>v*1.15), x: stem.x, z: stem.z};
+    if (!droop) {
+      kit.cylinder({...tier, radial: 7});
+      if (reduced) reduced.cylinder({...tier, radial: detail === 1 ? 5 : 3});
+      continue;
+    }
+    skirtCone(kit, tier, 7, droop * step);
+    if (reduced) skirtCone(reduced, tier, detail === 1 ? 5 : 3, droop * step);
+  }
+}
+
+/** Cône dont un sommet sur deux de la base retombe de `drop` : les pointes d'une jupe de branches. */
+function skirtCone(target, { radiusBottom, height, y, yaw, color, x = 0, z = 0 }, radial, drop) {
+  const p = (px, py, pz) => Kit.transform([px, py, pz], { yaw, x, y, z });
+  const ring = Array.from({ length: radial }, (_, i) => {
+    const angle = -(i / radial) * Math.PI * 2;
+    return p(Math.cos(angle) * radiusBottom, i % 2 ? -drop : 0, Math.sin(angle) * radiusBottom);
+  });
+  const apex = p(0, height, 0);
+  const centre = p(0, -drop * .5, 0);
+  const under = color.map((v) => v * .8);
+  for (let i = 0; i < radial; i++) {
+    const j = (i + 1) % radial;
+    target.tri(ring[i], ring[j], apex, color);
+    target.tri(centre, ring[j], ring[i], under);
+  }
 }
 
 function fitToUnitBox(result, width, height, bottom) {
@@ -323,10 +494,8 @@ function fanFrond(target, frond, level) {
 }
 
 /** Charpentière du fût jusqu'au cœur de son lobe, dans sa direction : un prisme ouvert, ses bouts sont dans le tronc et dans la houppe. */
-function limb(kit, fromY, x, y, z, width, color) {
-  const reach = Math.hypot(x, z);
-  const radius = width / Math.sqrt(3);
-  kit.cylinder({radiusBottom: radius, radiusTop: radius * .6, height: Math.hypot(y - fromY, reach), radial: 3, cap: false, y: fromY, tilt: Math.atan2(reach, y - fromY), yaw: Math.atan2(x, z), color});
+function limb(kit, from, x, y, z, width, color) {
+  stick(kit, from, [x, y, z], width / Math.sqrt(3), width / Math.sqrt(3) * .6, 3, color);
 }
 
 function appendFruit(kit, [x, y, z], radius, color) {
