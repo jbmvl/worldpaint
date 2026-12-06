@@ -288,7 +288,7 @@ export const TREE_VARIANTS = [
   { aspect: 0.5, kind: 'broadleaf', hue: { r: 0.42, g: 0.84, b: 0.36 }, trunk: 0.07,
     volume: { stems: 2, limbAngle: .12, layout: 'tiers', crownTop: 'pointed', crownY: .66, spread: .8, rise: 1.1, lobes: 5, lobeSize: .92, colorVariation: .05 }, bark: [.14, .12, .1] },
   // Pin sylvestre : un fût gris-brun qui vire à l'orange en haut, une cime plate bleu-vert en quelques bouquets.
-  { aspect: 0.62, kind: 'pine', hue: { r: 0.3, g: 0.8, b: 0.74 }, trunk: 0.06,
+  { aspect: 0.62, kind: 'pine', hue: { r: 0.3, g: 0.8, b: 0.84 }, trunk: 0.06,
     volume: { trunkHeight: .84, bend: .08, barkTop: [.6, .28, .1], crownY: .9, crownDepth: .2, crownTop: 'flat', spread: 1.3, lobes: 4, colorVariation: .07 }, bark: [.3, .25, .21] },
   // Lentisque, arbousier, chêne vert en cépée : l'amas sombre et luisant d'un
   // maquis fermé, plus large que haut, lobes jointifs.

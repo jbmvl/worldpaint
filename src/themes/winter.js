@@ -16,28 +16,8 @@
  */
 
 import { defaultTheme } from './default.js';
+import { LATE_PALETTE } from './treePalette.js';
 
-/**
- * Teinte de fin d'automne par indice de `TREE_VARIANTS` (mêmes essences que
- * `autumn.js`) : multiplie `volume.leaf` vers des tons passés et désaturés.
- */
-const LATE_HUES = {
-  0: { r: 1.2, g: 0.66, b: 0.6 }, // chêne : roux éteint, gardé sec
-  1: { r: 1.25, g: 0.62, b: 0.55 }, // hêtre : cuivre passé
-  2: { r: 1.1, g: 0.72, b: 0.92 }, // frêne : beige gris
-  4: { r: 1.16, g: 0.72, b: 0.69 }, // peuplier : ocre éteint
-  7: { r: 0.95, g: 0.56, b: 1.0 }, // taupe mauve
-  8: { r: 1.05, g: 0.56, b: 0.85 }, // cornouiller : rose passé
-  10: { r: 0.95, g: 0.6, b: 0.9 },
-  16: { r: 1.05, g: 0.65, b: 0.85 }, // pommier
-  20: { r: 1.25, g: 0.62, b: 0.55 }, // hêtre
-  21: { r: 1.0, g: 0.58, b: 1.05 }, // bouleau : mauve des rameaux
-  24: { r: 1.1, g: 0.7, b: 0.75 }, // mélèze : aiguilles passées
-  26: { r: 1.15, g: 0.72, b: 0.7 }, // charme : beige, gardé sec
-  33: { r: 1.2, g: 0.66, b: 0.6 }, // amandier
-  34: { r: 1.2, g: 0.66, b: 0.6 }, // châtaignier
-  41: { r: 1.1, g: 0.7, b: 0.75 }, // robinier : brun passé
-};
 /** Essences dont un arbre sur `bareShare` est nu : chêne, frêne, peuplier, pommier, bouleau. */
 const BARE_SOURCES = [0, 2, 4, 16, 21, 33, 34];
 
@@ -46,8 +26,8 @@ const twins = BARE_SOURCES.map((i) => ({ ...summer[i], bare: true, turns: true }
 const trees = {
   ...defaultTheme.trees,
   variants: [
-    ...summer.map((v, i) => (!LATE_HUES[i] ? v : {
-      ...v, hue: LATE_HUES[i], turns: true,
+    ...summer.map((v, i) => (!LATE_PALETTE[i] ? v : {
+      ...v, hue: LATE_PALETTE[i], turns: true,
       ...(BARE_SOURCES.includes(i) ? { bareTwin: summer.length + BARE_SOURCES.indexOf(i) } : {}),
     })),
     ...twins,

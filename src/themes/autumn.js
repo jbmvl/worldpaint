@@ -16,34 +16,13 @@
 import { srgb } from '../core/color.js';
 import { defaultTheme } from './default.js';
 import { winterTheme } from './winter.js';
+import { AUTUMN_PALETTE } from './treePalette.js';
 
-/**
- * Teinte d'automne par indice de `TREE_VARIANTS` ; les absents ne changent pas.
- * Une variante teinte porte `turns` : c'est aussi elle qui roussit le couvert
- * vu de loin (`surfaces.wood.canopy.turned`).
- */
-const AUTUMN_HUES = {
-  0: { r: 1.35, g: 0.8, b: 0.25 }, // chêne : roux
-  1: { r: 1.55, g: 0.7, b: 0.2 }, // hêtre : cuivre
-  2: { r: 1.3, g: 1.0, b: 0.2 }, // frêne, bouleau : jaune
-  4: { r: 1.4, g: 1.05, b: 0.2 }, // peuplier : or
-  7: { r: 1.2, g: 0.78, b: 0.25 },
-  8: { r: 1.6, g: 0.6, b: 0.2 }, // cornouiller, merisier : rouge
-  9: { r: 0.95, g: 0.72, b: 0.35 }, // ronce
-  10: { r: 1.2, g: 0.7, b: 0.3 },
-  16: { r: 1.1, g: 0.9, b: 0.3 }, // pommier
-  20: { r: 1.55, g: 0.7, b: 0.2 }, // hêtre : cuivre
-  21: { r: 1.45, g: 1.1, b: 0.2 }, // bouleau : or pâle
-  24: { r: 1.6, g: 1.05, b: 0.15 }, // mélèze : le seul résineux qui jaunit
-  26: { r: 1.35, g: 1.0, b: 0.22 }, // charme : jaune
-  33: { r: 1.35, g: 0.8, b: 0.25 }, // amandier
-  34: { r: 1.35, g: 0.8, b: 0.25 }, // châtaignier
-  41: { r: 1.3, g: 1.12, b: 0.3 }, // robinier : jaune pâle
-};
-
+// Une variante teinte porte `turns` : c'est aussi elle qui roussit le couvert
+// vu de loin (`surfaces.wood.canopy.turned`).
 const trees = {
   ...defaultTheme.trees,
-  variants: defaultTheme.trees.variants.map((v, i) => (AUTUMN_HUES[i] ? { ...v, hue: AUTUMN_HUES[i], turns: true } : v)),
+  variants: defaultTheme.trees.variants.map((v, i) => (AUTUMN_PALETTE[i] ? { ...v, ...AUTUMN_PALETTE[i], turns: true } : v)),
 };
 
 // Pré jauni et litière de feuilles : c'est le sol qui couvre l'image.
