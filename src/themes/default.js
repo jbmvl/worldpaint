@@ -251,12 +251,12 @@ export const TREE_VARIANTS = [
   { kind: 'apple', aspect: 1.15, hue: { r: .65, g: 1, b: .42 }, trunk: .09,
     bark: [.16, .105, .055], volume: { trunkHeight: .5, crownY: .46, spread: 1.2, rise: .8 },
     fruit: { perLobe: 4, radius: .02, color: [.65, .025, .008] } },
-  // Pin parasol, pin d'Alep : un fût nu, une cime large et plate.
-  { aspect: 1.05, kind: 'broadleaf', hue: { r: 0.42, g: 0.9, b: 0.4 }, trunk: 0.07, crownBase: 0.72, spread: 0.42,
-    volume: { trunkHeight: .78, crownY: .84, spread: 1.45, rise: .42, colorVariation: .05 }, bark: [.3, .17, .1] },
-  // Pin maritime : un long fût brun-rouge, une cime haute et sombre en plateaux étagés.
-  { aspect: 0.55, kind: 'pine', hue: { r: 0.4, g: 0.86, b: 0.42 }, trunk: 0.055, crownBase: 0.8, spread: 0.26,
-    volume: { trunkHeight: .88, crownY: .9, crownDepth: .3, spread: 1.1, lobes: 5, colorVariation: .06 }, bark: [.34, .17, .1] },
+  // Pin parasol : un fût nu qui s'ouvre en candélabre sous une large ombrelle plate.
+  { aspect: 1.15, kind: 'broadleaf', hue: { r: 0.42, g: 0.9, b: 0.4 }, trunk: 0.09,
+    volume: { trunkHeight: .5, mainLimbs: 3, limbAngle: .75, layout: 'limbs', crownTop: 'flat', crownY: .8, spread: 1.3, rise: .4, lobes: 5, lobeSize: 1.1, colorVariation: .05 }, bark: [.3, .17, .1] },
+  // Pin maritime : un long fût brun-rouge épais et sinueux, une cime haute et irrégulière en gros bouquets.
+  { aspect: 0.6, kind: 'pine', hue: { r: 0.4, g: 0.86, b: 0.42 }, trunk: 0.1,
+    volume: { trunkHeight: .86, lean: .06, bend: .25, crownY: .88, crownDepth: .3, spread: 1.2, lobes: 5, lobeSize: 1.25, asymmetry: .5, limbWidth: .035, colorVariation: .06 }, bark: [.38, .16, .08] },
   // La bruyère d'une lande : un coussin bas et large, fleuri sur le dessus.
   { kind: 'heather', hue: { r: 0.6, g: 0.9, b: 0.5 }, trunk: 0, crownBase: 1, spread: 0.5,
     heightM: [0.25, 0.55], aspect: 2.2, volume: { tipColor: [.3, .07, .26] } },
@@ -285,9 +285,9 @@ export const TREE_VARIANTS = [
   // Aulne : une pyramide étroite, vert sombre, sur une cépée à l'écorce noirâtre.
   { aspect: 0.5, kind: 'broadleaf', hue: { r: 0.42, g: 0.84, b: 0.36 }, trunk: 0.07,
     volume: { stems: 2, limbAngle: .12, layout: 'tiers', crownTop: 'pointed', crownY: .66, spread: .8, rise: 1.1, lobes: 5, lobeSize: .92, colorVariation: .05 }, bark: [.14, .12, .1] },
-  // Pin sylvestre : un fût orange en haut, une cime bleu-vert en quelques bouquets.
-  { aspect: 0.6, kind: 'pine', hue: { r: 0.36, g: 0.84, b: 0.54 }, trunk: 0.05, crownBase: 0.78, spread: 0.28,
-    volume: { trunkHeight: .86, crownY: .9, crownDepth: .26, spread: 1.25, lobes: 4, colorVariation: .07 }, bark: [.55, .25, .09] },
+  // Pin sylvestre : un fût gris-brun qui vire à l'orange en haut, une cime plate bleu-vert en quelques bouquets.
+  { aspect: 0.62, kind: 'pine', hue: { r: 0.3, g: 0.8, b: 0.74 }, trunk: 0.06,
+    volume: { trunkHeight: .84, bend: .08, barkTop: [.6, .28, .1], crownY: .9, crownDepth: .2, crownTop: 'flat', spread: 1.3, lobes: 4, colorVariation: .07 }, bark: [.3, .25, .21] },
   // Lentisque, arbousier, chêne vert en cépée : l'amas sombre et luisant d'un
   // maquis fermé, plus large que haut, lobes jointifs.
   { kind: 'maquisClump', hue: { r: 0.58, g: 0.82, b: 0.32 }, trunk: 0, crownBase: 1, spread: 0.5,
@@ -305,6 +305,12 @@ export const TREE_VARIANTS = [
   { aspect: 0.95, kind: 'broadleaf', hue: { r: 0.66, g: 1, b: 0.46 }, trunk: 0.09, volume: { trunkHeight: .22, mainLimbs: 3, limbAngle: .6, layout: 'limbs', crownY: .55, spread: 1.05, rise: .8, lobes: 5, lobeSize: .85, porosity: .4, colorVariation: .08 }, bark: [.16, .12, .09] },
   // Châtaignier : un chêne plus haut, aux charpentières ascendantes.
   { aspect: 0.85, kind: 'broadleaf', hue: { r: 0.62, g: 1, b: 0.44 }, trunk: 0.1, volume: { trunkHeight: .24, mainLimbs: 3, limbAngle: .5, layout: 'limbs', crownY: .56, spread: 1, rise: 1.05, lobes: 5, asymmetry: .3, colorVariation: .09 }, bark: [.16, .12, .08] },
+  // Pin noir jeune : un cône trapu, dense et très sombre, à la cime émoussée.
+  { aspect: 0.6, kind: 'conifer', hue: { r: 0.28, g: 0.66, b: 0.4 }, trunk: 0.08, volume: { tiers: 3, taper: .55, crownBase: .22, crownTop: 'flat' }, bark: [.17, .16, .15] },
+  // Pin noir adulte : un fût droit gris-noir, une cime tabulaire sombre en plateaux serrés.
+  { aspect: 0.7, kind: 'pine', hue: { r: 0.28, g: 0.66, b: 0.4 }, trunk: 0.08, volume: { trunkHeight: .7, crownY: .88, crownDepth: .3, crownTop: 'flat', spread: 1.35, lobes: 5, lobeSize: 1.15, limbWidth: .035, colorVariation: .05 }, bark: [.17, .16, .15] },
+  // Pin d'Alep : un fût gris, tordu et penché, sous des touffes claires gris-vert qui laissent passer le jour.
+  { aspect: 0.85, kind: 'pine', hue: { r: 0.62, g: 0.9, b: 0.6 }, trunk: 0.07, volume: { trunkHeight: .7, lean: .18, bend: .4, crownY: .82, crownDepth: .35, spread: 1.4, lobes: 5, lobeSize: .85, porosity: .5, asymmetry: .4, colorVariation: .08 }, bark: [.4, .38, .35] },
 ];
 /**
  * Les strates basses et les buissons de biome, par indices de variantes.
@@ -358,11 +364,11 @@ export const TREE_SPECIES = {
   eucalyptus: { variants: [23], stand: 'futaie', planted: { height: 9, aspect: .55 } },
   scots_pine: { variants: [28], stand: 'pinède', planted: { height: 9, aspect: .6 } },
   maritime_pine: { variants: [18], stand: 'pinède', planted: { height: 9, aspect: .55 } },
-  black_pine: { variants: [18, 5], stand: 'pinède de montagne', planted: { height: 9, aspect: .55 } },
+  black_pine: { variants: [35, 36], stand: 'pinède de montagne', planted: { height: 9, aspect: .55 } },
   spruce: { variants: [6], stand: 'pessière', planted: { height: 9, aspect: .55 } },
   fir: { variants: [5], stand: 'sapinière', planted: { height: 9, aspect: .6 } },
   larch: { variants: [24], stand: 'mélézin', planted: { height: 9, aspect: .5 } },
-  aleppo_pine: { variants: [17], stand: 'pinède méditerranéenne', planted: { height: 5, aspect: 1 } },
+  aleppo_pine: { variants: [37], stand: 'pinède méditerranéenne', planted: { height: 5, aspect: 1 } },
   stone_pine: { variants: [17], stand: 'pinède méditerranéenne', planted: { height: 5, aspect: 1 } },
   olive: { variants: [25], stand: 'bosquet sec', planted: { height: 5, aspect: 1.1 } },
   carob: { variants: [22], stand: 'bosquet sec', planted: { height: 6, aspect: 1.2 } },
