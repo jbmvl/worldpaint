@@ -212,11 +212,17 @@ export const TERRAIN_LOOK = {
  * silhouette nouvelle s'ajoute en fin de liste.
  */
 export const TREE_VARIANTS = [
-  { aspect: 0.8, kind: 'broadleaf', hue: { r: 0.62, g: 1, b: 0.46 }, trunk: 0.075, crownBase: 0.6, spread: 0.34, volume: { crownY: .59, spread: 1.2, rise: .85, colorVariation: .09 }, bark: [.105, .068, .035] },
-  { aspect: 0.95, kind: 'broadleaf', hue: { r: 0.5, g: 1, b: 0.4 }, trunk: 0.095, crownBase: 0.68, spread: 0.36, volume: { crownY: .55, spread: 1.35, rise: .75, colorVariation: .11 }, bark: [.15, .12, .08] },
-  { aspect: 0.58, kind: 'broadleaf', hue: { r: 0.72, g: 1, b: 0.5 }, trunk: 0.06, crownBase: 0.55, spread: 0.28, volume: { crownY: .68, spread: .8, rise: 1.15, colorVariation: .06 }, bark: [.38, .36, .3] },
-  { aspect: 0.46, kind: 'column', hue: { r: 0.56, g: 1, b: 0.42 }, trunk: 0.05, crownBase: 0.9, spread: 0.16, volume: { rise: 1.05, colorVariation: .09 }, bark: [.3, .27, .2] },
-  { aspect: 0.42, kind: 'column', hue: { r: 0.68, g: 1, b: 0.52 }, trunk: 0.045, crownBase: 0.88, spread: 0.13, volume: { rise: 1.15, colorVariation: .08 }, bark: [.26, .22, .16] },
+  // Chêne : un fût court et épais qui se divise bas en trois charpentières, une
+  // houppe plus large que haute en masses posées au bout de chacune.
+  { aspect: 1.05, kind: 'broadleaf', hue: { r: 0.62, g: 1, b: 0.46 }, trunk: 0.1, volume: { trunkHeight: .14, mainLimbs: 3, limbAngle: .8, layout: 'limbs', crownY: .4, spread: 1, rise: .9, lobes: 5, asymmetry: .3, colorVariation: .09 }, bark: [.105, .068, .035] },
+  // Vieux chêne : divisé plus bas, plus large, plus plat, un peu de travers.
+  { aspect: 1.1, kind: 'broadleaf', hue: { r: 0.5, g: 1, b: 0.4 }, trunk: 0.12, volume: { trunkHeight: .1, mainLimbs: 3, limbAngle: .95, layout: 'limbs', lean: .08, crownY: .36, spread: 1.1, rise: .75, lobes: 5, asymmetry: .5, colorVariation: .11 }, bark: [.15, .12, .08] },
+  // Frêne : un long fût qui fourche en V, un ovale haut et clair où le jour passe.
+  { aspect: 0.6, kind: 'broadleaf', hue: { r: 0.72, g: 1, b: 0.5 }, trunk: 0.075, volume: { trunkHeight: .34, mainLimbs: 2, limbAngle: .45, layout: 'limbs', crownY: .6, spread: 1, rise: 1.15, lobes: 5, porosity: .4, colorVariation: .06 }, bark: [.38, .36, .3] },
+  // Peuplier noir : une houppe haute et irrégulière, plus large en bas, déjetée.
+  { aspect: 0.8, kind: 'broadleaf', hue: { r: 0.56, g: 1, b: 0.42 }, trunk: 0.08, volume: { trunkHeight: .45, layout: 'tiers', crownY: .74, spread: 1, rise: 1.05, lobes: 3, lobeSize: 1.1, asymmetry: .5, colorVariation: .09 }, bark: [.3, .27, .2] },
+  // Peuplier d'Italie : un fuseau effilé, cinq fois plus haut que large, feuillé presque au sol.
+  { aspect: 0.2, kind: 'column', hue: { r: 0.68, g: 1, b: 0.52 }, trunk: 0.1, volume: { trunkHeight: .3, crownY: .36, tierGap: .24, rise: 1.55, crownTop: 'pointed', colorVariation: .08 }, bark: [.26, .22, .16] },
   // Sapin : un cône large et bleuté, quatre étages francs.
   { aspect: 0.6, kind: 'conifer', hue: { r: 0.36, g: 0.92, b: 0.52 }, trunk: 0.06, crownBase: 0.86, spread: 0.3, volume: { tiers: 4, taper: .3 } },
   // Épicéa : plus sombre, plus d'étages, une pointe plus fine.
@@ -254,12 +260,12 @@ export const TREE_VARIANTS = [
   // La bruyère d'une lande : un coussin bas et large, fleuri sur le dessus.
   { kind: 'heather', hue: { r: 0.6, g: 0.9, b: 0.5 }, trunk: 0, crownBase: 1, spread: 0.5,
     heightM: [0.25, 0.55], aspect: 2.2, volume: { tipColor: [.3, .07, .26] } },
-  // Hêtre : une houppe haute, lisse et pleine, sur un fût gris.
-  { aspect: 0.62, kind: 'broadleaf', hue: { r: 0.56, g: 1, b: 0.4 }, trunk: 0.07, crownBase: 0.6, spread: 0.3,
-    volume: { crownY: .72, spread: .85, rise: 1.35, lobes: 5, lobeSize: 1.05, colorVariation: .04 }, bark: [.3, .3, .27] },
-  // Bouleau : un fût blanc, une houppe légère et claire où le jour passe.
-  { aspect: 0.48, kind: 'broadleaf', hue: { r: 0.8, g: 1.05, b: 0.48 }, trunk: 0.045, crownBase: 0.7, spread: 0.2,
-    volume: { crownY: .7, spread: 1, rise: 1.25, lobes: 4, lobeSize: .75, colorVariation: .1 }, bark: [.62, .6, .55] },
+  // Hêtre : un dôme massif, lisse et plein, descendu bas sur un fût gris clair et épais.
+  { aspect: 0.9, kind: 'broadleaf', hue: { r: 0.56, g: 1, b: 0.4 }, trunk: 0.1,
+    volume: { trunkHeight: .4, crownY: .52, spread: .95, rise: 1.15, lobes: 5, lobeSize: 1.15, colorVariation: .04 }, bark: [.42, .42, .39] },
+  // Bouleau : deux fûts blancs, une houppe légère et claire aux masses qui retombent.
+  { aspect: 0.48, kind: 'broadleaf', hue: { r: 0.8, g: 1.05, b: 0.48 }, trunk: 0.06,
+    volume: { stems: 2, limbAngle: .24, layout: 'limbs', crownY: .62, spread: 1, rise: 1.25, lobes: 4, lobeSize: .8, porosity: .5, droop: .4, colorVariation: .1 }, bark: [.62, .6, .55] },
   // Chêne vert, chêne-liège : une boule sombre et persistante sur un fût court.
   { aspect: 1, kind: 'broadleaf', hue: { r: 0.4, g: 0.78, b: 0.4 }, trunk: 0.08, crownBase: 0.5, spread: 0.4,
     volume: { trunkHeight: .45, crownY: .52, spread: 1.05, rise: .9, lobes: 5, lobeSize: 1.05, colorVariation: .05 }, bark: [.13, .11, .09] },
@@ -273,12 +279,12 @@ export const TREE_VARIANTS = [
   // aussi large que haute ; ses lobes se chevauchent, le jour passe entre eux.
   { aspect: 1.1, kind: 'broadleaf', hue: { r: 0.8, g: 1, b: 1.15 }, trunk: 0.11, crownBase: 0.42, spread: 0.42,
     volume: { trunkHeight: .2, mainLimbs: 3, limbAngle: .45, crownY: .58, spread: 1, rise: .85, lobes: 7, lobeSize: .92, colorVariation: .07 }, bark: [.2, .18, .15] },
-  // Charme : une houppe ovale, serrée et sombre, sur un fût gris.
-  { aspect: 0.7, kind: 'broadleaf', hue: { r: 0.5, g: 0.94, b: 0.36 }, trunk: 0.065, crownBase: 0.55, spread: 0.3,
-    volume: { crownY: .6, spread: .9, rise: 1.1, lobes: 5, lobeSize: 1, colorVariation: .05 }, bark: [.33, .32, .29] },
-  // Aulne : une houppe étroite et haute, vert sombre, sur une écorce noirâtre.
-  { aspect: 0.5, kind: 'broadleaf', hue: { r: 0.42, g: 0.84, b: 0.36 }, trunk: 0.055, crownBase: 0.6, spread: 0.24,
-    volume: { crownY: .66, spread: .7, rise: 1.4, lobes: 5, lobeSize: .92, colorVariation: .05 }, bark: [.14, .12, .1] },
+  // Charme : un ovale dressé, serré et sombre, sur une cépée de troncs gris.
+  { aspect: 0.62, kind: 'broadleaf', hue: { r: 0.5, g: 0.94, b: 0.36 }, trunk: 0.07,
+    volume: { stems: 3, limbAngle: .2, layout: 'limbs', crownY: .5, spread: .9, rise: 1.25, lobes: 5, colorVariation: .05 }, bark: [.33, .32, .29] },
+  // Aulne : une pyramide étroite, vert sombre, sur une cépée à l'écorce noirâtre.
+  { aspect: 0.5, kind: 'broadleaf', hue: { r: 0.42, g: 0.84, b: 0.36 }, trunk: 0.07,
+    volume: { stems: 2, limbAngle: .12, layout: 'tiers', crownTop: 'pointed', crownY: .66, spread: .8, rise: 1.1, lobes: 5, lobeSize: .92, colorVariation: .05 }, bark: [.14, .12, .1] },
   // Pin sylvestre : un fût orange en haut, une cime bleu-vert en quelques bouquets.
   { aspect: 0.6, kind: 'pine', hue: { r: 0.36, g: 0.84, b: 0.54 }, trunk: 0.05, crownBase: 0.78, spread: 0.28,
     volume: { trunkHeight: .86, crownY: .9, crownDepth: .26, spread: 1.25, lobes: 4, colorVariation: .07 }, bark: [.55, .25, .09] },
@@ -295,6 +301,10 @@ export const TREE_VARIANTS = [
   // Ampélodesme : une grosse touffe de lames paille-vert, plus haute que l'oyat.
   { kind: 'tussock', hue: { r: .85, g: .95, b: .52 }, trunk: 0, crownBase: 1, spread: .4,
     heightM: [1.4, 2.4], aspect: 2.2, volume: { bladeWidth: .05, fronds: 22 } },
+  // Amandier : un petit arbre en vase ouvert, des charpentières qui s'évasent, une houppe claire et légère.
+  { aspect: 0.95, kind: 'broadleaf', hue: { r: 0.66, g: 1, b: 0.46 }, trunk: 0.09, volume: { trunkHeight: .22, mainLimbs: 3, limbAngle: .6, layout: 'limbs', crownY: .55, spread: 1.05, rise: .8, lobes: 5, lobeSize: .85, porosity: .4, colorVariation: .08 }, bark: [.16, .12, .09] },
+  // Châtaignier : un chêne plus haut, aux charpentières ascendantes.
+  { aspect: 0.85, kind: 'broadleaf', hue: { r: 0.62, g: 1, b: 0.44 }, trunk: 0.1, volume: { trunkHeight: .24, mainLimbs: 3, limbAngle: .5, layout: 'limbs', crownY: .56, spread: 1, rise: 1.05, lobes: 5, asymmetry: .3, colorVariation: .09 }, bark: [.16, .12, .08] },
 ];
 /**
  * Les strates basses et les buissons de biome, par indices de variantes.
@@ -337,14 +347,14 @@ export const TREE_ESSENCES = {
 export const TREE_SPECIES = {
   oak: { variants: [0, 1], stand: 'futaie', planted: { height: 6, aspect: 1 } },
   beech: { variants: [20], stand: 'futaie', planted: { height: 6, aspect: .8 } },
-  chestnut: { variants: [0], stand: 'taillis', planted: { height: 6, aspect: 1 } },
+  chestnut: { variants: [34], stand: 'taillis', planted: { height: 6, aspect: 1 } },
   ash: { variants: [2], stand: 'futaie', planted: { height: 6, aspect: .75 } },
   hornbeam: { variants: [26], stand: 'taillis', planted: { height: 6, aspect: .85 } },
   alder: { variants: [27], stand: 'taillis', planted: { height: 6, aspect: .7 } },
   holm_oak: { variants: [22], stand: 'chênaie verte', planted: { height: 5, aspect: .9 } },
   cork_oak: { variants: [22], stand: 'chênaie verte', planted: { height: 5, aspect: .9 } },
   birch: { variants: [21], stand: 'bétulaie', planted: { height: 9, aspect: .5 } },
-  poplar: { variants: [3, 4], stand: 'futaie', planted: { height: 9, aspect: .45 } },
+  poplar: { variants: [4, 3], stand: 'futaie', planted: { height: 9, aspect: .22 } },
   eucalyptus: { variants: [23], stand: 'futaie', planted: { height: 9, aspect: .55 } },
   scots_pine: { variants: [28], stand: 'pinède', planted: { height: 9, aspect: .6 } },
   maritime_pine: { variants: [18], stand: 'pinède', planted: { height: 9, aspect: .55 } },
@@ -2127,7 +2137,7 @@ export const defaultTheme = Object.freeze({
     treeApple: { variants: [16], height: 6, aspect: 1.15 },
     // Un olivier de culture est taillé bas : quatre à cinq mètres.
     treeOlive: { variants: [25], height: 5, aspect: 1.15 },
-    treeAlmond: { variants: [0], height: 6, aspect: 1.2 },
+    treeAlmond: { variants: [33], height: 5, aspect: 1 },
     // L'agrume : la boule sombre et persistante du chêne vert, taillée bas.
     treeCitrus: { variants: [22], height: 6, aspect: 1.1 },
   }, volume: { bark: [0.105, 0.068, 0.035], leaf: [0.19, 0.25, 0.13] } },

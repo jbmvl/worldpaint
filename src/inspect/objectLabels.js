@@ -297,6 +297,7 @@ export const LABEL_TREE_SPECIES = {
   aleppo_pine: "pin d'Alep",
   stone_pine: 'pin parasol',
   olive: 'olivier',
+  carob: 'caroubier',
   juniper: 'genévrier',
   acacia: 'acacia',
   palm: 'palmier',

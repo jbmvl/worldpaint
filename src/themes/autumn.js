@@ -36,6 +36,8 @@ const AUTUMN_HUES = {
   21: { r: 1.45, g: 1.1, b: 0.2 }, // bouleau : or pâle
   24: { r: 1.6, g: 1.05, b: 0.15 }, // mélèze : le seul résineux qui jaunit
   26: { r: 1.35, g: 1.0, b: 0.22 }, // charme : jaune
+  33: { r: 1.35, g: 0.8, b: 0.25 }, // amandier
+  34: { r: 1.35, g: 0.8, b: 0.25 }, // châtaignier
 };
 
 const trees = {

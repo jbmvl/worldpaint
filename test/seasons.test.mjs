@@ -182,7 +182,7 @@ test("l'hiver garde la masse des feuillus ; un jumeau nu, rare, porte une ramure
     if (!variants[i].turns) assert.equal(variants[i], summer[i], `variante ${i} : un persistant ne change pas`);
   }
   const sources = variants.map((v, i) => (v.bareTwin !== undefined ? i : -1)).filter((i) => i >= 0);
-  assert.deepEqual(sources, [0, 2, 4, 16, 21]);
+  assert.deepEqual(sources, [0, 2, 4, 16, 21, 33, 34]);
   for (const source of sources) {
     const i = variants[source].bareTwin;
     const variant = variants[i];

@@ -64,21 +64,28 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
         rx = (j ? .15 + random() * .06 : flat ? .21 : .17) * size;
         ry = rx * .32 * (profile.rise ?? 1);
       } else if (layout === 'limbs') {
-        // Une masse au bout de chaque charpentière, les suivantes entre deux et plus haut :
-        // le creux au-dessus de la fourche fait lire la ramure.
+        // Une masse au bout de chaque charpentière, les suivantes au-dessus du
+        // cœur, en montant : le creux au-dessus de la fourche fait lire la ramure.
         const n = stem.tips.length;
-        const k = j % n;
-        const tip = stem.tips[k];
-        const outer = j < n;
-        const next = stem.tips[(k + 1) % n];
-        const base = outer ? tip : [(tip[0] + next[0]) * .5, Math.max(tip[1], next[1]), (tip[2] + next[2]) * .5];
-        const reach = outer ? 1 + .5 * porosity : .55;
-        const angle = Math.atan2(base[2] - stem.z, base[0] - stem.x);
-        const r = Math.hypot(base[0] - stem.x, base[2] - stem.z) * reach * (profile.spread ?? 1);
-        cx = stem.x + Math.cos(angle) * r;
-        cz = stem.z + Math.sin(angle) * r;
-        cy = base[1] + (outer ? .04 : .1) + random() * .06;
-        rx = (outer ? .25 : .22) * size;
+        const top = Math.max(...stem.tips.map((t) => t[1]));
+        if (j < n) {
+          const tip = stem.tips[j];
+          const angle = Math.atan2(tip[2] - stem.z, tip[0] - stem.x);
+          const r = Math.hypot(tip[0] - stem.x, tip[2] - stem.z) * (1 + .5 * porosity) * (profile.spread ?? 1);
+          cx = stem.x + Math.cos(angle) * r;
+          cz = stem.z + Math.sin(angle) * r;
+          cy = tip[1] + .04 + random() * .06;
+          rx = .25 * size;
+        } else {
+          const m = j - n;
+          const angle = j * 2.4;
+          const r = (.08 + .04 * porosity) * (profile.spread ?? 1);
+          cx = stem.x + Math.cos(angle) * r;
+          cz = stem.z + Math.sin(angle) * r;
+          cy = top + (.1 + m * .12) * (profile.rise ?? 1) + random() * .06;
+          rx = .22 * size;
+          apex = j === lobes - 1;
+        }
         ry = .25 * (profile.rise ?? 1) * size;
       } else if (layout === 'tiers') {
         // Étages : de larges masses basses, de plus petites vers la cime.
@@ -256,19 +263,29 @@ function drawStem(kit, reduced, variant, profile, bark, random, detail) {
   const tilts = Array.from({ length: count }, () => tilt * (.8 + random() * .4));
   const fork = [Math.sin(lean) * forkY, forkY, 0];
   const [bottom, top] = cepee ? [.42, .26] : [.3, .16];
+  // Les troncs d'une cépée partent chacun de son côté de la souche.
+  const feet = tilts.map((t, k) => {
+    const yaw = turn + k * Math.PI * 2 / count;
+    return cepee ? [fork[0] + Math.sin(yaw) * r * .7, 0, fork[2] + Math.cos(yaw) * r * .7] : fork;
+  });
   const tips = tilts.map((t, k) => {
     const yaw = turn + k * Math.PI * 2 / count;
     const reach = length / Math.cos(tilt);
-    return [fork[0] + Math.sin(t) * Math.sin(yaw) * reach, fork[1] + Math.cos(t) * reach, fork[2] + Math.sin(t) * Math.cos(yaw) * reach];
+    return [feet[k][0] + Math.sin(t) * Math.sin(yaw) * reach, fork[1] + Math.cos(t) * reach, feet[k][2] + Math.sin(t) * Math.cos(yaw) * reach];
   });
   for (const target of targets) {
-    const radial = radialOf(target);
+    // De loin, la fourche se fond dans la houppe : un seul fût jusqu'à elle.
+    if (target !== kit && detail === 2) {
+      stick(target, [0, 0, 0], [fork[0], fork[1] + length * .5, fork[2]], r * .5, r * .3, 3, bark);
+      continue;
+    }
+    const radial = target === kit ? 6 : 3;
     if (!cepee) {
       if (lean) stick(target, [0, 0, 0], [fork[0], forkY + .02, 0], r * .5, r * .38, radial, bark);
       else target.cylinder({radiusBottom: r * .5, radiusTop: r * .38, height: forkY + .02, radial, color: bark, cap: false});
     }
     for (let k = 0; k < count; k++) {
-      if (lean || profile.barkTop) stick(target, fork, tips[k], r * bottom, r * top, radial, k % 2 ? barkTop : bark);
+      if (lean || cepee || profile.barkTop) stick(target, feet[k], tips[k], r * bottom, r * top, radial, barkTop);
       else target.cylinder({
         radiusBottom: r * bottom, radiusTop: r * top, height: length / Math.cos(tilt), radial, cap: false,
         y: forkY, tilt: tilts[k], yaw: turn + k * Math.PI * 2 / count, color: bark,

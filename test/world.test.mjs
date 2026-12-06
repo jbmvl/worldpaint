@@ -9677,7 +9677,7 @@ test('l’étiquette d’une plante dit ce qu’elle est avant le bois où elle 
   assert.equal(labelForPlant(kindAt('bramble'), trees, alps, true), 'ronce');
   assert.equal(labelForPlant(trees.essences.bushy[0], trees, alps, true), 'arbuste');
   // Silhouette partagée : les deux essences du lieu sont nommées.
-  assert.equal(labelForPlant(trees.species.oak.variants[0], trees, { trees: ['oak', 'chestnut'] }), 'chêne ou châtaignier');
+  assert.equal(labelForPlant(trees.species.holm_oak.variants[0], trees, { trees: ['holm_oak', 'carob'] }), 'chêne vert ou caroubier');
   const stand = labelForStand(FOREST_TYPES.find((t) => t.name === 'mélézin'), 'larch', alps);
   assert.equal(labelForVegetation('ronce', { stand, understory: true }), 'ronce — sous-bois, mélézin de mélèze (avec épicéa, pin sylvestre)');
   assert.equal(labelForVegetation('mélèze', { stand }), 'mélèze — mélézin de mélèze (avec épicéa, pin sylvestre)');

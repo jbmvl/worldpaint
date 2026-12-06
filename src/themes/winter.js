@@ -34,9 +34,11 @@ const LATE_HUES = {
   21: { r: 1.0, g: 0.58, b: 1.05 }, // bouleau : mauve des rameaux
   24: { r: 1.1, g: 0.7, b: 0.75 }, // mélèze : aiguilles passées
   26: { r: 1.15, g: 0.72, b: 0.7 }, // charme : beige, gardé sec
+  33: { r: 1.2, g: 0.66, b: 0.6 }, // amandier
+  34: { r: 1.2, g: 0.66, b: 0.6 }, // châtaignier
 };
 /** Essences dont un arbre sur `bareShare` est nu : chêne, frêne, peuplier, pommier, bouleau. */
-const BARE_SOURCES = [0, 2, 4, 16, 21];
+const BARE_SOURCES = [0, 2, 4, 16, 21, 33, 34];
 
 const summer = defaultTheme.trees.variants;
 const twins = BARE_SOURCES.map((i) => ({ ...summer[i], bare: true, turns: true }));
