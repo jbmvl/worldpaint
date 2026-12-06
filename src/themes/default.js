@@ -223,10 +223,10 @@ export const TREE_VARIANTS = [
   { aspect: 0.8, kind: 'broadleaf', hue: { r: 0.56, g: 1, b: 0.42 }, trunk: 0.08, volume: { trunkHeight: .45, layout: 'tiers', crownY: .74, spread: 1, rise: 1.05, lobes: 3, lobeSize: 1.1, asymmetry: .5, colorVariation: .09 }, bark: [.3, .27, .2] },
   // Peuplier d'Italie : un fuseau effilé, cinq fois plus haut que large, feuillé presque au sol.
   { aspect: 0.2, kind: 'column', hue: { r: 0.68, g: 1, b: 0.52 }, trunk: 0.1, volume: { trunkHeight: .3, crownY: .36, tierGap: .24, rise: 1.55, crownTop: 'pointed', colorVariation: .08 }, bark: [.26, .22, .16] },
-  // Sapin : un cône large et bleuté, quatre étages francs.
-  { aspect: 0.6, kind: 'conifer', hue: { r: 0.36, g: 0.92, b: 0.52 }, trunk: 0.06, crownBase: 0.86, spread: 0.3, volume: { tiers: 4, taper: .3 } },
-  // Épicéa : plus sombre, plus d'étages, une pointe plus fine.
-  { aspect: 0.48, kind: 'conifer', hue: { r: 0.3, g: 0.8, b: 0.42 }, trunk: 0.055, crownBase: 0.9, spread: 0.24, volume: { tiers: 5, taper: .22 } },
+  // Sapin : un cône large et bleuté, quatre étages francs aux branches horizontales, la cime émoussée.
+  { aspect: 0.58, kind: 'conifer', hue: { r: 0.36, g: 0.92, b: 0.52 }, trunk: 0.07, volume: { tiers: 4, taper: .38, crownBase: .14, tierGap: .25, crownTop: 'flat' } },
+  // Épicéa : une flèche étroite et sombre, des étages aux branches tombantes, feuillée jusqu'au sol.
+  { aspect: 0.42, kind: 'conifer', hue: { r: 0.3, g: 0.8, b: 0.42 }, trunk: 0.055, volume: { tiers: 5, taper: .2, crownBase: .04, droop: .5 } },
   { aspect: 1.15, kind: 'bushy', hue: { r: 0.6, g: 1, b: 0.4 }, trunk: 0.05, crownBase: 0.86, spread: 0.4, volume: { trunkHeight: .25, crownY: .3, spread: 1.15 } },
   { aspect: 1.25, kind: 'bushy', hue: { r: 0.74, g: 1, b: 0.46 }, trunk: 0.04, crownBase: 0.9, spread: 0.44, volume: { trunkHeight: .25, crownY: .3, spread: 1.15 } },
   // Le tapis : ni tronc, ni houppe, et sa taille lui appartient.
@@ -272,8 +272,8 @@ export const TREE_VARIANTS = [
   // Eucalyptus : un fût pâle et haut, une cime grise et clairsemée.
   { aspect: 0.55, kind: 'broadleaf', hue: { r: 0.7, g: 0.92, b: 0.78 }, trunk: 0.055, crownBase: 0.75, spread: 0.26,
     volume: { trunkHeight: .82, crownY: .76, spread: 1.15, rise: 1.15, lobes: 5, lobeSize: .7, colorVariation: .08 }, bark: [.5, .45, .36] },
-  // Mélèze : un conifère clair, aux étages espacés.
-  { aspect: 0.5, kind: 'conifer', hue: { r: 0.7, g: 1.12, b: 0.5 }, trunk: 0.05, crownBase: 0.85, spread: 0.24, volume: { tiers: 3, taper: .35 } },
+  // Mélèze : un cône clair et aéré, trois étages qui laissent voir le fût entre eux.
+  { aspect: 0.46, kind: 'conifer', hue: { r: 0.7, g: 1.12, b: 0.5 }, trunk: 0.06, volume: { tiers: 3, taper: .3, crownBase: .2, tierGap: 1, droop: .25 } },
   // Olivier : un fût court et trapu qui se divise en trois charpentières
   // penchées (`mainLimbs`), sous une houppe gris-vert argenté en dôme irrégulier,
   // aussi large que haute ; ses lobes se chevauchent, le jour passe entre eux.

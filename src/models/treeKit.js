@@ -331,10 +331,16 @@ function coniferTiers(kit, reduced, profile, leafAt, detail, stem) {
     const y = base + i * step;
     const last = i === tiers - 1;
     const leaf = leafAt(tiers > 1 ? .3 + .7 * i / (tiers - 1) : 1);
-    const tier = {radiusBottom: .45 * (1 - (1 - taper) * i / (tiers - 1)), radiusTop: 0, height: !last ? cover * step : (1 - y) * (flat ? .6 : 1), y, yaw: i * 2.1, color: leaf, colorTop: leaf.map(v=>v*1.15), x: stem.x, z: stem.z};
+    const radiusBottom = .45 * (1 - (1 - taper) * i / (tiers - 1));
+    // Cime émoussée : le dernier étage est un tronc de cône, fermé d'un plateau.
+    const blunt = flat && last;
+    const tier = {radiusBottom, radiusTop: blunt ? radiusBottom * .45 : 0, cap: blunt || undefined, height: !last ? cover * step : (1 - y) * (blunt ? .5 : 1), y, yaw: i * 2.1, color: leaf, colorTop: leaf.map(v=>v*1.15), x: stem.x, z: stem.z};
     if (!droop) {
-      kit.cylinder({...tier, radial: 7});
-      if (reduced) reduced.cylinder({...tier, radial: detail === 1 ? 5 : 3});
+      // Le plateau coûte des faces : le tronc de cône en prend moins autour.
+      const fewer = blunt ? 2 : 0;
+      kit.cylinder({...tier, radial: 7 - fewer});
+      if (reduced && detail === 1) reduced.cylinder({...tier, radial: 5 - fewer});
+      else if (reduced) reduced.cylinder({...tier, radiusTop: 0, cap: undefined, radial: 3});
       continue;
     }
     skirtCone(kit, tier, 7, droop * step);
