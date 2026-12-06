@@ -38,6 +38,7 @@ const AUTUMN_HUES = {
   26: { r: 1.35, g: 1.0, b: 0.22 }, // charme : jaune
   33: { r: 1.35, g: 0.8, b: 0.25 }, // amandier
   34: { r: 1.35, g: 0.8, b: 0.25 }, // châtaignier
+  41: { r: 1.3, g: 1.12, b: 0.3 }, // robinier : jaune pâle
 };
 
 const trees = {

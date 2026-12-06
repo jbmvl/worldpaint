@@ -36,6 +36,7 @@ const LATE_HUES = {
   26: { r: 1.15, g: 0.72, b: 0.7 }, // charme : beige, gardé sec
   33: { r: 1.2, g: 0.66, b: 0.6 }, // amandier
   34: { r: 1.2, g: 0.66, b: 0.6 }, // châtaignier
+  41: { r: 1.1, g: 0.7, b: 0.75 }, // robinier : brun passé
 };
 /** Essences dont un arbre sur `bareShare` est nu : chêne, frêne, peuplier, pommier, bouleau. */
 const BARE_SOURCES = [0, 2, 4, 16, 21, 33, 34];

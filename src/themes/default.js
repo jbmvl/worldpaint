@@ -248,8 +248,8 @@ export const TREE_VARIANTS = [
     heightM: [0.35, 0.7], aspect: 0.8, volume: { bladeWidth: .015, fronds: 13 } },
   { kind: 'palm', hue: { r: .65, g: 1, b: .45 }, trunk: .1, crownBase: .3, spread: .45,
     volume: { trunkHeight: .75, fronds: 14, bladeWidth: .085 }, bark: [.24, .17, .095] },
-  { kind: 'apple', aspect: 1.15, hue: { r: .65, g: 1, b: .42 }, trunk: .09,
-    bark: [.16, .105, .055], volume: { trunkHeight: .5, crownY: .46, spread: 1.2, rise: .8 },
+  { kind: 'apple', aspect: 1.35, hue: { r: .65, g: 1, b: .42 }, trunk: .1,
+    bark: [.16, .105, .055], volume: { trunkHeight: .32, crownY: .4, spread: 1.35, rise: .7 },
     fruit: { perLobe: 4, radius: .02, color: [.65, .025, .008] } },
   // Pin parasol : un fût nu qui s'ouvre en candélabre sous une large ombrelle plate.
   { aspect: 1.15, kind: 'broadleaf', hue: { r: 0.42, g: 0.9, b: 0.4 }, trunk: 0.09,
@@ -269,16 +269,16 @@ export const TREE_VARIANTS = [
   // Chêne vert, chêne-liège : une boule sombre et persistante sur un fût court.
   { aspect: 1, kind: 'broadleaf', hue: { r: 0.4, g: 0.78, b: 0.4 }, trunk: 0.08, crownBase: 0.5, spread: 0.4,
     volume: { trunkHeight: .45, crownY: .52, spread: 1.05, rise: .9, lobes: 5, lobeSize: 1.05, colorVariation: .05 }, bark: [.13, .11, .09] },
-  // Eucalyptus : un fût pâle et haut, une cime grise et clairsemée.
-  { aspect: 0.55, kind: 'broadleaf', hue: { r: 0.7, g: 0.92, b: 0.78 }, trunk: 0.055, crownBase: 0.75, spread: 0.26,
-    volume: { trunkHeight: .82, crownY: .76, spread: 1.15, rise: 1.15, lobes: 5, lobeSize: .7, colorVariation: .08 }, bark: [.5, .45, .36] },
+  // Eucalyptus : un fût pâle et haut, des masses gris-bleu clairsemées qui pendent.
+  { aspect: 0.6, kind: 'broadleaf', hue: { r: 0.68, g: 0.92, b: 1.02 }, trunk: 0.065,
+    volume: { trunkHeight: .45, mainLimbs: 2, limbAngle: .3, lean: .05, layout: 'limbs', crownY: .72, spread: 1.1, rise: 1.2, lobes: 5, lobeSize: .75, porosity: .4, droop: .9, asymmetry: .3, barkTop: [.68, .64, .56], colorVariation: .08 }, bark: [.44, .39, .32] },
   // Mélèze : un cône clair et aéré, trois étages qui laissent voir le fût entre eux.
   { aspect: 0.46, kind: 'conifer', hue: { r: 0.7, g: 1.12, b: 0.5 }, trunk: 0.06, volume: { tiers: 3, taper: .3, crownBase: .2, tierGap: 1, droop: .25 } },
-  // Olivier : un fût court et trapu qui se divise en trois charpentières
-  // penchées (`mainLimbs`), sous une houppe gris-vert argenté en dôme irrégulier,
+  // Olivier : un fût court, épais et noueux qui se divise bas en quatre
+  // charpentières penchées (`mainLimbs`), sous une houppe gris-vert argenté en dôme irrégulier,
   // aussi large que haute ; ses lobes se chevauchent, le jour passe entre eux.
-  { aspect: 1.1, kind: 'broadleaf', hue: { r: 0.8, g: 1, b: 1.15 }, trunk: 0.11, crownBase: 0.42, spread: 0.42,
-    volume: { trunkHeight: .2, mainLimbs: 3, limbAngle: .45, crownY: .58, spread: 1, rise: .85, lobes: 7, lobeSize: .92, colorVariation: .07 }, bark: [.2, .18, .15] },
+  { aspect: 1.1, kind: 'broadleaf', hue: { r: 0.8, g: 1, b: 1.15 }, trunk: 0.17,
+    volume: { trunkHeight: .12, mainLimbs: 4, limbAngle: .5, lean: .06, crownY: .58, spread: 1, rise: .85, lobes: 7, lobeSize: .92, colorVariation: .07 }, bark: [.2, .18, .15] },
   // Charme : un ovale dressé, serré et sombre, sur une cépée de troncs gris.
   { aspect: 0.62, kind: 'broadleaf', hue: { r: 0.5, g: 0.94, b: 0.36 }, trunk: 0.07,
     volume: { stems: 3, limbAngle: .2, layout: 'limbs', crownY: .5, spread: .9, rise: 1.25, lobes: 5, colorVariation: .05 }, bark: [.33, .32, .29] },
@@ -311,6 +311,15 @@ export const TREE_VARIANTS = [
   { aspect: 0.7, kind: 'pine', hue: { r: 0.28, g: 0.66, b: 0.4 }, trunk: 0.08, volume: { trunkHeight: .7, crownY: .88, crownDepth: .3, crownTop: 'flat', spread: 1.35, lobes: 5, lobeSize: 1.15, limbWidth: .035, colorVariation: .05 }, bark: [.17, .16, .15] },
   // Pin d'Alep : un fût gris, tordu et penché, sous des touffes claires gris-vert qui laissent passer le jour.
   { aspect: 0.85, kind: 'pine', hue: { r: 0.62, g: 0.9, b: 0.6 }, trunk: 0.07, volume: { trunkHeight: .7, lean: .18, bend: .4, crownY: .82, crownDepth: .35, spread: 1.4, lobes: 5, lobeSize: .85, porosity: .5, asymmetry: .4, colorVariation: .08 }, bark: [.4, .38, .35] },
+  // Chêne-liège : une houppe ouverte sur un fût tordu, démasclé en bas (orange rouille), gris liégeux au-dessus.
+  { aspect: 1.1, kind: 'broadleaf', hue: { r: 0.42, g: 0.8, b: 0.4 }, trunk: 0.11, volume: { trunkHeight: .3, mainLimbs: 3, limbAngle: .7, lean: .1, layout: 'limbs', crownY: .6, spread: 1.15, rise: .8, lobes: 5, porosity: .35, asymmetry: .3, barkTop: [.3, .27, .23], colorVariation: .06 }, bark: [.55, .22, .09] },
+  // Agrumes : une boule dense, vert sombre et luisant, taillée bas, piquée de fruits orange.
+  { aspect: 1, kind: 'broadleaf', hue: { r: 0.36, g: 0.82, b: 0.36 }, trunk: 0.08, volume: { trunkHeight: .22, crownY: .45, spread: .75, rise: 1, lobes: 4, lobeSize: 1.05, colorVariation: .05 }, bark: [.2, .17, .13],
+    fruit: { perLobe: 2, radius: .035, color: [.85, .3, .01] } },
+  // Genévrier : une flamme sombre et bleutée, irrégulière, feuillée presque au sol.
+  { aspect: 0.5, kind: 'broadleaf', hue: { r: 0.34, g: 0.7, b: 0.68 }, trunk: 0.06, volume: { stems: 2, limbAngle: .15, layout: 'tiers', crownTop: 'pointed', crownY: .48, spread: .7, rise: 1.25, lobes: 5, lobeSize: .9, asymmetry: .5, colorVariation: .06 }, bark: [.3, .2, .14] },
+  // Robinier : une houppe claire, légère et déjetée, sur un fût penché à l'écorce sombre et crevassée.
+  { aspect: 0.8, kind: 'broadleaf', hue: { r: 0.72, g: 1.02, b: 0.46 }, trunk: 0.07, volume: { trunkHeight: .35, mainLimbs: 2, limbAngle: .35, lean: .1, layout: 'limbs', crownY: .6, spread: 1.1, rise: 1, lobes: 5, lobeSize: .8, porosity: .55, asymmetry: .4, colorVariation: .08 }, bark: [.3, .24, .17] },
 ];
 /**
  * Les strates basses et les buissons de biome, par indices de variantes.
@@ -358,7 +367,7 @@ export const TREE_SPECIES = {
   hornbeam: { variants: [26], stand: 'taillis', planted: { height: 6, aspect: .85 } },
   alder: { variants: [27], stand: 'taillis', planted: { height: 6, aspect: .7 } },
   holm_oak: { variants: [22], stand: 'chênaie verte', planted: { height: 5, aspect: .9 } },
-  cork_oak: { variants: [22], stand: 'chênaie verte', planted: { height: 5, aspect: .9 } },
+  cork_oak: { variants: [38], stand: 'chênaie verte', planted: { height: 5, aspect: .9 } },
   birch: { variants: [21], stand: 'bétulaie', planted: { height: 9, aspect: .5 } },
   poplar: { variants: [4, 3], stand: 'futaie', planted: { height: 9, aspect: .22 } },
   eucalyptus: { variants: [23], stand: 'futaie', planted: { height: 9, aspect: .55 } },
@@ -372,8 +381,8 @@ export const TREE_SPECIES = {
   stone_pine: { variants: [17], stand: 'pinède méditerranéenne', planted: { height: 5, aspect: 1 } },
   olive: { variants: [25], stand: 'bosquet sec', planted: { height: 5, aspect: 1.1 } },
   carob: { variants: [22], stand: 'bosquet sec', planted: { height: 6, aspect: 1.2 } },
-  juniper: { variants: [7], stand: 'bosquet sec', planted: { height: 5, aspect: 1.15 } },
-  acacia: { variants: [8], stand: 'bosquet sec', planted: { height: 5, aspect: .9 } },
+  juniper: { variants: [40], stand: 'bosquet sec', planted: { height: 5, aspect: 1.15 } },
+  acacia: { variants: [41], stand: 'bosquet sec', planted: { height: 5, aspect: .9 } },
   palm: { variants: [15], planted: { height: 8, aspect: .7 } },
 };
 
@@ -2140,12 +2149,11 @@ export const defaultTheme = Object.freeze({
   // l'assolement nomme l'espèce) ; les autres arbres plantés prennent l'essence du
   // pays (`species[mot].planted`).
   trees: { variants: TREE_VARIANTS, essences: TREE_ESSENCES, species: TREE_SPECIES, defaultSpecies: DEFAULT_TREE_SPECIES, plantations: {
-    treeApple: { variants: [16], height: 6, aspect: 1.15 },
+    treeApple: { variants: [16], height: 6, aspect: 1.35 },
     // Un olivier de culture est taillé bas : quatre à cinq mètres.
     treeOlive: { variants: [25], height: 5, aspect: 1.15 },
     treeAlmond: { variants: [33], height: 5, aspect: 1 },
-    // L'agrume : la boule sombre et persistante du chêne vert, taillée bas.
-    treeCitrus: { variants: [22], height: 6, aspect: 1.1 },
+    treeCitrus: { variants: [39], height: 3.5, aspect: 1 },
   }, volume: { bark: [0.105, 0.068, 0.035], leaf: [0.19, 0.25, 0.13] } },
   forests: FOREST_TYPES,
   tunnelLights: { color: srgb("#ffe3a1"), haloM: 2.6, spacingM: 18 },
