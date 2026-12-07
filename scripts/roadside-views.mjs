@@ -29,7 +29,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 import { PbfReader } from 'pbf';
 import { VectorTile } from '@mapbox/vector-tile';
-import { REGIONS } from '../src/core/regions.js';
+import { REGIONS } from '../src/core/regions/index.js';
 import { regionAt } from '../src/core/region.js';
 
 const args = process.argv.slice(2);

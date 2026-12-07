@@ -1,6 +1,6 @@
 # Écrire une région naturelle
 
-Cette page s'adresse à qui remplit `src/core/regions.js` — à la main ou en
+Cette page s'adresse à qui remplit `src/core/regions/` — à la main ou en
 faisant travailler un modèle. Elle ne demande pas de savoir lire le moteur.
 
 ## Ce que la couche fait
@@ -55,6 +55,14 @@ les grandes villes comme repères. Les ancres sont consultables dans les fiches.
 un clic ouvre le dossier. Le fond Natural Earth est embarqué et indépendant du
 moteur. Les couleurs débordent en mer comme la règle de proximité ; elles ne
 constituent pas des contours officiels et ne changent aucune donnée régionale.
+
+## Le pays
+
+Chaque pays a son fichier dans `src/core/regions/` — `country` (code ISO
+3166-1 alpha-2), `regions`, et `defaults` : les champs facultatifs vrais pour
+toutes ses régions, écrits une fois. Une région les reçoit sauf si elle les
+redit. Un pays s'ajoute à la liste de `regions/index.js`, à la fin : l'ordre
+des fichiers et des régions départage deux ancres à égale distance.
 
 ## Le dossier
 
@@ -162,14 +170,58 @@ absents, la palette décide (`layers/townStyle.js`) :
 
 Rien d'autre. Pas d'altitude, pas d'humidité, pas de score : ce qui existe
 réellement à un endroit est relevé par le vectoriel, et une région qui le
-redirait finirait par le contredire.
+redirait finirait par le contredire. Un pays de montagne nomme donc les
+essences de tous ses étages, châtaignier de vallée compris : c'est le plafond
+de chaque essence (`ceilingM`, dans le thème) qui les range sur le versant.
 
 ## Le vocabulaire est fermé
 
-Les listes admises sont dans `src/core/regionInterpretation.js`, et rappelées en
-tête de `src/core/regions.js` pour qu'on puisse remplir sans l'ouvrir. **Un mot
+Les listes admises sont dans `src/core/regionInterpretation.js`, et rappelées
+ci-dessous pour qu'on puisse remplir sans l'ouvrir. **Un mot
 inventé est une erreur**, et le test la lève : c'est le seul endroit où
 `oak_forest` écrit à la place de `broadleaf_woodland` se signale.
+
+```
+matrix   hedgerow_meadow · openfield_cropland · dry_cropland ·
+         dry_pasture · wet_grassland · marsh ·
+         moor_heath · broadleaf_woodland · conifer_forest · boreal_taiga ·
+         terraced_slope · dry_scrub · macchia · garrigue ·
+         palm_garrigue · dry_steppe ·
+         alpine_pasture · bare_rock · dune_coast · desert_stone ·
+         desert_sand · savanna* · tropical_forest* · rice_terrace*
+
+stone    limestone · chalk · granite · schist · sandstone · basalt · clay ·
+         alluvium · gypsum · laterite* · loess*
+
+building <mur>_<couverture>, parmi les palettes écrites :
+         murs        light_stone · dark_stone · granite · red_brick ·
+                     pale_brick · half_timber · whitewash · rendered ·
+                     timber · adobe · concrete
+         couvertures flat_tile · curved_tile · slate · stone_slab ·
+                     thatch · terrace
+         (la liste exacte des combinaisons est `BUILDING_KINDS`)
+
+farming  cereal · maize · sunflower · rapeseed · vineyard · orchard ·
+         olive · almond · citrus · lavender · fallow · rice* ·
+         greenhouse* · cotton* · sugarcane* · tea* · coffee* · oil_palm*
+
+trees    oak · beech · chestnut · ash · hornbeam · alder · holm_oak ·
+         cork_oak · birch · poplar · eucalyptus · scots_pine ·
+         maritime_pine · aleppo_pine · black_pine · stone_pine · spruce ·
+         fir · larch · olive · carob · juniper · acacia* · palm*
+
+roofs    flat · gable · hip · pyramid
+roofPitch low · steep
+walls    les murs de `building`
+townForm detached · compact
+belfry   spire · campanile · dome · crenellated · bulb
+barns    grange · raccard
+fortress keep · crenellated
+planted  les mots de `trees`
+naturalized prickly_pear · tree_spurge · agave
+
+(*) admis, pas encore rendu par le décor.
+```
 
 Certains mots sont admis sans que le décor sache encore les rendre — la
 rizière, la serre, la terre crue, le palmier. Il faut les employer quand même :

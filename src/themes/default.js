@@ -287,9 +287,10 @@ export const TREE_VARIANTS = [
   // Aulne : une pyramide étroite, vert sombre, sur une cépée à l'écorce noirâtre.
   { aspect: 0.5, kind: 'broadleaf', hue: { r: 0.42, g: 0.84, b: 0.36 }, trunk: 0.07,
     volume: { stems: 2, limbAngle: .12, layout: 'tiers', crownTop: 'pointed', crownY: .66, spread: .8, rise: 1.1, lobes: 5, lobeSize: .92, colorVariation: .05 }, bark: [.14, .12, .1] },
-  // Pin sylvestre : un fût gris-brun qui vire à l'orange en haut, une cime plate bleu-vert en quelques bouquets.
-  { aspect: 0.62, kind: 'pine', hue: { r: 0.3, g: 0.8, b: 0.84 }, trunk: 0.06,
-    volume: { trunkHeight: .84, bend: .08, barkTop: [.6, .28, .1], crownY: .9, crownDepth: .2, crownTop: 'flat', spread: 1.3, lobes: 4, colorVariation: .07 }, bark: [.3, .25, .21] },
+  // Pin sylvestre : un fût gris-brun qui vire à l'orange en haut ; sur sa moitié haute, de longues
+  // branches orange coudées portent chacune un plateau plat bleu-vert.
+  { aspect: 0.95, kind: 'pine', hue: { r: 0.3, g: 0.8, b: 0.84 }, trunk: 0.09,
+    volume: { trunkHeight: .86, bend: .1, barkTop: [.6, .28, .1], layout: 'boughs', crownY: .9, crownDepth: .4, crownTop: 'flat', spread: 1.3, lobes: 5, lobeSize: 1.9, limbWidth: .06, colorVariation: .07 }, bark: [.3, .25, .21] },
   // Lentisque, arbousier, chêne vert en cépée : l'amas sombre et luisant d'un
   // maquis fermé, plus large que haut, lobes jointifs.
   { kind: 'maquisClump', hue: { r: 0.58, g: 0.82, b: 0.32 }, trunk: 0, crownBase: 1, spread: 0.5,
@@ -355,6 +356,10 @@ export const TREE_ESSENCES = {
  * l'arbre qu'elle donne une fois planté — alignement, parc, cour, crête
  * (`planted` : hauteur en mètres et largeur rapportée à la hauteur, sur sa
  * première silhouette). Un arbre qui pousse seul s'étale plus qu'en bois.
+ * `ceilingM` est l'altitude au-dessus de laquelle elle ne forme plus de bois
+ * (`groveAt`) : la limite haute de son étage, prise au plus haut des massifs
+ * d'Europe où elle pousse ; sans plafond, elle monte jusqu'à la limite des
+ * arbres, que le vectoriel trace seul.
  * Une essence sans `stand` ne fait pas de bois : on ne la voit que plantée
  * (le palmier, arbre d'ornement en Europe).
  *
@@ -363,29 +368,29 @@ export const TREE_ESSENCES = {
  * partagent une silhouette quand rien ne les sépare à distance de course.
  */
 export const TREE_SPECIES = {
-  oak: { variants: [0, 1], stand: 'futaie', planted: { height: 6, aspect: 1 } },
-  beech: { variants: [20], stand: 'futaie', planted: { height: 6, aspect: .8 } },
-  chestnut: { variants: [34], stand: 'taillis', planted: { height: 6, aspect: 1 } },
-  ash: { variants: [2], stand: 'futaie', planted: { height: 6, aspect: .75 } },
-  hornbeam: { variants: [26], stand: 'taillis', planted: { height: 6, aspect: .85 } },
-  alder: { variants: [27], stand: 'taillis', planted: { height: 6, aspect: .7 } },
-  holm_oak: { variants: [22], stand: 'chênaie verte', planted: { height: 5, aspect: .9 } },
-  cork_oak: { variants: [38], stand: 'chênaie verte', planted: { height: 5, aspect: .9 } },
-  birch: { variants: [21], stand: 'bétulaie', planted: { height: 9, aspect: .5 } },
-  poplar: { variants: [4, 3], stand: 'futaie', planted: { height: 9, aspect: .22 } },
-  eucalyptus: { variants: [23], stand: 'futaie', planted: { height: 9, aspect: .55 } },
-  scots_pine: { variants: [28], stand: 'pinède', planted: { height: 9, aspect: .6 } },
-  maritime_pine: { variants: [18], stand: 'pinède', planted: { height: 9, aspect: .55 } },
-  black_pine: { variants: [35, 36], stand: 'pinède de montagne', planted: { height: 9, aspect: .55 } },
-  spruce: { variants: [6], stand: 'pessière', planted: { height: 9, aspect: .55 } },
-  fir: { variants: [5], stand: 'sapinière', planted: { height: 9, aspect: .6 } },
+  oak: { variants: [0, 1], stand: 'futaie', ceilingM: 1500, planted: { height: 6, aspect: 1 } },
+  beech: { variants: [20], stand: 'futaie', ceilingM: 1900, planted: { height: 6, aspect: .8 } },
+  chestnut: { variants: [34], stand: 'taillis', ceilingM: 1100, planted: { height: 6, aspect: 1 } },
+  ash: { variants: [2], stand: 'futaie', ceilingM: 1400, planted: { height: 6, aspect: .75 } },
+  hornbeam: { variants: [26], stand: 'taillis', ceilingM: 1000, planted: { height: 6, aspect: .85 } },
+  alder: { variants: [27], stand: 'taillis', ceilingM: 1200, planted: { height: 6, aspect: .7 } },
+  holm_oak: { variants: [22], stand: 'chênaie verte', ceilingM: 1600, planted: { height: 5, aspect: .9 } },
+  cork_oak: { variants: [38], stand: 'chênaie verte', ceilingM: 800, planted: { height: 5, aspect: .9 } },
+  birch: { variants: [21], stand: 'bétulaie', ceilingM: 2000, planted: { height: 9, aspect: .5 } },
+  poplar: { variants: [4, 3], stand: 'futaie', ceilingM: 1100, planted: { height: 9, aspect: .22 } },
+  eucalyptus: { variants: [23], stand: 'futaie', ceilingM: 700, planted: { height: 9, aspect: .55 } },
+  scots_pine: { variants: [28], stand: 'pinède', ceilingM: 2100, planted: { height: 14, aspect: .9 } },
+  maritime_pine: { variants: [18], stand: 'pinède', ceilingM: 1100, planted: { height: 9, aspect: .55 } },
+  black_pine: { variants: [35, 36], stand: 'pinède de montagne', ceilingM: 2000, planted: { height: 9, aspect: .55 } },
+  spruce: { variants: [6], stand: 'pessière', ceilingM: 2200, planted: { height: 9, aspect: .55 } },
+  fir: { variants: [5], stand: 'sapinière', ceilingM: 1900, planted: { height: 9, aspect: .6 } },
   larch: { variants: [24], stand: 'mélézin', planted: { height: 9, aspect: .5 } },
-  aleppo_pine: { variants: [37], stand: 'pinède méditerranéenne', planted: { height: 5, aspect: 1 } },
-  stone_pine: { variants: [17], stand: 'pinède méditerranéenne', planted: { height: 5, aspect: 1 } },
-  olive: { variants: [25], stand: 'bosquet sec', planted: { height: 5, aspect: 1.1 } },
-  carob: { variants: [22], stand: 'bosquet sec', planted: { height: 6, aspect: 1.2 } },
+  aleppo_pine: { variants: [37], stand: 'pinède méditerranéenne', ceilingM: 1200, planted: { height: 5, aspect: 1 } },
+  stone_pine: { variants: [17], stand: 'pinède méditerranéenne', ceilingM: 900, planted: { height: 5, aspect: 1 } },
+  olive: { variants: [25], stand: 'bosquet sec', ceilingM: 900, planted: { height: 5, aspect: 1.1 } },
+  carob: { variants: [22], stand: 'bosquet sec', ceilingM: 600, planted: { height: 6, aspect: 1.2 } },
   juniper: { variants: [40], stand: 'bosquet sec', planted: { height: 5, aspect: 1.15 } },
-  acacia: { variants: [41], stand: 'bosquet sec', planted: { height: 5, aspect: .9 } },
+  acacia: { variants: [41], stand: 'bosquet sec', ceilingM: 1000, planted: { height: 5, aspect: .9 } },
   palm: { variants: [15], planted: { height: 8, aspect: .7 } },
 };
 
@@ -425,8 +430,8 @@ export const FOREST_TYPES = [
     // Pinède : haute, sombre, dense et serrée. Les Landes, la Sologne — une
     // plantation de pin maritime ou sylvestre, pas un bois spontané.
     name: 'pinède',
-    minHeight: 11,
-    maxHeight: 19,
+    minHeight: 15,
+    maxHeight: 26,
     density: 1.45,
     // Sous les résineux, l'aiguille étouffe presque tout.
     understory: 0.08,
@@ -1109,7 +1114,7 @@ export const SURFACE_LOOK = {
  * le chaume ne pardonne pas la flaque, et le toit-terrasse n'a pas de pluie à
  * évacuer.
  *
- * La clé est `<mur>_<couverture>`, dans le vocabulaire de `regions.js`.
+ * La clé est `<mur>_<couverture>`, dans le vocabulaire de `regions/`.
  */
 export const TOWN_PALETTES = {
   light_stone_flat_tile: { wall: '#e6ddc9', roof: '#b0654a', shutter: '#93a6ab', roofShapes: ['gable', 'hip'] },

@@ -3,7 +3,7 @@
  * moteur. Le raster est un aperçu échantillonné, jamais une seconde règle de
  * géographie. Natural Earth fournit les côtes et les grandes villes comme repères.
  */
-import { REGIONS } from '../../src/core/regions.js';
+import { REGIONS } from '../../src/core/regions/index.js';
 import { regionAt, MAX_REACH_KM } from '../../src/core/region.js';
 import { showcaseEntries } from '../../src/inspect/showcase.js';
 

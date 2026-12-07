@@ -54,7 +54,7 @@
  * vectoriel, qui ne met pas de forêt là où il n'y en a pas.
  */
 
-import { REGIONS } from './regions.js';
+import { REGIONS } from './regions/index.js';
 import { VOCABULARIES } from './regionInterpretation.js';
 
 /**

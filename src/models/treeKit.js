@@ -6,7 +6,9 @@
  * normalisé du volume complet ; aucun nouveau tirage ne déplace une houppe.
  * Une variante `bare` (hiver) n'a pas de lobes : sa ramure vient de `bareCrown.js`.
  * Un pin (`pine`) étage ses lobes en plateaux aplatis le long du haut du fût,
- * chacun porté par sa branche : au même budget qu'une houppe ronde.
+ * chacun porté par sa branche : au même budget qu'une houppe ronde. En
+ * `layout: 'boughs'`, chaque plateau est au bout d'une branche coudée et a
+ * moins de faces, pour tenir le même budget avec un plateau de plus.
  */
 import { Kit, seededUnit } from './kit.js';
 import { defaultTheme } from '../themes/default.js';
@@ -49,10 +51,35 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
     const droop = profile.droop ?? 0;
     const flat = profile.crownTop === 'flat';
     const pointed = profile.crownTop === 'pointed';
+    const boughs = pine && profile.layout === 'boughs';
+    // Un plateau de pin est plat : moins de méridiens et de parallèles qu'une masse ronde.
+    const segments = boughs ? 6 : 7, rings = boughs ? 3 : 4;
+    const middle = Math.floor(rings / 2);
     for (let j=0; j<lobes; j++) {
       const size = (profile.lobeSize ?? 1) * (1 - .3 * porosity);
-      let cx, cy, cz, rx, ry, apex = false;
-      if (pine) {
+      let cx, cy, cz, rx, ry, apex = false, foot, elbow;
+      if (boughs) {
+        // Une flèche au-dessus du fût, puis des plateaux au bout de longues
+        // branches qui montent depuis le fût et se couchent au coude.
+        const top = (profile.crownY ?? .9);
+        if (j === 0) {
+          [cx, , cz] = stem.at(top);
+          cy = top;
+          rx = .15 * size;
+        } else {
+          const depth = (j - .5 + random() * .6) / (lobes - 1);
+          const angle = j * 2.4 + (random() - .5) * .8;
+          const reach = (.2 + .16 * depth) * (profile.spread ?? 1) * (.8 + random() * .4);
+          cy = top - (profile.crownDepth ?? .25) * depth;
+          foot = stem.at(cy - .14 - random() * .1);
+          const dx = Math.cos(angle), dz = Math.sin(angle);
+          elbow = [foot[0] + dx * reach * .3, cy - .02, foot[2] + dz * reach * .3];
+          cx = foot[0] + dx * reach;
+          cz = foot[2] + dz * reach;
+          rx = (.13 + random() * .05) * size;
+        }
+        ry = rx * .45 * (profile.rise ?? 1);
+      } else if (pine) {
         // Plateaux : le plus haut au-dessus du fût, les autres descendent de
         // `crownDepth` en s'écartant ; c'est le vide entre eux qui fait le pin.
         const depth = j ? (j - .5 + random() * .6) / (lobes - 1) * (flat ? .6 : 1) : 0;
@@ -113,7 +140,7 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
         apex = column ? j === lobes - 1 : j === 0;
         if (!column) { cx += stem.x; cz += stem.z; }
       }
-      if (pine) { cx += stem.x; cz += stem.z; }
+      if (pine && !boughs) { cx += stem.x; cz += stem.z; }
       if (layout === 'tiers') { cx += stem.x; cz += stem.z; }
       if (asymmetry && !pine) {
         // Un côté plus fourni que l'autre : le côté du jour, ou celui qui a gagné sur ses voisins.
@@ -126,7 +153,6 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
       const up = ry * (flat ? .6 : pointed && apex ? 1.6 : 1);
       const down = ry * (1 + droop);
       if (pointed && apex) rx *= .85;
-      const segments=7, rings=4;
       const points=[];
       const lacet = random() * Math.PI * 2;
       const roulis = random() * Math.PI * 2;
@@ -152,7 +178,7 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
       const tone = (r) => (profile.tipColor && r === rings - 1 ? profile.tipColor : leafAt(Math.min(1, turn + r / (rings - 1) * .4)));
       for(let r=0;r<rings;r++) for(let a=0;a<segments;a++) {
         const b=(a+1)%segments;
-        const color=tone(r).map(v=>v*(1 + (r - 2) * (profile.colorVariation ?? .07)));
+        const color=tone(r).map(v=>v*(1 + (r - middle) * (profile.colorVariation ?? .07)));
         if(r>0 && r<rings-1 && random()<.5) {
           kit.tri(points[r][a],points[r+1][a],points[r+1][b],color);
           kit.tri(points[r][a],points[r+1][b],points[r][b],color);
@@ -162,11 +188,11 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
         }
       }
       if (reduced) {
-        const rows = detail === 1 ? [0, 1, 3, 4] : [0, 2, 4];
-        const columns = detail === 1 ? [0, 1, 3, 4, 6] : [0, 2, 4, 6];
+        const rows = boughs ? (detail === 1 ? [0, 1, 2, 3] : [0, 1, 3]) : detail === 1 ? [0, 1, 3, 4] : [0, 2, 4];
+        const columns = boughs ? [0, 2, 4] : detail === 1 ? [0, 1, 3, 4, 6] : [0, 2, 4, 6];
         for (let r = 0; r < rows.length - 1; r++) for (let a = 0; a < columns.length; a++) {
           const b = (a + 1) % columns.length;
-          const color = (profile.tipColor && r === rows.length - 2 ? profile.tipColor : leafAt(Math.min(1, turn + rows[r] / (rings - 1) * .4))).map(v => v * (1 + (rows[r] - 2) * (profile.colorVariation ?? .07)));
+          const color = (profile.tipColor && r === rows.length - 2 ? profile.tipColor : leafAt(Math.min(1, turn + rows[r] / (rings - 1) * .4))).map(v => v * (1 + (rows[r] - middle) * (profile.colorVariation ?? .07)));
           if (r > 0) reduced.tri(points[rows[r]][columns[a]], points[rows[r + 1]][columns[a]], points[rows[r]][columns[b]], color);
           if (r < rows.length - 2) reduced.tri(points[rows[r]][columns[b]], points[rows[r + 1]][columns[a]], points[rows[r + 1]][columns[b]], color);
         }
@@ -179,7 +205,12 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
         }
       }
       // Les charpentières ne se voient que de près : les niveaux lointains n'en ont pas.
-      if (pine && j > 0) {
+      if (boughs && j > 0) {
+        const width = (profile.limbWidth ?? .03) / Math.sqrt(3);
+        const wood = profile.barkTop ?? bark;
+        stick(kit, foot, elbow, width, width * .75, 3, wood);
+        stick(kit, elbow, [cx, cy, cz], width * .75, width * .45, 3, wood);
+      } else if (pine && j > 0) {
         const fromY = cy - (profile.crownDepth ?? .25) * .35;
         limb(kit, stem.at(fromY), cx, cy, cz, profile.limbWidth ?? .03, bark);
       } else if(variant.trunk > 0 && !column && !pine && !forked && j>0) {

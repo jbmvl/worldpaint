@@ -16,6 +16,10 @@
  *    `buildings` (`buildingLayer` redécore, ne pose jamais à côté) :
  *    `BuildingLayer.personalities` est la seule trace de quel bâtiment est quoi.
  *
+ * Ces étiquettes donnent un aperçu ; l'objet précis qu'on regarde se nomme au
+ * survol, par lancer de rayon côté application. `declutterLabels` retire à
+ * l'écran celles qui en recouvrent une plus prioritaire.
+ *
  * Tout ici est pur, testable sous Node — voir `test/world.test.mjs`.
  */
 
@@ -603,6 +607,26 @@ export function collectSceneLabels({
   walk(root);
   out.sort((a, b) => a.distance - b.distance);
   return out.slice(0, max);
+}
+
+/**
+ * Étiquettes à garder à l'écran : parcourues par priorité décroissante, une
+ * boîte qui en recouvre une déjà gardée est écartée. Fonction pure.
+ *
+ * @param {Array<{x:number,y:number,w:number,h:number}>} boxes Coin haut-gauche
+ *   et taille en pixels, dans l'ordre de priorité.
+ * @param {number} [gap] Marge exigée entre deux boîtes, en pixels.
+ * @returns {boolean[]} `true` pour chaque boîte gardée.
+ */
+export function declutterLabels(boxes, gap = 2) {
+  const kept = [];
+  return boxes.map((box) => {
+    const clear = kept.every((other) =>
+      box.x + box.w + gap <= other.x || other.x + other.w + gap <= box.x
+      || box.y + box.h + gap <= other.y || other.y + other.h + gap <= box.y);
+    if (clear) kept.push(box);
+    return clear;
+  });
 }
 
 /**

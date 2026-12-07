@@ -31,6 +31,13 @@ Ce qui se vérifie sans les yeux doit l'être aussi : `npm test`, le chargement
 des modules, le nombre de tests avant et après. Rapporte ces chiffres tels
 quels, sans les arrondir dans le bon sens.
 
+Mais `npm test` coûte cher : ne le lance que si le changement touche une
+logique que des tests exercent (placement, interprétation, géométrie calculée
+côté CPU, fonctions pures). Une valeur de réglage, une couleur, une constante
+injectée dans un shader ou un texte ne se testent pas : aucun test ne les lit,
+et la seule vérification utile est l'image. Dans le doute, cherche d'abord
+avec `grep` si un test nomme ce que tu modifies.
+
 ## Sorties sobres
 
 - Chercher avec `grep -n`, résultats limités, puis lire seulement la plage utile ; jamais un fichier entier ni plusieurs fichiers d'un coup.
@@ -87,7 +94,7 @@ maillage.
 | une forme du catalogue de mobilier | `layers/furnitureKit.js` |
 | ce qui est posé et combien (listes, plafonds) | `layers/furniture/catalog.js` |
 | ce qu'une classe `landuse`/`landcover` peint au sol | `terrain/surfaceClassification.js` |
-| le portrait d'un pays (matrice, pierre, bâti, cultures, essences) | `core/regions.js` — voir `docs/regions.md` |
+| le portrait d'un pays (matrice, pierre, bâti, cultures, essences) | `core/regions/` (un fichier par pays) — voir `docs/regions.md` |
 | ce qu'un mot de région signifie pour le moteur | `core/regionInterpretation.js` |
 | une couche (routes, bâti, végétation, herbe…) | `src/layers/AGENTS.md` d'abord |
 

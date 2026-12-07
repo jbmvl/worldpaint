@@ -25,7 +25,7 @@ import { join } from 'node:path';
 
 import { defaultTheme } from '../src/themes/default.js';
 import { VOCABULARIES } from '../src/core/regionInterpretation.js';
-import { REGIONS } from '../src/core/regions.js';
+import { REGIONS } from '../src/core/regions/index.js';
 import { skyPaletteFor } from '../src/environment/sceneEnvironment.js';
 import { resolveTheme } from '../src/themes/theme.js';
 import { townPaletteFor, buildingStyleAt, streetSurfaceAt } from '../src/layers/townStyle.js';

@@ -3,7 +3,7 @@
  *
  * Le pendant de `terrain/surfaceClassification.js`, pour l'autre source du
  * décor : celui-là dit ce qu'une classe OSM signifie, celui-ci ce qu'un mot de
- * `regions.js` signifie. C'est ici, et nulle part ailleurs, qu'on vient
+ * `regions/` signifie. C'est ici, et nulle part ailleurs, qu'on vient
  * changer la traduction.
  *
  * ## Pourquoi une traduction plutôt que des mots du moteur

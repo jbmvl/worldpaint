@@ -8,8 +8,9 @@
  *
  * Les deux ne se mêlent pas : la région dit à quoi ressemble le pays, le relief
  * quelle forme a le terrain sous les pieds. Le second ne corrige pas la
- * première — ce qui pousse réellement en altitude est relevé par le vectoriel,
- * qui ne met pas de forêt là où il n'y en a pas.
+ * première — ce qui est boisé en altitude est relevé par le vectoriel, qui ne
+ * met pas de forêt là où il n'y en a pas. L'étage d'une essence n'est pas lu
+ * ici mais au bosquet, dans le MNT (`vegetationLayer.groveAt`).
  *
  * La lecture est refaite à chaque `refresh` et jamais mémoïsée : elle ne coûte
  * qu'une boucle sur quelques centaines d'ancres et cinq altitudes déjà montées.

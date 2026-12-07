@@ -184,14 +184,19 @@ export function snowBuriesAt(snow, origin, x, y, z, height) {
   return height <= snowSettledAt(snow, origin, x, y, z) * s.depthM;
 }
 
-/** Normale (cosinus au zénith) où la neige commence à tenir, puis couvre ; part de blanc au plus. */
-const FOLIAGE_SNOW_UP = ['0.2', '0.65'];
+/**
+ * Normale (cosinus au zénith) où la neige commence à tenir, puis couvre, sous
+ * un sol tout blanc ; part de blanc au plus. Dans la transition du sol, le seuil
+ * remonte vers le zénith : seuls les dessus les plus plats sont blancs.
+ */
+const FOLIAGE_SNOW_UP = ['0.0', '0.2'];
 const FOLIAGE_SNOW_COVER = '0.88';
 
 /**
  * La neige posée sur une masse végétale (houppes, haies, rangs de vigne) :
- * blanche sur les faces tournées vers le ciel, là où le sol est tout blanc à
- * sa cote (`snowSettled`). Les flancs gardent leur teinte : c'est la masse
+ * blanche sur les faces tournées vers le ciel, et d'autant plus de faces que
+ * le sol est blanc à sa cote (`snowHeight`) : elle gagne la houppe dans la
+ * même transition que le sol, sans teinte à demi. Les flancs gardent leur teinte : c'est la masse
  * colorée sous un dessus blanc qui fait lire l'hiver. Sans neige au thème,
  * rien n'est injecté. À installer après les matériaux d'ombre qui reprennent
  * `onBeforeCompile`, qui n'en ont pas besoin.
@@ -216,7 +221,8 @@ export function installFoliageSnow(material, snow) {
   snowAt = instanceMatrix * snowAt;
   #endif
   float snowUp = dot(normalize(transformedNormal), normalize(mat3(viewMatrix) * vec3(0.0, 1.0, 0.0)));
-  vFoliageSnow = snowSettled((modelMatrix * snowAt).xyz, 0.0) * smoothstep(${FOLIAGE_SNOW_UP[0]}, ${FOLIAGE_SNOW_UP[1]}, snowUp);`);
+  float snowFrom = mix(1.0, ${FOLIAGE_SNOW_UP[0]}, snowHeight((modelMatrix * snowAt).xyz));
+  vFoliageSnow = snowSlope(0.0) * smoothstep(snowFrom, snowFrom + ${FOLIAGE_SNOW_UP[1]} - ${FOLIAGE_SNOW_UP[0]}, snowUp);`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform vec4 uSnowAlbedo;\nvarying float vFoliageSnow;')
       .replace('#include <color_fragment>', `#include <color_fragment>

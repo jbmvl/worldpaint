@@ -401,7 +401,9 @@ au GLSL pour le sol (bulle et lointain) et au CPU (`snowShareAt`) pour ce qui
 prend la couleur du sol. Seul le sol se fond dans la transition : ce qui se
 pose dessus — toits, chemins de terre, glace, bourrelets, bonshommes, plantes
 ensevelies — lit `snowSettled`/`snowSettledAt`, nulle tant que le sol n'est
-pas tout blanc à sa cote, pour ne jamais porter de neige à demi. Ce qui prend la couleur du sol à la pose le lit au CPU : le
+pas tout blanc à sa cote, pour ne jamais porter de neige à demi. Le feuillage
+(houppes, haies, vigne) suit la transition autrement : la part du sol y
+décide combien de faces, des plus plates aux plus penchées, sont blanches. Ce qui prend la couleur du sol à la pose le lit au CPU : le
 dos de la falaise de déblai (`groundAlbedoAt(kind, x, z, y)`). Ce qui est bas
 disparaît sous l'épaisseur du manteau là où le sol est tout blanc
 (`terrain.snow.depthM`, `snowBuriesAt`) :

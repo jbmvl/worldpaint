@@ -56,11 +56,11 @@ un muret relevés au sol sont donc dans le relief lu ; un tablier de pont ou un
 toit n'y sont pas.
 
 **Région naturelle** : une table de dossiers embarquée (liste des pays en tête
-de `src/core/regions.js`). Le pays d'un lieu est celui dont une ancre est la
+de `src/core/regions/`). Le pays d'un lieu est celui dont une ancre est la
 plus proche ; au-delà de 150 km de toute ancre, aucun pays n'est décidé et le
-décor s'éteint. Le relief ne
-corrige rien : ce qui pousse réellement en altitude est relevé par le
-vectoriel.
+décor s'éteint. Ce qui est boisé en altitude est relevé par le vectoriel ;
+l'altitude ne fait que retirer d'un bois les essences du pays qui ne montent
+pas si haut (voir « Les bois »).
 
 ---
 
@@ -280,6 +280,13 @@ d'un bloc, donc ses appels de dessin, quel que soit le nombre d'essences du
 pays. Hors de tout pays, les essences sont celles de `DEFAULT_TREE_SPECIES`
 (chêne, hêtre, pin sylvestre, bouleau).
 
+Le pays vaut pour toute la bulle, qui en montagne va du fond de vallée au haut
+du versant. Chaque essence a donc un **plafond d'altitude** (`ceilingM` dans
+`TREE_SPECIES`) : au-dessus, lu au centre du bosquet dans le MNT, à ±150 m près
+selon le bosquet, elle ne le domine plus, et les autres se partagent sa part
+dans leur ordre. Au-dessus de tous les plafonds, reste l'essence qui monte le
+plus haut. Le mélèze et le genévrier n'en ont pas.
+
 | Peuplement | Formé par | Hauteur | Densité | Sous-bois | Pureté |
 | --- | --- | --- | --- | --- | --- |
 | futaie | chêne, hêtre, frêne, peuplier, eucalyptus | 12–22 m | 0,95 | 0,12 | 0,7 |
@@ -327,7 +334,7 @@ parmi celles du pays aux mêmes parts que ses bois (`plantedSpeciesShares`).
 | buissons de jardin (`gardenLayer.js`) | les arbustes `bushy` : un usage, pas une région |
 
 La **lisière** conserve la hauteur des arbres adultes et augmente la part de
-strate basse (+55 %). Son sous-étage ne porte que des buissons, sans jeunes arbres.
+strate basse (+55 %).
 
 ### La ripisylve : les arbres que personne n'a plantés
 
@@ -1249,7 +1256,7 @@ Ce sont des manques constatés dans le code, pas des jugements sur le rendu.
    cartographié nulle part reste donc une prairie, à l'intérieur même d'une
    région qui ne le décrit pas.
 2. **La table des régions ne couvre que les pays listés en tête de
-   `src/core/regions.js`.** Ailleurs, le décor s'éteint : rien n'est chargé ni posé, on voit le ciel et
+   `src/core/regions/`.** Ailleurs, le décor s'éteint : rien n'est chargé ni posé, on voit le ciel et
    rien dessous.
    Imposer une région (`world.setRegion`) le rallume n'importe où.
 3. **La ville est un disque**, pas un contour : sa portée se tire d'un point
@@ -1458,7 +1465,8 @@ peuplement. Rotation, taille et teinte varient selon un tirage ancré au sol.
 L'hiver, les feuillus gardent leur houppe aux teintes passées de la fin
 d'automne, et la neige se pose sur leurs faces tournées vers le ciel
 (`installFoliageSnow`, `terrain/snowCover.js`), comme sur les haies et les
-rangs de vigne, au-dessus de la ligne de neige seulement. Un feuillu sur
+rangs de vigne : d'abord les dessus les plus plats là où le sol commence à
+blanchir, puis la houppe entière à mesure que le sol l'est. Un feuillu sur
 `trees.bareShare` prend la variante nue que sa variante désigne (`bareTwin`,
 tirage ancré au sol) : une variante `bare` n'a pas de houppe,
 `models/bareCrown.js` y dessine le fût, 4 à 6 charpentières courbes, leurs
@@ -1486,7 +1494,9 @@ ne changent pas avec le niveau de détail. Les instances sont rangées par bloc
 silhouette ; l'élimination hors champ, celle de
 l'image comme celle de la passe d'ombre, écarte les blocs invisibles. Un bloc
 plus grand que la boîte d'ombre (220 m) y ferait entrer tous ses arbres. Le
-peuplement projette son ombre, le sous-étage la reçoit seulement.
+peuplement projette son ombre, le sous-étage la reçoit seulement. Le
+sous-étage ne pose que la strate basse (arbustes, tapis du sol), jamais un
+arbre en réduction : ses blocs ne portent aucune silhouette d'essence.
 
 Peuplement et sous-étage sont semés par tuile, sur la même grille ancrée au
 sol, et ne dépendent jamais de la position de l'observateur ; le semis d'une

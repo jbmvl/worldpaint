@@ -30,6 +30,12 @@ import { installCanopyRide } from '../terrain/canopyRise.js';
  * dominante, sinon d'une autre essence du pays au prorata de sa part
  * (`groveAt`), dans le peuplement de la maille.
  *
+ * Le pays est celui de l'observateur pour toute la bulle, qui en montagne
+ * couvre fond de vallée et haut de versant. Une essence ne domine donc un
+ * bosquet que sous son plafond d'altitude (`ceilingM`, à un écart près propre
+ * au bosquet) : le vectoriel dit où est le bois, l'altitude lesquelles des
+ * essences du pays peuvent y être.
+ *
  * Une essence par bosquet, et non arbre par arbre : un bloc ne porte ainsi que
  * les silhouettes d'une essence et celles de la strate basse, ce qui borne
  * ses maillages, donc ses appels de dessin, quel que soit le nombre
@@ -41,14 +47,14 @@ import { installCanopyRide } from '../terrain/canopyRise.js';
  * de la position de l'observateur :
  *
  *   - **le peuplement** — les arbres faits. C'est la masse qui se lit de loin ;
- *   - **le sous-étage** — les tiges basses et les buissons, ce qui manque pour
- *     qu'un bois ne soit pas une colonnade. Sa densité suit la part de sous-bois
+ *   - **le sous-étage** — la strate basse seule (arbustes, tapis du sol), ce
+ *     qui manque pour qu'un bois ne soit pas une colonnade. Sa densité suit la part de sous-bois
  *     du peuplement (`thicketDensityFor`) : une futaie se traverse à pied, un
  *     taillis non.
  *
  * Les deux lisent la même part de boisé, le même peuplement, la même emprise
  * routière ; ils ne se recouvrent pas (le peuplement plante des arbres faits,
- * le sous-étage des tiges qui montent vers eux sans les atteindre).
+ * le sous-étage des plantes basses, jamais un arbre en réduction).
  *
  * Le sous-étage est complet à moins de `UNDERSTORY_FULL_M` et s'éclaircit
  * au-delà, plante par plante, en ne gardant que celles de plus faible poids
@@ -81,7 +87,6 @@ import { installCanopyRide } from '../terrain/canopyRise.js';
  * De loin ce sont les arbustes, de près le tapis du sol s'y ajoute.
  *
  * En lisière, les arbres gardent leur hauteur et le fourré épaissit.
- * Le sous-étage ne porte que des buissons, sans jeunes arbres.
  *
  * Un maquis, une garrigue, une lande ne sont pas des forêts clairsemées : ce
  * sont des tapis d'arbustes sans strate haute, que la carte de classes peint
@@ -189,6 +194,14 @@ export const VEGETATION_BLOCKS_PER_TILE = 8;
 export const PLANTED_BLOCKS_PER_TILE = 6;
 /** Sel du tirage de l'essence d'un bosquet. */
 const GROVE_SALT = 149;
+/** Sel de l'écart d'altitude d'un bosquet à ses plafonds (`beltAt`). */
+const CEILING_SALT = 157;
+/**
+ * Écart, en mètres, du plafond d'une essence d'un bosquet à l'autre : sa
+ * limite monte et descend le long du versant au lieu de suivre une courbe de
+ * niveau.
+ */
+export const CEILING_JITTER_M = 150;
 /** Sel du tirage qui rend nu un feuillu d'hiver (`trees.bareShare`, `variant.bareTwin`). */
 const BARE_TWIN_SALT = 523;
 /** Sel de l'inclinaison d'un arbre ; au carré, la plupart restent presque droits. */
@@ -345,8 +358,6 @@ export const EMERGENT_GAIN = 1.3;
 /** Hauteur des buissons de sous-bois, en mètres. */
 export const BUSH_MIN_HEIGHT = 1.1;
 export const BUSH_MAX_HEIGHT = 3.2;
-/** Hauteur minimale d'une tige de sous-étage, en mètres : le jeune arbre au-dessus du buisson. */
-export const SAPLING_MIN_HEIGHT = 2.2;
 /** Largeur d'un buisson, en part de sa hauteur : il est plus large que haut. */
 export const BUSH_ASPECT = 1.15;
 /** Largeur d'un arbre, en part de sa hauteur, et l'écart d'un arbre à l'autre. */
@@ -364,15 +375,6 @@ export function treeHeight(type, draw, pick) {
   const span = type.maxHeight - type.minHeight;
   const base = type.minHeight + Math.pow(draw, HEIGHT_CURVE) * span;
   return pick < EMERGENT_SHARE ? base * EMERGENT_GAIN : base;
-}
-
-/**
- * Hauteur d'une tige de sous-étage : elle monte vers le peuplement sans
- * l'atteindre — c'est la régénération, pas un arbre fait en réduction. Fonction pure.
- */
-export function saplingHeight(type, draw) {
-  const top = Math.max(SAPLING_MIN_HEIGHT + 0.5, type.minHeight);
-  return SAPLING_MIN_HEIGHT + Math.pow(draw, HEIGHT_CURVE) * (top - SAPLING_MIN_HEIGHT);
 }
 
 // --- La teinte -----------------------------------------------------------------
@@ -506,6 +508,7 @@ export function forestComposition(trees, theme = defaultTheme) {
   const species = theme.trees.species ?? {};
   const known = (list) => (Array.isArray(list) ? list.filter((word) => species[word]?.stand) : []);
   const words = known(trees).length ? known(trees) : known(theme.trees.defaultSpecies);
+  const ceilings = words.map((word) => species[word].ceilingM ?? Infinity);
   const parts = sharesFor(words);
   const stands = new Map(theme.forests.map((type) => [type.name, type]));
   const byWord = new Map();
@@ -519,7 +522,35 @@ export function forestComposition(trees, theme = defaultTheme) {
   // Un thème sans essence ne vide pas le bois : lever ici emporterait les couches suivantes.
   if (byWord.size === 0) byWord.set(null, { word: null, dominant: null, type: theme.forests[0], variants: [0], companions: [] });
   const shares = byWord.has(null) ? [[byWord.get(null), 1]] : parts.map(([word, share]) => [byWord.get(word), share]);
-  return { shares, byWord };
+  const lowest = ceilings.length ? Math.min(...ceilings) : Infinity;
+  return { shares, byWord, words, ceilings, lowest, theme, belts: new Map() };
+}
+
+/**
+ * La forêt d'un pays à une altitude : sans les essences dont c'est au-dessus
+ * du plafond (`ceilingM`), les autres gardant leur rang. Au-dessus de tous,
+ * reste celle qui monte le plus haut : le vectoriel a mis un bois là. Une
+ * altitude inconnue ne retire rien. Chaque étage ne se calcule qu'une fois.
+ */
+export function forestAtAltitude(composition, altitude) {
+  if (!(altitude > composition.lowest)) return composition;
+  const { words, ceilings } = composition;
+  const kept = words.filter((_, i) => ceilings[i] >= altitude);
+  if (kept.length === words.length) return composition;
+  const belt = kept.length ? kept : [words[ceilings.indexOf(Math.max(...ceilings))]];
+  const key = belt.join(' ');
+  let forest = composition.belts.get(key);
+  if (!forest) composition.belts.set(key, (forest = forestComposition(belt, composition.theme)));
+  return forest;
+}
+
+/** La forêt d'un bosquet, à l'altitude de son centre décalée de son écart propre. */
+function beltAt(frame, composition, cx, cz, altitudeAt) {
+  if (!altitudeAt || composition.lowest === Infinity) return composition;
+  const altitude = altitudeAt(cx, cz);
+  if (!(altitude + CEILING_JITTER_M > composition.lowest)) return composition;
+  const offset = (randomAt(frame, cx, cz, CEILING_SALT) * 2 - 1) * CEILING_JITTER_M;
+  return forestAtAltitude(composition, altitude + offset);
 }
 
 /**
@@ -566,13 +597,15 @@ export function forestAt(frame, composition, x, z) {
  * Le bosquet d'un point du sol — son essence, son peuplement, ses
  * silhouettes. Le bosquet est le bloc de rendu qui contient le point ; son
  * centre décide de la maille dominante et porte le tirage. Ancré au lieu : un
- * bois garde ses essences quand la bulle se déplace.
+ * bois garde ses essences quand la bulle se déplace. `altitudeAt` (mètres
+ * locaux → altitude du MNT) retire les essences au-dessus de leur plafond ;
+ * le tirage reste celui de la maille, seules les parts changent.
  */
-export function groveAt(frame, composition, x, z) {
+export function groveAt(frame, composition, x, z, altitudeAt = null) {
   const n = VEGETATION_BLOCKS_PER_TILE;
   const cx = ((Math.floor((frame.origin.x + x / frame.scale) * n) + 0.5) / n - frame.origin.x) * frame.scale;
   const cz = ((Math.floor((frame.origin.y + z / frame.scale) * n) + 0.5) / n - frame.origin.y) * frame.scale;
-  const dominant = forestAt(frame, composition, cx, cz);
+  const dominant = forestAt(frame, beltAt(frame, composition, cx, cz, altitudeAt), cx, cz);
   const purity = dominant.type.purity ?? 1;
   const draw = randomAt(frame, cx, cz, GROVE_SALT);
   if (draw < purity || dominant.companions.length === 0) return dominant;
@@ -580,13 +613,13 @@ export function groveAt(frame, composition, x, z) {
 }
 
 /** Peuplement d'un point du sol, dans un pays. */
-export function forestTypeAt(frame, x, z, theme = defaultTheme, region = null) {
-  return groveAt(frame, forestComposition(region?.trees, theme), x, z).type;
+export function forestTypeAt(frame, x, z, theme = defaultTheme, region = null, altitudeAt = null) {
+  return groveAt(frame, forestComposition(region?.trees, theme), x, z, altitudeAt).type;
 }
 
 /** Essence qui domine le bois d'un point du sol, dans un pays (`null` : thème sans essence). */
-export function forestSpeciesAt(frame, x, z, theme = defaultTheme, region = null) {
-  return groveAt(frame, forestComposition(region?.trees, theme), x, z).dominant;
+export function forestSpeciesAt(frame, x, z, theme = defaultTheme, region = null, altitudeAt = null) {
+  return groveAt(frame, forestComposition(region?.trees, theme), x, z, altitudeAt).dominant;
 }
 
 /**
@@ -648,9 +681,9 @@ export function essenceStrata(essence, trees = defaultTheme.trees) {
  * sa clarté. Écrit dans l'objet fourni (appelée des dizaines de milliers de
  * fois par tuile) et ne lit que des tirages attachés au candidat.
  *
- * `sapling` distingue les deux semis : le peuplement pose des arbres faits, le
- * sous-étage des tiges qui montent vers eux. La strate basse, elle, ne tire ni
- * l'un ni l'autre : sa taille est celle de la plante tirée (`understoryStrata`).
+ * `understory` distingue les deux semis : le peuplement tire entre arbres faits
+ * et strate basse, le sous-étage ne pose que la strate basse, à la taille de la
+ * plante tirée (`understoryStrata`).
  *
  * @param {Object} out Objet de travail, rendu tel quel.
  * @param {number} seed Graine de la maille.
@@ -659,11 +692,10 @@ export function essenceStrata(essence, trees = defaultTheme.trees) {
  * @param {number} lowPart Part de strate basse dans la maille, de 0 à 1.
  * @param {Array<number>} variants Silhouettes du peuplement.
  * @param {Array<Object>} strata   Strate basse, telle que rendue par `understoryStrata`.
- * @param {boolean} [sapling] Vrai pour le sous-étage.
- * @param {number} [edge] Présence de lisière : le sous-étage y reste arbustif.
+ * @param {boolean} [understory] Vrai pour le sous-étage.
  */
-export function describeTree(out, seed, base, type, lowPart, variants, strata, sapling = false, edge = 0, silhouettes = defaultTheme.trees.variants) {
-  const low = (sapling && edge > 0) || standDraw(seed, base + SLOT_STRATUM) < lowPart;
+export function describeTree(out, seed, base, type, lowPart, variants, strata, understory = false, silhouettes = defaultTheme.trees.variants) {
+  const low = understory || standDraw(seed, base + SLOT_STRATUM) < lowPart;
   const draw = standDraw(seed, base + SLOT_HEIGHT);
   const pick = standDraw(seed, base + SLOT_VARIANT);
 
@@ -675,9 +707,7 @@ export function describeTree(out, seed, base, type, lowPart, variants, strata, s
     out.aspect = plant.aspect;
   } else {
     out.variant = variants[Math.floor(pick * variants.length) % variants.length];
-    out.height = sapling
-      ? saplingHeight(type, draw)
-      : treeHeight(type, draw, standDraw(seed, base + SLOT_EMERGENT));
+    out.height = treeHeight(type, draw, standDraw(seed, base + SLOT_EMERGENT));
     // L'arbre jeune, plus bas dans sa fourchette, est aussi plus élancé.
     out.aspect = (silhouettes[out.variant]?.aspect ?? TREE_ASPECT) * (1 + (standDraw(seed, base + SLOT_ASPECT) - 0.5) * 2 * TREE_ASPECT_JITTER / TREE_ASPECT)
       * (0.85 + draw * 0.3);
@@ -720,6 +750,8 @@ export class VegetationLayer {
     this.groundClass = groundClass;
     this.roads = roads;
     this.maxRing = maxRing;
+    // Le MNT continu et non la maille affichée, dont la finesse dépend de l'anneau.
+    this._altitudeAt = bubble?.demElevationAtLocal ? (x, z) => bubble.demElevationAtLocal(x, z, NaN) : null;
     const light = level === 'light';
     this._detailM = light ? VEGETATION_DETAIL_LIGHT_M : VEGETATION_DETAIL_M;
     this._understoryM = light ? UNDERSTORY_LIGHT_M : [UNDERSTORY_FULL_M, UNDERSTORY_FAR_M];
@@ -1045,7 +1077,7 @@ export class VegetationLayer {
   /** Ce qu'une maille du peuplement attend : son bosquet, ses tiges et son fourré. */
   _standCell(frame, composition, centreX, centreZ) {
     const { groundClass } = this;
-    const forest = groveAt(frame, composition, centreX, centreZ);
+    const forest = groveAt(frame, composition, centreX, centreZ, this._altitudeAt);
     const type = forest.type;
     const stems = woodDensity(groundClass.woodAt(centreX, centreZ)) * standTreesPerCell(type);
     // Fourré de couverture — voir `coverBushesFor`. Il se sème là où il n'y
@@ -1154,7 +1186,7 @@ export class VegetationLayer {
           if (groundClass.onWater?.(x, z)) continue;
           if (inCorridor(index, x, z)) continue;
 
-          describeTree(tree, seed, base, type, lowPart, variants, cellStrata, false, 0, this.theme.trees.variants);
+          describeTree(tree, seed, base, type, lowPart, variants, cellStrata, false, this.theme.trees.variants);
           collected.push({
             x,
             z,
@@ -1376,7 +1408,7 @@ export class VegetationLayer {
         const centreZ = cellZ + cellSize * 0.5;
         if (this._beyondReach(cellX, cellZ, cellSize)) continue;
 
-        const forest = groveAt(frame, composition, centreX, centreZ);
+        const forest = groveAt(frame, composition, centreX, centreZ, this._altitudeAt);
         const type = forest.type;
         const stems = woodDensity(groundClass.woodAt(centreX, centreZ)) *
           thicketPerCell(thicketDensityFor(type), cellSize);
@@ -1397,9 +1429,6 @@ export class VegetationLayer {
         if (expected <= 0) continue;
 
         const share = Math.min(1, expected / UNDERSTORY_CANDIDATES);
-        const edge = groundClass.woodEdgeAt?.(centreX, centreZ) ?? 0;
-        const lowPart = edgeLowPart((stems * lowStratumPart(type) + thick) / expected, edge);
-        const variants = forest.variants;
         const cellStrata = thickLook.essence ? essenceStrata(thickLook.essence, this.theme.trees) : strata;
         const seed = positionSeed(frame, cellX, cellZ, UNDERSTORY_SALT);
 
@@ -1411,7 +1440,7 @@ export class VegetationLayer {
           if (groundClass.onWater?.(x, z)) continue;
           if (inCorridor(index, x, z)) continue;
 
-          describeTree(tree, seed, slot, type, lowPart, variants, cellStrata, true, edge, this.theme.trees.variants);
+          describeTree(tree, seed, slot, type, 1, null, cellStrata, true, this.theme.trees.variants);
           out.push({
             x, z,
             height: tree.height,

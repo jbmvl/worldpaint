@@ -56,6 +56,7 @@ export {
   labelForStand,
   labelForVegetation,
   labelForMeshName,
+  declutterLabels,
   LABEL_FAUNA,
   labelForPlace,
   sourceForMeshName,
@@ -84,7 +85,7 @@ export {
 // Même question que le décor se pose : dans quel pays sommes-nous, à cette
 // longitude et cette latitude. Pure, synchrone, sans réseau.
 export { regionAt, regionById, regionWithWord, MAX_REACH_KM } from './core/region.js';
-export { REGIONS } from './core/regions.js';
+export { REGIONS } from './core/regions/index.js';
 export {
   MATRIX_KINDS,
   STONE_KINDS,

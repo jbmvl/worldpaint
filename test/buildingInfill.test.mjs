@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLocalFrame } from '../src/core/tileMath.js';
-import { REGIONS } from '../src/core/regions.js';
+import { REGIONS } from '../src/core/regions/index.js';
 import { RoadIndex } from '../src/layers/roadGraph.js';
 import { inCorridor } from '../src/layers/roadCorridor.js';
 import { planInfill, infillAllowed, quantile, SPARSE_BUILDINGS, INFILL_DIMENSIONS } from '../src/layers/buildingInfill.js';

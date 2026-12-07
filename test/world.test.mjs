@@ -36,6 +36,7 @@ import {
   nearestInstance,
   nearestVertex,
   collectSceneLabels,
+  declutterLabels,
   clusterCropGrid,
   collectCropLabels,
   labelForPlace,
@@ -324,10 +325,11 @@ import {
   forestSpeciesAt,
   forestComposition,
   groveAt,
+  forestAtAltitude,
+  CEILING_JITTER_M,
   VEGETATION_BLOCKS_PER_TILE,
   understoryStrata,
   treeHeight,
-  saplingHeight,
   thicketPerCell,
   thicketDensityFor,
   UNDERSTORY_REF,
@@ -345,7 +347,6 @@ import {
   UNDERSTORY_CANDIDATES,
   VEGETATION_CELLS,
   THICKET_PER_HA,
-  SAPLING_MIN_HEIGHT,
   BUSH_MIN_HEIGHT,
   BUSH_MAX_HEIGHT,
   coverBushesFor,
@@ -496,7 +497,7 @@ import {
   STONE_KINDS,
   soilWashFor,
 } from '../src/core/regionInterpretation.js';
-import { REGIONS } from '../src/core/regions.js';
+import { REGIONS } from '../src/core/regions/index.js';
 import { showcaseEntries, SHOWCASE_FIELDS } from '../src/inspect/showcase.js';
 import {
   surfaceFor,
@@ -1135,23 +1136,6 @@ test('les hauteurs se répartissent en strates, avec quelques dominants', () => 
   assert.ok(EMERGENT_SHARE > 0 && EMERGENT_SHARE < 0.25, 'un dominant reste une exception');
 });
 
-test('une tige de sous-étage monte vers le peuplement sans l’atteindre', () => {
-  const futaie = { minHeight: 12, maxHeight: 22 };
-  assert.equal(saplingHeight(futaie, 0), SAPLING_MIN_HEIGHT);
-  close(saplingHeight(futaie, 1), 12, 1e-9, 'elle s’arrête au bas du peuplement');
-  for (let i = 0; i <= 20; i++) {
-    const h = saplingHeight(futaie, i / 20);
-    assert.ok(h >= SAPLING_MIN_HEIGHT && h <= futaie.minHeight, `hauteur de tige ${h}`);
-  }
-  // Un taillis est déjà bas : sa régénération ne doit pas se retrouver au-dessus.
-  const taillis = { minHeight: 3.5, maxHeight: 7 };
-  assert.ok(saplingHeight(taillis, 1) <= taillis.minHeight + 1e-9);
-  // Et un peuplement plus bas que la tige minimale garde une fourchette utile.
-  const nain = { minHeight: 1, maxHeight: 2 };
-  assert.ok(saplingHeight(nain, 1) > saplingHeight(nain, 0), 'fourchette non nulle');
-
-});
-
 test('un candidat retenu est décrit par ses seuls tirages', () => {
   const seed = 24680;
   const type = { minHeight: 6, maxHeight: 12, density: 1, understory: 0.3 };
@@ -1167,9 +1151,6 @@ test('un candidat retenu est décrit par ses seuls tirages', () => {
   assert.equal(bas.aspect, plante.aspect, 'et à son port');
   const haut = describeTree({}, seed, 0, type, 0, [3, 4], strata);
   assert.ok(!haut.low && [3, 4].includes(haut.variant), 'arbre du peuplement');
-  // Le sous-étage tire dans la régénération, le peuplement dans les arbres faits.
-  const tige = describeTree({}, seed, 0, type, 0, [3, 4], strata, true);
-  assert.ok(tige.height <= type.minHeight, `tige de ${tige.height} m`);
   assert.ok(haut.height >= type.minHeight, `arbre fait de ${haut.height} m`);
 });
 
@@ -1212,14 +1193,15 @@ test('le sous-étage suit la part de sous-bois du peuplement, pas seulement sa d
   );
 });
 
-test('le sous-étage de lisière ne porte que des buissons', () => {
-  const type = { min: 10, max: 20 };
+test('le sous-étage ne porte que la strate basse, jamais un arbre en réduction', () => {
+  const type = { minHeight: 10, maxHeight: 20 };
   const strata = understoryStrata(defaultTheme.trees, true);
   for (let base = 0; base < 100; base++) {
-    const arbre = describeTree({}, 4321, base, type, 0, [0, 1], strata, true, .1);
-    assert.equal(arbre.low, true);
-    assert.ok(strata.some(p => p.variant === arbre.variant && arbre.height >= p.min && arbre.height <= p.max));
-    assert.deepEqual(arbre, describeTree({}, 4321, base, type, 0, [0, 1], strata, true, .1));
+    // Même une part de strate basse nulle ne fait pas sortir un arbre du sous-étage.
+    const plante = describeTree({}, 4321, base, type, 0, [0, 1], strata, true);
+    assert.equal(plante.low, true);
+    assert.ok(strata.some(p => p.variant === plante.variant && plante.height >= p.min && plante.height <= p.max));
+    assert.deepEqual(plante, describeTree({}, 4321, base, type, 0, [0, 1], strata, true));
   }
 });
 
@@ -2777,8 +2759,8 @@ test('le semis de biome sème l’essence de sa matière, pas celle du peuplemen
       .length,
     1
   );
-  assert.match(source, /describeTree\(tree, seed, base, type, lowPart, variants, cellStrata, false, 0, this\.theme\.trees\.variants\);/);
-  assert.match(source, /describeTree\(tree, seed, slot, type, lowPart, variants, cellStrata, true, edge, this\.theme\.trees\.variants\);/);
+  assert.match(source, /describeTree\(tree, seed, base, type, lowPart, variants, cellStrata, false, this\.theme\.trees\.variants\);/);
+  assert.match(source, /describeTree\(tree, seed, slot, type, 1, null, cellStrata, true, this\.theme\.trees\.variants\);/);
 });
 
 test('la carte de classes sait où s’arrête un bois', () => {
@@ -9642,6 +9624,36 @@ test('les bois suivent le rang des essences du pays', () => {
   for (let i = 0; i < 50; i++) assert.equal(groveAt(testFrame, pure, i * block, 0).word, 'spruce');
 });
 
+test('une essence ne domine pas un bosquet au-dessus de son plafond d’altitude', () => {
+  const composition = forestComposition(['larch', 'beech', 'chestnut']);
+  const block = testFrame.scale / VEGETATION_BLOCKS_PER_TILE;
+  const chestnut = defaultTheme.trees.species.chestnut.ceilingM;
+  const beech = defaultTheme.trees.species.beech.ceilingM;
+  const at = (altitude) => () => altitude;
+  const seen = { low: new Set(), mid: new Set(), high: new Set() };
+  for (let i = 0; i < 400; i++) {
+    const x = (i % 20) * block * 3.7;
+    const z = Math.floor(i / 20) * block * 5.3;
+    // Sous tous les plafonds, l'altitude ne change aucun bosquet.
+    assert.equal(groveAt(testFrame, composition, x, z, at(chestnut - CEILING_JITTER_M - 1)), groveAt(testFrame, composition, x, z));
+    seen.low.add(groveAt(testFrame, composition, x, z, at(400)).dominant);
+    seen.mid.add(groveAt(testFrame, composition, x, z, at(chestnut + CEILING_JITTER_M + 1)).dominant);
+    seen.high.add(groveAt(testFrame, composition, x, z, at(beech + CEILING_JITTER_M + 1)).dominant);
+  }
+  assert.deepEqual([...seen.low].sort(), ['beech', 'chestnut', 'larch']);
+  assert.deepEqual([...seen.mid].sort(), ['beech', 'larch']);
+  assert.deepEqual([...seen.high], ['larch']);
+});
+
+test('au-dessus de tous les plafonds, le bois reste de l’essence qui monte le plus haut', () => {
+  const composition = forestComposition(['chestnut', 'oak']);
+  assert.deepEqual(forestAtAltitude(composition, 3000).words, ['oak']);
+  // Altitude inconnue : rien n'est retiré.
+  assert.equal(forestAtAltitude(composition, NaN), composition);
+  // Un étage ne se calcule qu'une fois.
+  assert.equal(forestAtAltitude(composition, 1300), forestAtAltitude(composition, 1400));
+});
+
 test('un bloc de végétation ne porte qu’une essence', () => {
   const composition = forestComposition(['oak', 'birch', 'spruce']);
   const n = VEGETATION_BLOCKS_PER_TILE;
@@ -10457,6 +10469,16 @@ test("le sommet étiqueté d'une chaussée est celui qu'on a sous les yeux", () 
     matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] },
   };
   assert.deepEqual(nearestVertex(mesh, { x: 0, y: 0, z: 0 }), { x: 3, y: 0, z: 2 });
+});
+
+test('une étiquette qui en recouvre une plus prioritaire est écartée', () => {
+  const kept = declutterLabels([
+    { x: 0, y: 0, w: 100, h: 20 },
+    { x: 50, y: 10, w: 100, h: 20 },
+    { x: 0, y: 30, w: 100, h: 20 },
+    { x: 120, y: 5, w: 40, h: 10 },
+  ]);
+  assert.deepEqual(kept, [true, false, true, true]);
 });
 
 test('la traversée du graphe étiquette ce qui est dans la portée, et le plus proche d’abord', () => {

@@ -23,7 +23,7 @@ export const SHOWCASE_FIELDS = Object.freeze([
 
 /**
  * Traduction du vocabulaire fermé, par champ. Les mots eux-mêmes
- * (`regions.js`) restent la clé stable — ce qu'on stocke, ce qu'on teste, ce
+ * (`regions/`) restent la clé stable — ce qu'on stocke, ce qu'on teste, ce
  * qu'on cite dans un dossier de région — cette table n'est qu'un habillage
  * pour le panneau, qui n'a pas à connaître l'anglais des classes OSM.
  */

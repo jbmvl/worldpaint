@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REGIONS } from '../src/core/regions.js';
+import { REGIONS } from '../src/core/regions/index.js';
 import { NATURALIZED_KINDS } from '../src/core/regionInterpretation.js';
 import { FURNITURE_BUILDERS } from '../src/layers/furnitureKit.js';
 import { NATURALIZED_SOWING, ON_DEMAND_ITEMS, POINT_ITEMS } from '../src/layers/furniture/catalog.js';

@@ -449,7 +449,7 @@ paint anything convinces nobody.
 - **Natural regions**: a table of landscape profiles, **embedded** in the
   package — no request, no key, no failure mode. A place resolves to the region
   whose anchor is nearest, and that region decides which trees, village
-  palettes, crops, livestock and haze belong there. See `src/core/regions.js`
+  palettes, crops, livestock and haze belong there. See `src/core/regions/`
   for the records, `src/core/regionInterpretation.js` for the closed vocabulary,
   and `docs/regions.md` for how to write a region. Outside any covered region
   the scenery **switches off** — nothing is fetched, nothing is placed, you see

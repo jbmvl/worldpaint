@@ -19,7 +19,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { REGIONS } from '../src/core/regions.js';
+import { REGIONS } from '../src/core/regions/index.js';
 import { regionAt, regionById, regionWithWord, MAX_REACH_KM } from '../src/core/region.js';
 import {
   VOCABULARIES,
@@ -132,7 +132,7 @@ test('les pays voisins se partagent leurs lieux de part et d’autre de la front
     [17.81, 43.34, 'basse_herzegovine'], [19.85, 45.26, 'backa'], [21.16, 42.66, 'plaine_kosovo'],
     [19.26, 42.44, 'zeta_skadar'], [21.43, 42.0, 'bassin_skopje'],
     // Les voisins déjà écrits gardent leurs villes de frontière.
-    [7.27, 43.7, 'maures'], [6.64, 44.9, 'alpes_sud'], [-6.97, 38.88, 'dehesa_extremena'],
+    [7.27, 43.7, 'riviera_nicoise'], [6.64, 44.9, 'alpes_sud'], [-6.97, 38.88, 'dehesa_extremena'],
     [-8.72, 42.24, 'rias_baixas'], [9.16, 41.42, 'corse'], [21.23, 45.75, 'plaine_de_louest_roumain'],
     [18.23, 46.07, 'transdanubie'],
     [4.35, 50.85, 'brabant_limoneux'], [3.72, 51.05, 'flandre_sablonneuse'], [4.9, 52.37, 'polders_hollande'],
@@ -144,6 +144,18 @@ test('les pays voisins se partagent leurs lieux de part et d’autre de la front
     [7.75, 48.58, 'plaine_alsace'], [7.79, 48.82, 'plaine_alsace'], [7.36, 48.08, 'plaine_alsace'],
     [6.18, 49.12, 'lorraine'], [6.17, 49.36, 'lorraine'], [3.06, 50.63, 'flandre'], [6.13, 45.9, 'alpes_nord'],
     [6.87, 45.92, 'alpes_nord'], [6.35, 46.9, 'jura'], [8.79, 45.81, 'laghi_prealpini'], [10.55, 46.69, 'alto_adige'],
+  ];
+  for (const [lng, lat, id] of lieux) assert.equal(regionAt(lng, lat)?.id, id, `${lng}, ${lat}`);
+});
+
+test('chaque pays de France tient ses villes, sans les prêter à un voisin qui ne lui ressemble pas', () => {
+  const lieux = [
+    [-0.33, 45.69, 'charentes'], [3.88, 45.04, 'velay'], [-0.37, 43.3, 'bearn'], [1.44, 43.6, 'lauragais'],
+    [2.15, 43.93, 'albigeois'], [0.62, 44.2, 'agenais'], [4.83, 46.31, 'beaujolais'], [4.07, 46.04, 'forez_roannais'],
+    [3.33, 46.57, 'nivernais_bourbonnais'], [4.84, 47.02, 'bourgogne'], [2.9, 42.7, 'roussillon'],
+    [5.33, 47.86, 'plateau_langres'], [4.85, 46.78, 'val_de_saone'], [0.34, 46.58, 'plaine_poitou'],
+    [2.35, 43.21, 'corbieres'], [1.6, 42.96, 'ariege'], [4.6, 44.74, 'vivarais'], [4.33, 47.49, 'auxois'],
+    [-0.5, 43.89, 'chalosse'], [7.5, 43.78, 'riviera_nicoise'], [4.25, 46.45, 'charolais'],
   ];
   for (const [lng, lat, id] of lieux) assert.equal(regionAt(lng, lat)?.id, id, `${lng}, ${lat}`);
 });

@@ -547,6 +547,16 @@ export class TerrainBubble {
   }
 
   /**
+   * Altitude du MNT continu, indépendante de l'anneau et donc de l'observateur :
+   * celle qu'un tirage ancré au sol peut lire.
+   */
+  demElevationAtLocal(x, z, fallback = 0) {
+    if (!this.frame) return fallback;
+    const { origin, scale } = this.frame;
+    return this._sample(origin.x + x / scale, origin.y + z / scale, fallback);
+  }
+
+  /**
    * Terrain naturel : le MNT, toits retirés et niveaux d’eau compris, **avant**
    * déblai. C'est sur lui que se dressent les plates-formes.
    */

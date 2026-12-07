@@ -23,6 +23,9 @@ import {
   collectCropLabels,
   collectPlaceLabels,
   collectBuildingLabels,
+  declutterLabels,
+  labelForMeshName,
+  sourceForMeshName,
   forestTypeAt,
   forestSpeciesAt,
   labelForPlant,
@@ -498,6 +501,8 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 canvas.addEventListener('pointermove', (e) => {
+  hoverX = e.clientX;
+  hoverY = e.clientY;
   if (!pointerDown) return;
   const dx = e.clientX - downX;
   const dy = e.clientY - downY;
@@ -615,9 +620,65 @@ async function recenterIfNeeded() {
 // les cultures (`collectCropLabels`) et les emprises `landuse`/`landcover`
 // (`collectPlaceLabels`) — voir l'en-tête de `inspect/objectLabels.js`.
 // `terrain-bubble`, `sky-dome` et `sun` restent tus (ambiance, pas un objet du décor).
+// L'objet sous la souris a sa propre étiquette, prioritaire sur toutes ; les
+// autres s'effacent quand elles en recouvrent une plus proche.
 const LABEL_SKIP = new Set(['terrain-bubble', 'sky-dome', 'sun']);
+const HOVER_LABEL_FAR_M = 2500;
 const labelElements = new Map(); // id -> <span>
 const projected = new THREE.Vector3();
+const hoverNdc = new THREE.Vector2();
+let hoverX = null;
+let hoverY = null;
+canvas.addEventListener('pointerleave', () => { hoverX = hoverY = null; });
+
+function vegetationName(name, point, object) {
+  if (!name.startsWith('vegetation-')) return null;
+  const region = world.composer?.landscape?.region ?? null;
+  const theme = world.composer?.theme;
+  const frame = world.composer.bubble.frame;
+  const altitudeAt = (x, z) => world.composer.bubble.demElevationAtLocal(x, z, NaN);
+  const understory = name === 'vegetation-understory';
+  const plant = labelForPlant(object.userData.treeVariant, theme.trees, region, understory);
+  // Un plant d'alignement, de verger ou de jardin n'est dans aucun bois ;
+  // ailleurs, c'est la carte du sol qui dit si l'on est en bois.
+  const planted = name.startsWith('vegetation-plantations-') || name.startsWith('vegetation-vergers-');
+  const inWood = !planted && (world.groundClass?.woodAt?.(point.x, point.z) ?? 0) >= 0.5;
+  const stand = inWood
+    ? labelForStand(
+      forestTypeAt(frame, point.x, point.z, theme, region, altitudeAt),
+      forestSpeciesAt(frame, point.x, point.z, theme, region, altitudeAt),
+      region
+    )
+    : null;
+  return labelForVegetation(plant, { stand, understory });
+}
+
+// Premier objet nommé sous la souris, à condition que le relief ne le cache pas.
+function hoverLabel() {
+  if (hoverX === null || pointerDown) return null;
+  hoverNdc.set((hoverX / window.innerWidth) * 2 - 1, -(hoverY / window.innerHeight) * 2 + 1);
+  raycaster.setFromCamera(hoverNdc, camera);
+  raycaster.far = HOVER_LABEL_FAR_M;
+  const candidates = [];
+  scene.traverseVisible((object) => {
+    if ((object.isMesh || object.isInstancedMesh) && !LABEL_SKIP.has(object.name) && labelForMeshName(object.name)) {
+      candidates.push(object);
+    }
+  });
+  const ground = raycaster.intersectObject(world.bubble.group, true)[0];
+  const hit = raycaster.intersectObjects(candidates, false)[0];
+  if (!hit || (ground && ground.distance < hit.distance - 0.5)) return null;
+  const { object, point } = hit;
+  return {
+    id: 'hover',
+    hover: true,
+    text: vegetationName(object.name, point, object) || labelForMeshName(object.name),
+    source: sourceForMeshName(object.name),
+    x: point.x,
+    y: point.y,
+    z: point.z,
+  };
+}
 
 function updateLabels() {
   if (!showLabelsCheckbox.checked || !world) {
@@ -625,30 +686,11 @@ function updateLabels() {
     return;
   }
 
-  const region = world.composer?.landscape?.region ?? null;
   const items = collectSceneLabels({
     root: scene,
     eye: camera.position,
     skip: LABEL_SKIP,
-    rename: (name, point, object) => {
-      if (!name.startsWith('vegetation-')) return null;
-      const theme = world.composer?.theme;
-      const frame = world.composer.bubble.frame;
-      const understory = name === 'vegetation-understory';
-      const plant = labelForPlant(object.userData.treeVariant, theme.trees, region, understory);
-      // Un plant d'alignement, de verger ou de jardin n'est dans aucun bois ;
-      // ailleurs, c'est la carte du sol qui dit si l'on est en bois.
-      const planted = name.startsWith('vegetation-plantations-') || name.startsWith('vegetation-vergers-');
-      const inWood = !planted && (world.groundClass?.woodAt?.(point.x, point.z) ?? 0) >= 0.5;
-      const stand = inWood
-        ? labelForStand(
-          forestTypeAt(frame, point.x, point.z, theme, region),
-          forestSpeciesAt(frame, point.x, point.z, theme, region),
-          region
-        )
-        : null;
-      return labelForVegetation(plant, { stand, understory });
-    },
+    rename: vegetationName,
   });
 
   // Les cultures, les emprises et les bâtiments spéciaux se lisent
@@ -697,7 +739,14 @@ function updateLabels() {
     }
   }
 
+  const eye = camera.position;
+  const far2 = (item) => (item.x - eye.x) ** 2 + (item.y - eye.y) ** 2 + (item.z - eye.z) ** 2;
+  items.sort((p, q) => far2(p) - far2(q));
+  const hovered = hoverLabel();
+  if (hovered) items.unshift(hovered);
+
   const seen = new Set();
+  const shown = [];
 
   for (const item of items) {
     projected.set(item.x, item.y, item.z).project(camera);
@@ -711,7 +760,7 @@ function updateLabels() {
     let el = labelElements.get(item.id);
     if (!el) {
       el = document.createElement('div');
-      el.className = item.area ? 'label label-area' : 'label';
+      el.className = item.hover ? 'label label-hover' : item.area ? 'label label-area' : 'label';
       labelsRoot.appendChild(el);
       labelElements.set(item.id, el);
     }
@@ -720,7 +769,18 @@ function updateLabels() {
     el.textContent = item.source ? `${item.source} ${item.text}` : item.text;
     el.style.left = `${sx}px`;
     el.style.top = `${sy}px`;
+    el.style.display = '';
+    shown.push({ el, sx, sy });
   }
+
+  // Mesures groupées après les écritures, pour une seule mise en page.
+  const boxes = shown.map(({ el, sx, sy }) => {
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    return { x: sx - w / 2, y: sy - h, w, h };
+  });
+  const kept = declutterLabels(boxes);
+  shown.forEach(({ el }, i) => { if (!kept[i]) el.style.display = 'none'; });
 
   for (const [id, el] of labelElements) {
     if (!seen.has(id)) {
