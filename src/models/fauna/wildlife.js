@@ -239,7 +239,7 @@ export function boar(C) {
  * pas au-dessus. Un canidé modelé avec l'encolure d'un cervidé ressemble à un
  * lama, ce qui est exactement l'erreur à ne pas refaire.
  */
-export function canid(C, { scale = 1, tailLength = 0.5, tailWidth = 0.09, tailDroop = 0.55, earLength = 0.16, muzzle = 0.24, chestDepth = 1, socks = null } = {}) {
+export function canid(C, { scale = 1, tailLength = 0.5, tailWidth = 0.09, tailDroop = 0.55, earLength = 0.16, muzzle = 0.24, chestDepth = 1, socks = null, pose = null } = {}) {
   const k = new AnimalKit(C);
   const coat = robe(1);
   const s = scale;
@@ -315,6 +315,9 @@ export function canid(C, { scale = 1, tailLength = 0.5, tailWidth = 0.09, tailDr
     tuft: { length: 0.09 * s, width: tailWidth * s * 0.9, color: robe(1.6) },
     color: coat,
   });
+  // Les postures de repos (assis, couché), pour les seuls canidés qui en ont —
+  // le chien ; l'assise est l'épaule, au sommet des pattes avant.
+  if (pose) k.pose({ seat: [0.52 * s, 0.3 * s], sit: pose.sit, lie: pose.lie });
   return k;
 }
 

@@ -19,6 +19,7 @@
  */
 import { Kit } from '../models/kit.js';
 import { appendCampanileTop, personalityLookFor, towerFoot, towerRise, towerSide } from './buildingLayer.js';
+import { appendBellGable } from './buildingCharacterGeometry.js';
 import { pushValues } from './facetBuffers.js';
 import { ruinFormByName } from './ruinGeometry.js';
 
@@ -48,6 +49,10 @@ function appendChurch(kit, box, height, look, wall) {
   kit.gableRoof({ width: box.long * 2, depth: box.short * 2, height: box.short * 0.9, overhang: 0, color: look.roof || wall, gableColor: wall, y: height, yaw });
   const spire = look.spire || { wall, roof: look.roof || wall };
   const rise = Math.max(6, height) + towerRise(box);
+  if (spire.form === 'bellgable') {
+    appendBellGable(kit, box, rise, height + box.short * 0.9, spire);
+    return;
+  }
   const side = towerSide(box, rise);
   const foot = towerFoot(box, side);
   kit.box({ width: side, height: rise, depth: side, color: spire.wall, x: foot.x, z: foot.z, yaw });

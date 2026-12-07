@@ -593,7 +593,9 @@ import {
 import {
   LIMB,
   LEGS,
-  LIMB_ATTRIBUTE,
+  PIVOT_ATTRIBUTE,
+  coatAt,
+  limbAt,
   MOTION_ATTRIBUTE,
   MOTION_SIZE,
 } from '../src/models/animalKit.js';
@@ -4826,6 +4828,11 @@ function fakeFaunaTHREE() {
       this.count = this.array.length / itemSize;
     }
   }
+  // Accesseurs de three, pour les modules qui lisent ou retouchent un attribut.
+  ['X', 'Y', 'Z', 'W'].forEach((axis, k) => {
+    Attribute.prototype['get' + axis] = function (i) { return this.array[i * this.itemSize + k]; };
+    Attribute.prototype['set' + axis] = function (i, v) { this.array[i * this.itemSize + k] = v; return this; };
+  });
   return {
     FrontSide: 0,
     MeshDepthMaterial: class { dispose() {} },
@@ -5123,19 +5130,25 @@ test('le matériau du vivant greffe bien ses quatre morceaux dans le shader', ()
   };
   material.onBeforeCompile(shader);
 
-  for (const attribute of ['aLimb', 'aPivot', 'aCoat', 'aMotion']) {
+  for (const attribute of ['aPivot', 'aJoint', 'aShape', 'aMotion']) {
     assert.ok(shader.vertexShader.includes(`attribute`), 'des attributs déclarés');
     assert.ok(shader.vertexShader.includes(attribute), `${attribute} est utilisé`);
   }
   assert.ok(shader.vertexShader.includes('mat3 faunaJointRotation()'), 'la rotation est définie');
   assert.ok(shader.vertexShader.includes('objectNormal = faunaJointRotation()'), 'la normale suit le membre');
-  assert.ok(shader.vertexShader.includes('transformed = aPivot + faunaJointRotation()'), 'la position suit le membre');
+  assert.ok(shader.vertexShader.includes('transformed = aPivot.xyz + faunaJointRotation()'), 'la position suit le membre');
   assert.ok(shader.vertexShader.includes('mix(color.xyz'), 'la teinte ne porte que sur la robe');
 
   // Les noms d'attributs viennent d'`animalKit` : les recopier dans le shader
   // les ferait diverger au premier renommage.
-  assert.ok(shader.vertexShader.includes(LIMB_ATTRIBUTE));
+  assert.ok(shader.vertexShader.includes(PIVOT_ATTRIBUTE));
   assert.ok(shader.vertexShader.includes(MOTION_ATTRIBUTE));
+
+  // WebGL plafonne à seize attributs, dont huit pris par three (position,
+  // normale, couleur, quatre colonnes de matrice d'instance, teinte) : au-delà,
+  // le programme ne se lie pas et la faune disparaît sans erreur visible.
+  const declared = shader.vertexShader.split('\n').filter((l) => /^\s*attribute\s/.test(l));
+  assert.ok(declared.length <= 8, `${declared.length} attributs de faune, huit au plus`);
 });
 
 test('les deux greffes du shader ne dépendent pas l’une de l’autre', () => {
@@ -5174,13 +5187,14 @@ test('les géométries du vivant portent leurs attributs d’articulation', () =
   for (const kind of FAUNA_KINDS) {
     const geometry = geometries[kind];
     const vertices = geometry.attributes.position.count;
-    assert.equal(geometry.attributes.aLimb.count, vertices, `${kind} : un membre par sommet`);
+    assert.equal(geometry.attributes.aJoint.count, vertices, `${kind} : un membre par sommet`);
     assert.equal(geometry.attributes.aPivot.count, vertices, `${kind} : un pivot par sommet`);
-    assert.equal(geometry.attributes.aCoat.count, vertices, `${kind} : une robe par sommet`);
-    assert.equal(geometry.attributes.aPivot.itemSize, 3);
+    for (let i = 0; i < vertices; i++) assert.ok([0, 1].includes(coatAt(geometry.attributes, i)), `${kind} : une robe par sommet`);
+    assert.equal(geometry.attributes.aPivot.itemSize, 4);
     assert.ok(grazeRad[kind] > 0, `${kind} : un angle de broutage`);
 
-    for (const limb of geometry.attributes.aLimb.array) {
+    for (let i = 0; i < vertices; i++) {
+      const limb = limbAt(geometry.attributes, i);
       assert.ok(limb >= 0 && limb <= LIMB.EAR, `${kind} : membre connu (${limb})`);
     }
   }

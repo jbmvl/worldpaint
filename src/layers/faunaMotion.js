@@ -205,6 +205,22 @@ export const HEAD_RAMP_S = 0.4;
 export const PECK_HZ = 1.7;
 
 /**
+ * Se poser et se relever : ni d'un coup, ni au ralenti. Un chat qui s'assoit
+ * met moins d'une seconde ; une vache qui se couche, davantage, mais à la
+ * distance où on la voit la différence ne se lit pas.
+ */
+export const POSTURE_RAMP_S = 0.9;
+/** Halte minimale pour se poser : en deçà, se lever aussitôt se lirait comme un tic. */
+export const POSTURE_MIN_DWELL_S = 4;
+/**
+ * Bête qui guette sur place (circuit d'une station) : elle change de posture
+ * par tranches de cette durée — debout, assise, couchée, au gré des tirages.
+ */
+export const POSTURE_SPELL_S = 22;
+/** Le regard s'installe et se retire en ce temps, en début et fin de halte. */
+export const LOOK_RAMP_S = 0.6;
+
+/**
  * La conduite d'une bête : tirée dans le répertoire de sa famille, sauf près
  * d'une route où la traversée l'emporte parfois.
  *
@@ -278,6 +294,7 @@ export function buildCircuit({
   allow = null,
   crossAxis = null,
   spanM = null,
+  postures = null,
 }) {
   const rule = FAUNA_BEHAVIOURS[behaviour] || FAUNA_BEHAVIOURS.graze;
   const speed = rule.run ? runMS : walkMS;
@@ -331,11 +348,18 @@ export function buildCircuit({
     }
   }
 
-  const halts = points.map((p) => ({
-    ...p,
-    dwell: rule.dwellS[0] + randomAt(frame, p.x, p.z, 217) * Math.max(0, rule.dwellS[1] - rule.dwellS[0]),
-    heading: 0,
-  }));
+  // Une bête qui court ne s'assoit pas en route : la posture n'est tirée que
+  // pour les conduites calmes, et seulement aux haltes assez longues.
+  const restful = postures && !rule.run && !rule.axial;
+  const halts = points.map((p) => {
+    const dwell = rule.dwellS[0] + randomAt(frame, p.x, p.z, 217) * Math.max(0, rule.dwellS[1] - rule.dwellS[0]);
+    return {
+      ...p,
+      dwell,
+      heading: 0,
+      posture: restful && dwell >= POSTURE_MIN_DWELL_S ? drawPosture(postures, randomAt(frame, p.x, p.z, 231)) : null,
+    };
+  });
 
   const closed = rule.closed !== false;
 
@@ -395,7 +419,51 @@ export function buildCircuit({
     // est joué du début, à l'instant où on le demande.
     offset: closed ? randomAt(frame, x, z, 223) * Math.max(1, period) : 0,
     period: Math.max(0.1, period),
+    // Une bête qui guette sur place change de posture au fil du temps, et
+    // non de halte en halte : elle n'en a qu'une, qui se répète chaque seconde.
+    postures: restful && stations.length === 1 ? postures : null,
+    seed: randomAt(frame, x, z, 233),
   };
+}
+
+/** Tire une posture de repos d'après ses chances (`{ sit, lie }`), ou `null` : debout. */
+export function drawPosture(postures, u) {
+  if (!postures) return null;
+  const sit = postures.sit || 0;
+  const lie = postures.lie || 0;
+  if (u < sit) return 'sit';
+  if (u < sit + lie) return 'lie';
+  return null;
+}
+
+/** Hachage déterministe dans [0, 1), pour les tirages au fil du temps. */
+export function hashUnit(seed, index) {
+  const v = Math.sin(seed * 12.9898 + index * 78.233) * 43758.5453;
+  return v - Math.floor(v);
+}
+
+/**
+ * Posture d'une bête qui guette sur place, à l'instant `time` : la durée est
+ * découpée en tranches de `POSTURE_SPELL_S`, chacune tirée. Entre deux
+ * tranches de même posture, la bête ne bouge pas ; sinon elle se relève à la
+ * fin de l'une et se pose au début de l'autre.
+ */
+function spellPosture(circuit, time) {
+  const u = time / POSTURE_SPELL_S;
+  const index = Math.floor(u);
+  const into = (u - index) * POSTURE_SPELL_S;
+  const at = (i) => drawPosture(circuit.postures, hashUnit(circuit.seed, i));
+  const current = at(index);
+  if (!current) return { sit: 0, lie: 0 };
+  const rise = at(index - 1) === current ? 1 : Math.min(1, into / POSTURE_RAMP_S);
+  const fall = at(index + 1) === current ? 1 : Math.min(1, (POSTURE_SPELL_S - into) / POSTURE_RAMP_S);
+  const level = smooth(Math.min(rise, fall));
+  return { sit: current === 'sit' ? level : 0, lie: current === 'lie' ? level : 0 };
+}
+
+function smooth(x) {
+  const c = Math.max(0, Math.min(1, x));
+  return c * c * (3 - 2 * c);
 }
 
 /**
@@ -480,8 +548,10 @@ function densify(halts, sampleY, closed) {
  *
  * @param {Object} circuit Rendu par `buildCircuit`.
  * @param {number} time Secondes écoulées.
- * @returns {{x:number,y:number,z:number,heading:number,speed:number,head:number,distance:number}}
+ * @returns {{x:number,y:number,z:number,heading:number,speed:number,head:number,distance:number,posture:{sit:number,lie:number},look:number}}
  *          `head` est la part de rabattement de l'encolure, de 0 (haute) à 1 ;
+ *          `posture` dit de combien la bête est assise ou couchée (0 à 1) ;
+ *          `look` de combien elle est libre de tourner la tête (0 en marche) ;
  *          `distance` est le chemin parcouru depuis l'origine des temps, dont
  *          se déduit la foulée.
  */
@@ -511,14 +581,28 @@ export function faunaStateAt(circuit, time) {
           heading += delta * turn;
         }
       }
+      // La halte utile s'arrête au virage : la bête est relevée, et regarde
+      // où elle va, avant de pivoter.
+      const settled = leg && station.dwell > TURN_S ? station.dwell - TURN_S : station.dwell;
+      const look = stations.length === 1 ? 1 : smooth(Math.min(t, settled - t) / LOOK_RAMP_S);
+      let posture = NO_POSTURE;
+      if (circuit.postures) posture = spellPosture(circuit, time + circuit.offset);
+      else if (station.posture) {
+        // Posée un peu après l'arrivée, relevée juste avant le virage.
+        const level = smooth(Math.min(t - 0.3, settled - 0.2 - t) / POSTURE_RAMP_S);
+        posture = { sit: station.posture === 'sit' ? level : 0, lie: station.posture === 'lie' ? level : 0 };
+      }
       return {
         x: station.x,
         y: station.y,
         z: station.z,
         heading,
         speed: 0,
-        head: headAt(circuit, t, station.dwell),
+        // Une bête posée ne broute pas : la halte sert à l'un ou à l'autre.
+        head: station.posture ? 0 : headAt(circuit, t, station.dwell) * (1 - Math.max(posture.sit, posture.lie)),
         distance: travelled,
+        posture,
+        look,
       };
     }
     t -= station.dwell;
@@ -536,6 +620,8 @@ export function faunaStateAt(circuit, time) {
         speed,
         head: 0,
         distance: travelled + leg.length * u,
+        posture: NO_POSTURE,
+        look: 0,
       };
     }
     t -= leg.duration;
@@ -545,8 +631,11 @@ export function faunaStateAt(circuit, time) {
   // Le temps est retombé exactement sur la fin du circuit : la dernière
   // station est la bonne réponse, et c'est un cas qui arrive.
   const last = stations[stations.length - 1];
-  return { x: last.x, y: last.y, z: last.z, heading: last.heading, speed: 0, head: 0, distance: travelled };
+  return { x: last.x, y: last.y, z: last.z, heading: last.heading, speed: 0, head: 0, distance: travelled, posture: NO_POSTURE, look: 1 };
 }
+
+/** Debout : partagé, jamais modifié. */
+const NO_POSTURE = Object.freeze({ sit: 0, lie: 0 });
 
 /**
  * Part de rabattement de l'encolure pendant une halte, de 0 à 1.

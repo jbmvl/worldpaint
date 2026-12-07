@@ -13,6 +13,7 @@ export default {
       building: 'granite_curved_tile',
       farming: ['vineyard', 'maize', 'fallow', 'orchard'],
       trees: ['oak', 'eucalyptus', 'maritime_pine'],
+      belfry: 'bellgable',
     },
     {
       id: 'galicia_interior',
@@ -23,6 +24,7 @@ export default {
       building: 'granite_stone_slab',
       farming: ['maize', 'fallow', 'cereal'],
       trees: ['oak', 'chestnut', 'maritime_pine'],
+      belfry: 'bellgable',
     },
     {
       id: 'asturias',
@@ -223,6 +225,7 @@ export default {
       building: 'light_stone_curved_tile',
       farming: ['cereal', 'sunflower', 'lavender', 'fallow'],
       trees: ['holm_oak', 'black_pine', 'juniper'],
+      belfry: 'bellgable',
     },
     {
       id: 'serrania_cuenca',
@@ -233,6 +236,7 @@ export default {
       building: 'light_stone_curved_tile',
       farming: ['fallow', 'cereal'],
       trees: ['black_pine', 'scots_pine', 'holm_oak'],
+      belfry: 'bellgable',
     },
     {
       id: 'guadarrama',
@@ -243,6 +247,7 @@ export default {
       building: 'granite_curved_tile',
       farming: ['fallow'],
       trees: ['scots_pine', 'holm_oak', 'oak'],
+      belfry: 'bellgable',
     },
     {
       id: 'tierra_campos',
@@ -253,6 +258,7 @@ export default {
       building: 'adobe_curved_tile',
       farming: ['cereal', 'fallow', 'sunflower', 'vineyard'],
       trees: ['poplar', 'holm_oak', 'ash'],
+      belfry: 'bellgable',
     },
     {
       id: 'ribera_duero',
@@ -263,6 +269,7 @@ export default {
       building: 'light_stone_curved_tile',
       farming: ['vineyard', 'cereal', 'fallow', 'sunflower'],
       trees: ['holm_oak', 'juniper', 'scots_pine'],
+      belfry: 'bellgable',
     },
     {
       id: 'bierzo',
@@ -273,6 +280,7 @@ export default {
       building: 'dark_stone_stone_slab',
       farming: ['vineyard', 'orchard', 'fallow', 'cereal'],
       trees: ['chestnut', 'oak', 'holm_oak'],
+      belfry: 'bellgable',
     },
     {
       id: 'arribes',
@@ -283,6 +291,7 @@ export default {
       building: 'granite_curved_tile',
       farming: ['olive', 'vineyard', 'almond', 'fallow'],
       trees: ['holm_oak', 'cork_oak', 'juniper'],
+      belfry: 'bellgable',
     },
     {
       id: 'dehesa_extremena',
@@ -293,6 +302,7 @@ export default {
       building: 'whitewash_curved_tile',
       farming: ['olive', 'cereal', 'fallow', 'orchard'],
       trees: ['holm_oak', 'cork_oak', 'olive'],
+      belfry: 'bellgable',
     },
     {
       id: 'gredos',
@@ -303,6 +313,7 @@ export default {
       building: 'granite_stone_slab',
       farming: ['fallow', 'orchard'],
       trees: ['scots_pine', 'oak', 'chestnut'],
+      belfry: 'bellgable',
     },
     {
       id: 'la_vera',
@@ -313,6 +324,7 @@ export default {
       building: 'half_timber_curved_tile',
       farming: ['orchard', 'olive', 'vineyard', 'fallow'],
       trees: ['chestnut', 'oak', 'olive'],
+      belfry: 'bellgable',
     },
     {
       id: 'sierra_morena',
@@ -323,6 +335,7 @@ export default {
       building: 'whitewash_curved_tile',
       farming: ['olive', 'cereal', 'fallow'],
       trees: ['holm_oak', 'cork_oak', 'juniper'],
+      belfry: 'bellgable',
     },
     {
       id: 'campina_guadalquivir',

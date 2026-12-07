@@ -42,7 +42,7 @@ import { clipPolygonOutsideCorridor } from './roadCorridor.js';
 import { roadStyleFor, hiddenInTown } from './roadNetwork.js';
 import { Kit } from './furnitureKit.js';
 import { FLOODLIT_KINDS, createFloodlights, installFloodlight, aimFloodlights, setFloodlightNight, markFloodlit } from '../materials/landmarkFloodlight.js';
-import { appendChurchWindows, castleTowers, appendBattlements, appendRetailSign, stiltsKit, appendTimberFrame } from './buildingCharacterGeometry.js';
+import { appendBellGable, appendChurchWindows, castleTowers, appendBattlements, appendRetailSign, stiltsKit, appendTimberFrame } from './buildingCharacterGeometry.js';
 import { isAncientName, loneRuinGabarit, ruinFormByName, ruinFormFor, ruinGabaritIn, ruinKit } from './ruinGeometry.js';
 import { defaultTheme } from '../themes/default.js';
 import { LabelAtlas, pushLabelQuad, labelFontPxForCellHeight, LABEL_PX_PER_M } from '../materials/labelAtlas.js';
@@ -457,6 +457,7 @@ function linearLook(look) {
     spire: look.spire
       ? {
         wall: srgb(look.spire.wall), roof: srgb(look.spire.roof), form: look.spire.form || 'spire',
+        bell: look.spire.bell ? srgb(look.spire.bell) : null, yoke: look.spire.yoke ? srgb(look.spire.yoke) : null,
         crown: look.spire.crown ? { ...look.spire.crown, shade: srgb(look.spire.crown.shade) } : null,
       }
       : null,
@@ -2864,6 +2865,12 @@ export class BuildingLayer {
   /** Tour orientée sur le grand axe, dimensionnée sur l’empreinte et décalée vers son extrémité. */
   _appendSteeple(walls, spire, box, base, top, dome = null) {
     const height = Math.max(6, top - base) + towerRise(box);
+    if (spire.form === 'bellgable') {
+      const kit = new Kit();
+      appendBellGable(kit, box, height, top - base, spire);
+      this._pushKitAt(walls, kit, 0, base, 0);
+      return;
+    }
     const side = towerSide(box, height);
     const yaw = -box.angle;
 

@@ -30,12 +30,42 @@ export const LIMB = {
 /** Les quatre pattes, dans l'ordre où une bête les pose. */
 export const LEGS = [LIMB.LEG_FRONT_LEFT, LIMB.LEG_FRONT_RIGHT, LIMB.LEG_REAR_LEFT, LIMB.LEG_REAR_RIGHT];
 
-/** Noms des attributs de sommet propres à la faune. */
-export const LIMB_ATTRIBUTE = 'aLimb';
+/**
+ * Attributs de sommet propres à la faune. WebGL n'en permet que seize, three
+ * en prend huit : la faune tient dans les huit autres en tassant ce qui ne
+ * sert que sur un membre.
+ *
+ * - `aPivot` : `(x, y, z)` du pivot du membre, puis `membre + 8 × robe` — le
+ *   membre (`LIMB`) et la robe (1 si la teinte d'instance y porte, 0 sinon).
+ * - `aJoint`, selon le membre :
+ *   - patte : `(y, z)` du genou, 1 si le genou plie, avance au galop (rad) ;
+ *   - oreille : `(y, z)` du pivot de la tête (sur l'axe), 0, 0 ;
+ *   - queue : `(t, axe latéral y, axe latéral z, battement)` — `t` va de 0 à
+ *     la naissance à 1 au bout ; l'axe latéral est celui autour duquel la
+ *     queue balaie, perpendiculaire à sa direction au repos.
+ * - `aShape`, selon le membre :
+ *   - patte : `(hanche assise, genou assis, hanche couchée, genou couché)` ;
+ *   - queue : `(levée au pas, enroulement au pas, tombée au repos,
+ *     enroulement latéral au repos)`, en radians.
+ * - `aSeat`, constant sur l'espèce : `(y, z)` du point autour duquel le
+ *   tronc bascule, puis la bascule assise et la bascule couchée, en radians.
+ */
 export const PIVOT_ATTRIBUTE = 'aPivot';
-export const COAT_ATTRIBUTE = 'aCoat';
-export const KNEE_ATTRIBUTE = 'aKnee';
-export const HEAD_PARENT_ATTRIBUTE = 'aHeadParent';
+export const JOINT_ATTRIBUTE = 'aJoint';
+export const SHAPE_ATTRIBUTE = 'aShape';
+export const SEAT_ATTRIBUTE = 'aSeat';
+/** Pas de la robe dans `aPivot.w`, au-delà du dernier membre. */
+export const COAT_STEP = 8;
+
+/** Le membre (`LIMB`) du sommet `i`. */
+export function limbAt(attributes, i) {
+  return Math.round(attributes[PIVOT_ATTRIBUTE].getW(i)) % COAT_STEP;
+}
+
+/** 1 si la teinte d'instance porte sur le sommet `i`, 0 sinon. */
+export function coatAt(attributes, i) {
+  return attributes[PIVOT_ATTRIBUTE].getW(i) >= COAT_STEP - 0.5 ? 1 : 0;
+}
 /**
  * Nom de l'attribut d'instance : `vec4` (phase de foulée, amplitude, tête
  * baissée, part de bond). La quatrième composante fond le trot — les
@@ -45,6 +75,15 @@ export const HEAD_PARENT_ATTRIBUTE = 'aHeadParent';
 export const MOTION_ATTRIBUTE = 'aMotion';
 /** Composantes de `aMotion`, pour dimensionner le tampon d'instance. */
 export const MOTION_SIZE = 4;
+/**
+ * Attribut d'instance de la pose : `vec4` (assis, couché, regard latéral, sol
+ * dans le repère du modèle). Les deux premiers vont de 0 à 1 et ne sont
+ * jamais non nuls ensemble ; le sol sert à poser la queue dessus plutôt
+ * qu'à travers.
+ */
+export const POSE_ATTRIBUTE = 'aPose';
+/** Attribut d'instance du repos : `vec4` (graine, côté de la queue, 0, 0). */
+export const IDLE_ATTRIBUTE = 'aIdle';
 
 /**
  * Couleur de robe, teintable par instance.
@@ -80,6 +119,13 @@ export class AnimalKit extends Kit {
     this.coats = [];
     this.knees = [];
     this._knee = [0, 0, 0, 0];
+    /** Par sommet : direction de la queue au repos `(dy, dz)`, longueur, battement. */
+    this.tails = [];
+    this.tailShapes = [];
+    this._tail = [0, 0, 0, 0];
+    this._tailShape = [0, 0, 0, 0];
+    /** Postures au repos de l'espèce (voir `pose`), ou `null` : elle reste debout. */
+    this.poseSpec = null;
 
     this._limb = LIMB.BODY;
     this._pivot = [0, 0, 0];
@@ -136,7 +182,32 @@ export class AnimalKit extends Kit {
       this.pivots.push(this._pivot[0], this._pivot[1], this._pivot[2]);
       this.coats.push(coat);
       this.knees.push(...this._knee);
+      this.tails.push(...this._tail);
+      this.tailShapes.push(...this._tailShape);
     }
+    return this;
+  }
+
+  /**
+   * Déclare les postures de repos de l'espèce : assise et couchée.
+   *
+   * Le tronc bascule autour de `seat` — l'épaule, pour une assise : l'avant
+   * reste où il est, la croupe descend — et chaque patte ajoute à sa hanche
+   * et à son genou les angles donnés, dans la convention du shader (un angle
+   * positif envoie le pied vers l'arrière). Une antérieure qui doit rester
+   * d'aplomb sous un tronc basculé reprend donc exactement la bascule.
+   *
+   * La hauteur à laquelle la bête se pose n'est pas déclarée : elle se déduit
+   * de la géométrie pliée (`postureFloors`), pour que les pattes touchent le
+   * sol quelle que soit la retouche du modèle.
+   *
+   * @param {Object} spec
+   * @param {number[]} spec.seat `[y, z]` du point de bascule.
+   * @param {{pitch:number, front:number[], rear:number[]}} [spec.sit]
+   * @param {{pitch:number, front:number[], rear:number[]}} [spec.lie]
+   */
+  pose(spec) {
+    this.poseSpec = spec;
     return this;
   }
 
@@ -269,9 +340,9 @@ export class AnimalKit extends Kit {
       });
       // Le volume du joint couvre la jonction lorsque le canon se replie.
       k.loft({ sections: [
-        { z: z + bend - thin, y: kneeY, w: thin * 0.3, h: thin * 0.3 },
-        { z: z + bend, y: kneeY, w: thin * 0.8, h: thin * 0.8 },
-        { z: z + bend + thin, y: kneeY, w: thin * 0.3, h: thin * 0.3 },
+        { z: z + bend - thin * 0.8, y: kneeY, w: thin * 0.25, h: thin * 0.25 },
+        { z: z + bend, y: kneeY, w: thin * 0.56, h: thin * 0.56 },
+        { z: z + bend + thin * 0.8, y: kneeY, w: thin * 0.25, h: thin * 0.25 },
       ], x, sides: 5, color });
       const previousKnee = k._knee;
       k._knee = [x, kneeY, z + bend, 1];
@@ -306,7 +377,7 @@ export class AnimalKit extends Kit {
    * la tête au sol et remue les oreilles, c'est même à peu près le seul
    * mouvement qu'on lui voit de loin.
    */
-  ears({ x, y, z, length, width, depth = null, tilt = 0, spread = 0.4, color }) {
+  ears({ x, y, z, length, width, depth = null, tilt = 0, spread = 0.4, tip = 0.45, yaw = 0, color }) {
     for (const side of [-1, 1]) {
       this.part(LIMB.EAR, [side * x, y, z], (k) => {
         k.taper({
@@ -315,9 +386,10 @@ export class AnimalKit extends Kit {
           z,
           roll: side * spread,
           tilt,
+          yaw: side * yaw,
           width,
           depth: depth ?? width * 0.5,
-          widthTop: width * 0.45,
+          widthTop: width * tip,
           depthTop: (depth ?? width * 0.5) * 0.5,
           height: length,
           color,
@@ -402,18 +474,34 @@ export class AnimalKit extends Kit {
    * `droop` est la part de la longueur qui tombe plutôt qu'elle ne suit le
    * corps : nulle pour un renard qui la porte à l'horizontale, franche pour un
    * cheval dont elle balaie près du sol.
+   *
+   * Une queue en plusieurs tronçons (`segments`) se courbe : le shader la
+   * plie progressivement de la naissance au bout, d'après `wave` (amplitude
+   * du battement, en radians au bout) et `shape` — voir `SHAPE_ATTRIBUTE`.
+   * D'un seul tronçon, elle balaie d'un bloc, comme avant.
    */
-  tail({ y, z, length, width, widthEnd = null, droop = 0.8, tuft = null, color }) {
+  tail({ y, z, length, width, widthEnd = null, droop = 0.8, tuft = null, segments = 1, wave = 0, shape = null, color }) {
     const endY = y - length * droop;
     const endZ = z - length * Math.sqrt(Math.max(0, 1 - droop * droop));
-    return this.part(LIMB.TAIL, [0, y, z], (k) => {
-      k.bone({
-        from: { y, z },
-        to: { y: endY, z: endZ },
-        width,
-        widthEnd: widthEnd ?? width * 0.6,
-        color,
-      });
+    const tailBefore = this._tail;
+    const shapeBefore = this._tailShape;
+    const dy = (endY - y) / length;
+    const dz = (endZ - z) / length;
+    this._tail = [dy, dz, length, wave];
+    this._tailShape = shape ? [shape.lift ?? 0, shape.curl ?? 0, shape.droop ?? 0, shape.wrap ?? 0] : [0, 0, 0, 0];
+    const end = widthEnd ?? width * 0.6;
+    this.part(LIMB.TAIL, [0, y, z], (k) => {
+      for (let i = 0; i < segments; i++) {
+        const a = i / segments;
+        const b = (i + 1) / segments;
+        k.bone({
+          from: { y: y + (endY - y) * a, z: z + (endZ - z) * a },
+          to: { y: y + (endY - y) * b, z: z + (endZ - z) * b },
+          width: width + (end - width) * a,
+          widthEnd: width + (end - width) * b,
+          color,
+        });
+      }
       // Le toupet : la vache et le cheval en ont un, le mouton non. C'est lui
       // qui fait qu'une queue se termine au lieu de s'arrêter.
       if (tuft) {
@@ -429,16 +517,52 @@ export class AnimalKit extends Kit {
         });
       }
     });
+    this._tail = tailBefore;
+    this._tailShape = shapeBefore;
+    return this;
   }
 
   /** Les attributs propres à la faune, posés au moment de figer la géométrie. */
   decorate(THREE, geometry) {
     const head = this.headPivot || [0, 0, 0];
-    const parents = this.limbs.flatMap(limb => [...head, limb === LIMB.EAR ? 1 : 0]);
-    geometry.setAttribute(HEAD_PARENT_ATTRIBUTE, new THREE.Float32BufferAttribute(parents, 4));
-    geometry.setAttribute(LIMB_ATTRIBUTE, new THREE.Float32BufferAttribute(this.limbs, 1));
-    geometry.setAttribute(PIVOT_ATTRIBUTE, new THREE.Float32BufferAttribute(this.pivots, 3));
-    geometry.setAttribute(KNEE_ATTRIBUTE, new THREE.Float32BufferAttribute(this.knees, 4));
-    geometry.setAttribute(COAT_ATTRIBUTE, new THREE.Float32BufferAttribute(this.coats, 1));
+    // Le pivot de la tête n'a pas de place pour son x : il est sur l'axe.
+    if (head[0] !== 0) throw new Error('animalKit: pivot de tête hors de l’axe');
+    const count = this.limbs.length;
+    const spec = this.poseSpec;
+    const sit = spec?.sit || { pitch: 0, front: [0, 0], rear: [0, 0] };
+    const lie = spec?.lie || { pitch: 0, front: [0, 0], rear: [0, 0] };
+    const seat = spec?.seat || [0, 0];
+    const pivots = new Float32Array(count * 4);
+    const joints = new Float32Array(count * 4);
+    const shapes = new Float32Array(count * 4);
+    const seats = new Float32Array(count * 4);
+    for (let i = 0; i < count; i++) {
+      const limb = this.limbs[i];
+      pivots.set([this.pivots[i * 3], this.pivots[i * 3 + 1], this.pivots[i * 3 + 2], limb + COAT_STEP * this.coats[i]], i * 4);
+      seats.set([seat[0], seat[1], sit.pitch, lie.pitch], i * 4);
+      if (limb >= LIMB.LEG_FRONT_LEFT && limb <= LIMB.LEG_REAR_RIGHT) {
+        const rear = limb >= LIMB.LEG_REAR_LEFT;
+        const s = rear ? sit.rear : sit.front;
+        const l = rear ? lie.rear : lie.front;
+        joints.set([this.knees[i * 4 + 1], this.knees[i * 4 + 2], this.knees[i * 4 + 3], 0], i * 4);
+        shapes.set([s[0], s[1], l[0], l[1]], i * 4);
+      } else if (limb === LIMB.EAR) {
+        joints.set([head[1], head[2], 0, 0], i * 4);
+      } else if (limb === LIMB.TAIL) {
+        // `t` est la projection sur l'axe de la queue au repos : un sommet du
+        // pourtour et un sommet de l'axe, à la même cote, plient ensemble.
+        const [dy, dz, length, wave] = this.tails.slice(i * 4, i * 4 + 4);
+        const py = this.positions[i * 3 + 1] - this.pivots[i * 3 + 1];
+        const pz = this.positions[i * 3 + 2] - this.pivots[i * 3 + 2];
+        const t = length > 0 ? Math.max(0, Math.min(1.2, (py * dy + pz * dz) / length)) : 0;
+        // L'axe latéral : direction × X, dans le plan (y, z).
+        joints.set([t, dz, -dy, wave], i * 4);
+        shapes.set(this.tailShapes.slice(i * 4, i * 4 + 4), i * 4);
+      }
+    }
+    geometry.setAttribute(PIVOT_ATTRIBUTE, new THREE.Float32BufferAttribute(pivots, 4));
+    geometry.setAttribute(JOINT_ATTRIBUTE, new THREE.Float32BufferAttribute(joints, 4));
+    geometry.setAttribute(SHAPE_ATTRIBUTE, new THREE.Float32BufferAttribute(shapes, 4));
+    geometry.setAttribute(SEAT_ATTRIBUTE, new THREE.Float32BufferAttribute(seats, 4));
   }
 }

@@ -4,21 +4,26 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createFaunaGeometries, FAUNA_SPECIES } from '../src/models/fauna/index.js';
 import { faunaBodyPose, faunaStride } from '../src/layers/faunaLayer.js';
-test('chaque espèce porte des genoux uniquement sur ses pattes et rattache les oreilles à la tête', () => {
+import { limbAt as kitLimbAt } from '../src/models/animalKit.js';
+test('chaque espèce porte ses articulations tassées : genoux, tête des oreilles, avance au galop', () => {
   const {geometries} = createFaunaGeometries(THREE);
   for (const [kind, geometry] of Object.entries(geometries)) {
     const a=geometry.attributes;
-    assert.equal(a.aRunLead.count,a.position.count,kind);
-    if (kind === "horse") assert.ok(a.aRunLead.array.some(v=>v>0));
-    if (kind === "deer") assert.ok(a.aRunLead.array.every(v=>v===0));
-    assert.equal(a.aKnee.count,a.position.count,kind);
-    assert.equal(a.aHeadParent.count,a.position.count,kind);
+    const n=a.position.count;
+    for (const name of ['aPivot','aJoint','aShape','aSeat']) assert.equal(a[name].count,n,kind+' '+name);
+    const limbAt=i=>kitLimbAt(a,i);
+    // L'avance au galop n'existe que sur les pattes des galopeurs.
+    const leads=[];
+    for(let i=0;i<n;i++) if(limbAt(i)>=1&&limbAt(i)<=4) leads.push(a.aJoint.getW(i));
+    if (kind === "horse") assert.ok(leads.some(v=>v>0));
+    if (kind === "deer") assert.ok(leads.every(v=>v===0));
     let knees=0;
-    for(let i=0;i<a.position.count;i++) {
-      const limb=a.aLimb.getX(i);
-      if(a.aKnee.getW(i)) { assert.ok(limb>=1 && limb<=4,kind); knees++; }
-      assert.equal(a.aHeadParent.getW(i),limb===7?1:0,kind);
-      for (const name of ['position','normal','aKnee','aHeadParent']) {
+    for(let i=0;i<n;i++) {
+      const limb=limbAt(i);
+      if(limb>=1&&limb<=4&&a.aJoint.getZ(i)) knees++;
+      // L'oreille porte le pivot de la tête : y, z de headPivot.
+      if(limb===7) assert.ok(a.aJoint.getX(i)>0,kind);
+      for (const name of ['position','normal','aPivot','aJoint','aShape','aSeat']) {
         assert.ok(Number.isFinite(a[name].getX(i)),kind);
         assert.ok(Number.isFinite(a[name].getY(i)),kind);
         assert.ok(Number.isFinite(a[name].getZ(i)),kind);

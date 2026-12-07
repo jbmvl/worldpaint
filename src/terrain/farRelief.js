@@ -308,7 +308,7 @@ export class FarRelief {
         float farSteep = 1.0 - abs(farFacet.y);
         if (farKind != ${WATER_ID} && farSteep > 0.5 * (uFarSlope.x + uFarSlope.y))
           diffuseColor.rgb = mix(diffuseColor.rgb, uFarAlbedo[${ROCK_ID - 1}], uFarSlope.z);
-        if (farKind != ${WATER_ID})
+        if (farKind != ${WATER_ID} && farKind != ${SURFACE_KINDS.indexOf('ice') + 1})
           diffuseColor.rgb = mix(diffuseColor.rgb, uSnowAlbedo.rgb, snowShare(vFarPos, farSteep));
         farSea = smoothstep(0.45, 0.55, vSea);
         farIce = farSea > 0.0 ? iceShare(vFarPos) : 0.0;

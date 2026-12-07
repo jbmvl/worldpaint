@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Banc de la faune</title>
+<style>html,body{margin:0;background:#8a8e92}canvas{display:block}</style>
+<script type="importmap">
+{ "imports": { "three": "/node_modules/three/build/three.module.js" } }
+</script>
+</head>
+<body>
+<script type="module">
+/*
+ * Banc de la faune — une ou plusieurs bêtes (`FaunaLayer` réel) sur un sol
+ * plat, sans tuile. Piloté depuis la console ou par `scripts/fauna-shot.mjs`.
+ *
+ *   faunaLab.set({ kinds: ['cat'], behaviour: 'watch', time: 4 })
+ *   faunaLab.set({ yawDeg: 90, pitchDeg: -10, distance: 1.6 })
+ *   faunaLab.set({ kinds: ['cat', 'dog', 'cow'], spacing: 3 })   // alignées
+ *   faunaLab.set({ observer: { x: 3, z: 1 } })   // l'observateur, pour le regard
+ *
+ * `time` est le temps écoulé depuis la pose, en secondes ; la caméra suit la
+ * première bête. Rend, par bête, l'état du circuit à cet instant.
+ */
+import * as THREE from 'three';
+import { createLocalFrame } from '/src/core/tileMath.js';
+import { FaunaLayer } from '/src/layers/faunaLayer.js';
+import { buildCircuit, faunaStateAt } from '/src/layers/faunaMotion.js';
+import { FAUNA_SPECIES } from '/src/models/fauna/index.js';
+import { defaultTheme } from '/src/themes/default.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8a8e92);
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 500);
+scene.add(new THREE.HemisphereLight(0xe6eef4, 0x5a5448, 1.5));
+const sun = new THREE.DirectionalLight(0xfff4e0, 2.0);
+sun.position.set(-6, 12, 5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 0.5, far: 60 });
+scene.add(sun);
+scene.add(sun.target);
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2),
+  new THREE.MeshLambertMaterial({ color: 0x7d8a6a })
+);
+ground.receiveShadow = true;
+scene.add(ground);
+
+const frame = createLocalFrame(2.35, 48.85, 14);
+const layer = new FaunaLayer({ THREE, scene, theme: defaultTheme });
+
+const state = {
+  kinds: ['cat'],
+  behaviour: 'watch',
+  coat: 0,
+  spacing: 2.5,
+  time: 2,
+  yawDeg: 70,
+  pitchDeg: -12,
+  distance: 1.8,
+  observer: null,
+  // Chances de posture du circuit ; `undefined` : celles de l'espèce.
+  postures: undefined,
+};
+let built = '';
+let clock = 0;
+
+function rebuild() {
+  const animals = state.kinds.map((kind, i) => {
+    const spec = FAUNA_SPECIES[kind];
+    const x = i * state.spacing;
+    const z = 0;
+    const circuit = buildCircuit({
+      frame,
+      behaviour: state.behaviour,
+      x,
+      z,
+      walkMS: spec.walkMS,
+      runMS: spec.runMS,
+      roam: spec.roam,
+      sampleY: () => 0,
+      crossAxis: { x: 0, z: 1 },
+      postures: state.postures === undefined ? spec.postures : state.postures,
+    });
+    // Le banc rejoue le circuit depuis son début : le décalage tiré au lieu
+    // rendrait l'instant `time` illisible.
+    circuit.offset = 0;
+    const coats = defaultTheme.fauna.coats[kind] || [[0.6, 0.6, 0.6]];
+    return { kind, x, z, circuit, tint: coats[state.coat % coats.length], scale: 1 };
+  });
+  layer.time = 0;
+  clock = 0;
+  layer.setAnimals(animals, { x: 0, z: 0 });
+}
+
+function render() {
+  const key = JSON.stringify([state.kinds, state.behaviour, state.coat, state.spacing, state.postures === undefined ? 'espèce' : state.postures]);
+  if (key !== built) {
+    built = key;
+    rebuild();
+  }
+  layer.advance(state.time - clock, state.observer);
+  clock = state.time;
+
+  const first = layer.decor[0];
+  const at = faunaStateAt(first.circuit, state.time);
+  const yaw = (state.yawDeg * Math.PI) / 180;
+  const pitch = (state.pitchDeg * Math.PI) / 180;
+  const d = state.distance;
+  const target = new THREE.Vector3(at.x, 0.25 * (FAUNA_SPECIES[first.kind].strideM / 0.4) ** 0.5, at.z);
+  camera.position.set(
+    target.x + Math.sin(yaw) * Math.cos(pitch) * d,
+    target.y - Math.sin(pitch) * d,
+    target.z + Math.cos(yaw) * Math.cos(pitch) * d
+  );
+  camera.lookAt(target);
+  sun.target.position.copy(target);
+  sun.position.set(target.x - 6, 12, target.z + 5);
+  renderer.render(scene, camera);
+  return layer.decor.map((a) => {
+    const s = faunaStateAt(a.circuit, state.time);
+    return { kind: a.kind, speed: +s.speed.toFixed(2), head: +s.head.toFixed(2), posture: s.posture, look: +s.look.toFixed(2) };
+  });
+}
+
+window.faunaLab = {
+  set(options = {}) {
+    Object.assign(state, options);
+    return render();
+  },
+  state,
+  layer,
+};
+window.faunaLabReady = true;
+render();
+</script>
+</body>
+</html>

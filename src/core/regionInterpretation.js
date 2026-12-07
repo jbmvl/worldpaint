@@ -231,7 +231,9 @@ export const TOWN_FORM_KINDS = Object.freeze({
  * Le clocher du pays : `spire`, la flèche ; `campanile`, la tour carrée sous
  * un toit bas ; `dome`, le campanile coiffé d'une coupole ; `crenellated`, la
  * tour carrée sans toit, couronnée de mâchicoulis et de merlons comme un
- * château ; `bulb`, la tour coiffée d'un bulbe à lanterne (Bavière, Souabe).
+ * château ; `bulb`, la tour coiffée d'un bulbe à lanterne (Bavière, Souabe) ;
+ * `bellgable`, le clocher-mur, pignon de la nef percé de baies à cloches (Midi,
+ * Pyrénées, Espagne intérieure, Portugal).
  * Le thème en dessine chaque mot (`theme.belfries`).
  */
 export const BELFRY_KINDS = Object.freeze({
@@ -240,6 +242,7 @@ export const BELFRY_KINDS = Object.freeze({
   dome: {},
   crenellated: {},
   bulb: {},
+  bellgable: {},
 });
 
 /**

@@ -136,14 +136,16 @@ absents, la palette décide (`layers/townStyle.js`) :
   retrait, mesurées sur des villages roumains, ou façades mitoyennes à
   l'alignement du trottoir, un jour de moins de 6 m entre deux voisines comblé
   (`INFILL_COMPACT`).
-- **`belfry`** — `spire` (défaut), `campanile`, `dome`, `crenellated` ou `bulb` : le
+- **`belfry`** — `spire` (défaut), `campanile`, `dome`, `crenellated`, `bulb` ou `bellgable` : le
   clocher des églises du pays, que le thème dessine (`theme.belfries`).
   L'église `spire` prend la pierre du pays (`stone`) et sa couverture
   (`building`), flèche comprise, sauf chaume et terrasse, qui lui laissent
   l'ardoise du thème ; les autres clochers gardent leurs couleurs. `dome`
   couronne d'une coupole sur tambour le clocher des églises assez longues ;
   `crenellated` laisse la tour sans toit, sous les mâchicoulis et les merlons
-  du château `crenellated` ; `bulb` coiffe la tour d'un bulbe à lanterne.
+  du château `crenellated` ; `bulb` coiffe la tour d'un bulbe à lanterne ;
+  `bellgable` remplace la tour par un clocher-mur : le pignon de la nef, monté
+  en mur mince, percé d'un rang de baies à cloches puis d'une baie sous fronton.
 - **`barns`** — `grange` ou `raccard` : les dépendances de montagne, que le
   thème dessine (`theme.barns`). La couche de bâti ne dit pas la fonction :
   l'emprise décide (`buildingInterpretation.barnFor`). Hors du bourg, une

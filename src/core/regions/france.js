@@ -425,6 +425,7 @@ export default {
       building: 'dark_stone_stone_slab',
       farming: ['orchard', 'vineyard', 'fallow'],
       trees: ['chestnut', 'holm_oak', 'maritime_pine'],
+      belfry: 'bellgable',
     },
     {
       id: 'landes',
@@ -475,6 +476,7 @@ export default {
       building: 'pale_brick_curved_tile',
       farming: ['maize', 'sunflower', 'cereal', 'fallow'],
       trees: ['oak', 'poplar', 'ash'],
+      belfry: 'bellgable',
     },
     {
       id: 'pays_basque',
@@ -495,6 +497,7 @@ export default {
       building: 'dark_stone_slate',
       farming: ['fallow'],
       trees: ['fir', 'beech', 'scots_pine'],
+      belfry: 'bellgable',
     },
     {
       id: 'corbieres',
@@ -505,6 +508,7 @@ export default {
       building: 'light_stone_curved_tile',
       farming: ['vineyard', 'fallow', 'olive', 'orchard'],
       trees: ['holm_oak', 'aleppo_pine', 'juniper'],
+      belfry: 'bellgable',
     },
     {
       id: 'languedoc',
@@ -515,6 +519,7 @@ export default {
       building: 'light_stone_curved_tile',
       farming: ['vineyard', 'orchard', 'fallow', 'olive'],
       trees: ['holm_oak', 'stone_pine', 'aleppo_pine'],
+      belfry: 'bellgable',
     },
     {
       id: 'camargue',
@@ -525,6 +530,7 @@ export default {
       building: 'whitewash_curved_tile',
       farming: ['rice', 'fallow', 'cereal'],
       trees: ['ash', 'poplar', 'alder'],
+      belfry: 'bellgable',
     },
     {
       id: 'vallee_rhone',
@@ -545,6 +551,7 @@ export default {
       building: 'light_stone_curved_tile',
       farming: ['vineyard', 'olive', 'orchard', 'lavender'],
       trees: ['holm_oak', 'aleppo_pine', 'stone_pine'],
+      belfry: 'bellgable',
     },
     {
       id: 'haute_provence',
@@ -555,6 +562,7 @@ export default {
       building: 'light_stone_curved_tile',
       farming: ['lavender', 'cereal', 'orchard', 'fallow'],
       trees: ['black_pine', 'holm_oak', 'oak'],
+      belfry: 'bellgable',
     },
     {
       id: 'maures',
@@ -697,6 +705,7 @@ export default {
       building: 'dark_stone_curved_tile',
       farming: ['orchard', 'vineyard', 'fallow'],
       trees: ['chestnut', 'holm_oak', 'scots_pine'],
+      belfry: 'bellgable',
     },
     {
       id: 'plaine_poitou',
@@ -747,6 +756,7 @@ export default {
       building: 'pale_brick_curved_tile',
       farming: ['cereal', 'sunflower', 'rapeseed', 'fallow'],
       trees: ['oak', 'ash', 'poplar'],
+      belfry: 'bellgable',
     },
     {
       id: 'montagne_noire',
@@ -757,6 +767,7 @@ export default {
       building: 'granite_slate',
       farming: ['fallow', 'cereal'],
       trees: ['beech', 'fir', 'chestnut'],
+      belfry: 'bellgable',
     },
     {
       id: 'chalosse',
@@ -777,6 +788,7 @@ export default {
       building: 'rendered_slate',
       farming: ['maize', 'cereal', 'vineyard'],
       trees: ['oak', 'chestnut', 'beech'],
+      belfry: 'bellgable',
     },
     {
       id: 'ariege',
@@ -787,6 +799,7 @@ export default {
       building: 'dark_stone_slate',
       farming: ['fallow'],
       trees: ['beech', 'fir', 'oak'],
+      belfry: 'bellgable',
     },
     {
       id: 'roussillon',
@@ -797,6 +810,7 @@ export default {
       building: 'rendered_curved_tile',
       farming: ['vineyard', 'orchard', 'fallow', 'olive'],
       trees: ['holm_oak', 'cork_oak', 'poplar'],
+      belfry: 'bellgable',
     },
     {
       id: 'riviera_nicoise',

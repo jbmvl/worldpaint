@@ -87,3 +87,36 @@ test('le clocher crénelé du pays perd son toit sous les merlons du château', 
   const crown = look.spire.crown;
   assert.ok(Math.abs(high - (height + crown.parapetM * 0.55 + crown.merlonHeightM)) < 1e-9, 'les merlons sont le point le plus haut');
 });
+
+test('le clocher-mur reste dans l’empreinte, dépasse le faîtage et ses faces regardent dehors', () => {
+  const look = { wall: [1, 1, 1], roof: [0, 0, 0], form: 'bellgable', bell: [0.3, 0.3, 0.2], yoke: [0.2, 0.1, 0] };
+  for (const angle of [0, 0.43, Math.PI / 2]) {
+    const box = { cx: 37, cz: -28, short: 6, long: 16, angle };
+    const base = 11, top = 25;
+    const walls = { positions: [], normals: [], colors: [] };
+    const layer = { _pushKitAt: BuildingLayer.prototype._pushKitAt };
+    BuildingLayer.prototype._appendSteeple.call(layer, walls, look, box, base, top);
+    assert.ok(walls.positions.length > 0);
+    const ax = Math.cos(angle), az = Math.sin(angle);
+    let haut = -Infinity;
+    const faces = [];
+    for (let i = 0; i < walls.positions.length; i += 9) {
+      const p = [0, 3, 6].map(j => walls.positions.slice(i + j, i + j + 3));
+      const alongs = p.map(([x, , z]) => (x - box.cx) * ax + (z - box.cz) * az);
+      for (const [k, [x, y, z]] of p.entries()) {
+        const across = -(x - box.cx) * az + (z - box.cz) * ax;
+        assert.ok(alongs[k] <= box.long + 1e-6 && Math.abs(across) <= box.short + 1e-6, 'dans l’empreinte');
+        haut = Math.max(haut, y);
+      }
+      // Faces du mur : pierre, les trois sommets à la même cote sur le grand axe.
+      const n = walls.normals[i] * ax + walls.normals[i + 2] * az;
+      if (walls.colors[i] === 1 && Math.max(...alongs) - Math.min(...alongs) < 1e-6 && Math.abs(n) > 0.5) faces.push({ along: alongs[0], n });
+    }
+    const alongs = faces.map(f => f.along);
+    const milieu = (Math.max(...alongs) + Math.min(...alongs)) / 2;
+    for (const f of faces) assert.equal(Math.sign(f.n), Math.sign(f.along - milieu), 'la face regarde hors du mur');
+    const plans = faces.length;
+    assert.ok(plans > 20);
+    assert.ok(haut > top + 4, 'le peigne dépasse le faîtage');
+  }
+});

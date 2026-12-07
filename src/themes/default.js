@@ -1201,6 +1201,11 @@ export const BELFRIES = {
     wall: '#e2cfa6', roof: '#b8704a',
     spire: { wall: '#e2cfa6', roof: '#b8704a', form: 'crenellated', crown: CASTLE_CROWN },
   },
+  // Mur de calcaire clair, cloches de bronze sur jougs de bois.
+  bellgable: {
+    wall: '#e2cfa6', roof: '#b8704a',
+    spire: { wall: '#e2cfa6', roof: '#b8704a', form: 'bellgable', bell: '#4f5a44', yoke: '#5a3b28' },
+  },
   // Tour blanchie sous un bulbe de cuivre vert-de-gris.
   bulb: {
     wall: '#eeeae0', roof: '#b8704a',
@@ -1830,6 +1835,7 @@ export const FAUNA_COLORS = {
   horn: srgb('#b6aa8e'),
   antler: srgb('#8f8067'),
   eye: srgb('#141312'),
+  iris: srgb('#b98a2c'), // œil ambré du chat, qu'on voit de près devant une porte
   tusk: srgb('#ded6c4'),
   comb: srgb('#a3372f'), // crête et caroncule de la poule
   beak: srgb('#c9a13f'), // bec et pattes, la même corne jaune

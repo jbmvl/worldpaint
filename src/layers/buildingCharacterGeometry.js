@@ -225,3 +225,124 @@ export function appendTimberFrame(walls, { a, b, nx, nz, floor, eaves, posts, ra
     band(last, length - w, high - w, low);
   }
 }
+
+/**
+ * Clocher-mur (clocher-peigne, espadaña) : le pignon de la nef monté en mur
+ * mince à son extrémité, percé d'un rang de baies en plein cintre où pendent
+ * les cloches, puis, s'il y a la place, d'une baie seule sous un fronton. Les
+ * baies sont de vrais jours : c'est le ciel vu au travers qui fait lire le
+ * peigne. `height` est la hauteur de tour qu'il remplace, `ridge` celle du
+ * faîtage, toutes deux depuis le pied. Pure ; écrit dans `kit`.
+ */
+const BELL_RADIUS = 0.28;
+
+export function appendBellGable(kit, box, height, ridge, look) {
+  const width = Math.min(Math.max(box.short * 1.8, 3), 14);
+  const thickness = Math.min(Math.max(width * 0.09, 0.5), 1.1);
+  const pier = Math.max(0.3, width * 0.06);
+  const bays = Math.min(Math.max(Math.floor(width / 3), 1), 4);
+  const bay = Math.min((width - (bays + 1) * pier) / bays, 2.2);
+  // Les cloches débordent du mur : c'est elles qui le gardent dans l'empreinte.
+  const reach = Math.max(0, box.long - Math.max(thickness / 2, bay * BELL_RADIUS));
+  const t = { yaw: -box.angle, x: box.cx + Math.cos(box.angle) * reach, z: box.cz + Math.sin(box.angle) * reach };
+  // Repère du mur : x dans l'épaisseur (le grand axe de la nef), u en travers ;
+  // (x, y, u) reste direct, comme (x, y, z).
+  const at = (x, y, u) => Kit.transform([x, y, u], t);
+  const slab = (u, y, w, h) => {
+    const [x, , z] = at(0, 0, u);
+    kit.box({ width: thickness, height: h, depth: w, color: look.wall, yaw: t.yaw, x, y, z });
+  };
+
+  const upper = bays > 1 ? { bays: 1, bay: bay * 0.85, pier: pier * 1.4 } : null;
+  const stage = (s) => s.bay * 1.8 + s.bay * 0.4;
+  const lower = { bays, bay, pier };
+  const crownH = upper ? stage(upper) : 0;
+  // Un peigne n'est pas une tour : au-dessus du faîtage, guère plus d'une baie de mur plein.
+  const bellsAt = ridge + Math.min(Math.max(height - ridge - stage(lower) - crownH, 0.4), bay * 1.5);
+
+  slab(0, 0, width, bellsAt);
+  let y = appendBellStage(kit, lower, width, bellsAt, thickness, t.yaw, at, slab, look);
+  let span = width;
+  if (upper) {
+    span = upper.bay + upper.pier * 2;
+    y = appendBellStage(kit, upper, span, y, thickness, t.yaw, at, slab, look);
+  }
+
+  // Fronton et croix.
+  const half = span / 2 + pier * 0.3;
+  const apex = y + span * 0.4;
+  prism(kit, [[-half, y], [half, y], [0, apex]], thickness, at, look.wall);
+  slab(0, apex, 0.14, 1.1);
+  slab(0, apex + 0.65, 0.6, 0.14);
+}
+
+/** Un rang de baies sur `span` de large à partir de `y` ; rend la cote de son dessus. */
+function appendBellStage(kit, { bays, bay, pier }, span, y, thickness, yaw, at, slab, look) {
+  const radius = bay / 2;
+  const height = bay * 1.8;
+  const spring = y + height - radius;
+  const crown = y + height;
+  const side = (span - bays * bay - (bays - 1) * pier) / 2;
+  let u = -span / 2;
+  for (let i = 0; i <= bays; i++) {
+    const w = i === 0 || i === bays ? side : pier;
+    slab(u + w / 2, y, w, height);
+    u += w;
+    if (i === bays) break;
+    const centre = u + radius;
+    for (const dir of [-1, 1]) {
+      const corner = [centre + dir * radius, crown];
+      const arc = [0, Math.PI / 4, Math.PI / 2].map((a) => [centre + dir * radius * Math.cos(a), spring + radius * Math.sin(a)]);
+      prism(kit, [corner, ...arc], thickness, at, look.wall);
+    }
+    if (look.bell) {
+      const [bx, , bz] = at(0, 0, centre);
+      const bell = bay * 0.42;
+      kit.box({ width: thickness * 0.6, height: bay * 0.1, depth: bay, color: look.yoke || look.wall, yaw, x: bx, y: spring + radius * 0.35, z: bz });
+      kit.cylinder({ radiusBottom: bay * BELL_RADIUS, radiusTop: bay * 0.12, height: bell, radial: 8, color: look.bell, x: bx, y: spring + radius * 0.35 - bell, z: bz });
+    }
+    u += bay;
+  }
+  slab(0, crown, span, bay * 0.4);
+  return crown + bay * 0.4;
+}
+
+/**
+ * Pièce plane du mur : le polygone `points` ([u, y], éventail depuis le
+ * premier) extrudé sur l'épaisseur, flancs orientés vers l'extérieur.
+ */
+function prism(kit, points, thickness, at, color) {
+  const h = thickness / 2;
+  const tri = (a, b, c, n) => {
+    const cross = (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]);
+    if (cross * n < 0) [b, c] = [c, b];
+    kit.tri(at(...a), at(...b), at(...c), color);
+  };
+  for (const x of [-h, h]) {
+    for (let i = 1; i < points.length - 1; i++) {
+      const p = (k) => [x, points[k][1], points[k][0]];
+      tri(p(0), p(i), p(i + 1), Math.sign(x));
+    }
+  }
+  const cu = points.reduce((s, p) => s + p[0], 0) / points.length;
+  const cy = points.reduce((s, p) => s + p[1], 0) / points.length;
+  for (let i = 0; i < points.length; i++) {
+    const [u0, y0] = points[i];
+    const [u1, y1] = points[(i + 1) % points.length];
+    const a = [-h, y0, u0], b = [h, y0, u0], c = [h, y1, u1], d = [-h, y1, u1];
+    // Normale du flanc dans le plan (u, y), tournée à l'opposé du centre.
+    let nu = y1 - y0, ny = -(u1 - u0);
+    if (nu * ((u0 + u1) / 2 - cu) + ny * ((y0 + y1) / 2 - cy) < 0) { nu = -nu; ny = -ny; }
+    quadOriented(kit, a, b, c, d, nu, ny, at, color);
+  }
+}
+
+function quadOriented(kit, a, b, c, d, nu, ny, at, color) {
+  // Produit vectoriel de (b − a) × (c − a) en repère (x, y, u), comparé à (0, ny, nu).
+  const e = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const f = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  const n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+  const dot = n[1] * ny + n[2] * nu;
+  const [p, q, r, s] = (dot >= 0 ? [a, b, c, d] : [a, d, c, b]).map((v) => at(...v));
+  kit.quad(p, q, r, s, color);
+}

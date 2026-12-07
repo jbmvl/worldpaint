@@ -69,8 +69,9 @@
 
 import { defaultTheme } from '../themes/default.js';
 import { createFaunaGeometries, createFaunaMaterial, FAUNA_SPECIES, FAUNA_KINDS } from '../models/fauna/index.js';
-import { MOTION_ATTRIBUTE, MOTION_SIZE } from '../models/animalKit.js';
-import { faunaStateAt, buildFleeCircuit } from './faunaMotion.js';
+import { IDLE_ATTRIBUTE, MOTION_ATTRIBUTE, MOTION_SIZE, POSE_ATTRIBUTE } from '../models/animalKit.js';
+import { floorAt } from '../models/fauna/pose.js';
+import { faunaStateAt, buildFleeCircuit, hashUnit } from './faunaMotion.js';
 
 /**
  * Bêtes animées au plus, les plus proches d'abord.
@@ -135,6 +136,17 @@ export const CROSSING_FORGET_M = 300;
  */
 export const PET_FLEE_REACH_M = 13;
 
+/** Une bête qui fuit se relève en ce temps, plutôt que d'un coup. */
+export const POSE_FADE_S = 0.3;
+/** Le regard au repos change de cible à ce rythme, en moyenne. */
+export const LOOK_SPELL_S = 3.5;
+/** Lacet maximal de la tête, de part et d'autre de l'axe du corps. */
+export const LOOK_MAX_RAD = 1.1;
+/** L'observateur attire le regard en deçà de cette distance… */
+export const LOOK_REACH_M = 22;
+/** …et le capte tout à fait en deçà de celle-ci. */
+export const LOOK_FULL_M = 8;
+
 export class FaunaLayer {
   /**
    * @param {Object} options
@@ -153,14 +165,16 @@ export class FaunaLayer {
     this.group.name = 'fauna';
     scene.add(this.group);
 
-    const { geometries, grazeRad } = createFaunaGeometries(THREE, theme.fauna.colors);
+    const { geometries, grazeRad, floors } = createFaunaGeometries(THREE, theme.fauna.colors);
     this.geometries = geometries;
+    /** Hauteur du point le plus bas, par posture et par espèce (`postureFloors`). */
+    this.floors = floors;
     /** Rabattement maximal de l'encolure, par espèce — déduit du modèle. */
     this.grazeRad = grazeRad;
     this.material = createFaunaMaterial(THREE);
     this.depthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     this.depthMaterial.onBeforeCompile = this.material.onBeforeCompile;
-    this.depthMaterial.customProgramCacheKey = () => "fauna-articulated-depth-v1";
+    this.depthMaterial.customProgramCacheKey = () => "fauna-posture-depth-v2";
 
     /** @type {Map<string, Object>} un `InstancedMesh` par espèce. */
     this.meshes = new Map();
@@ -168,6 +182,12 @@ export class FaunaLayer {
     this.animals = new Map();
     /** @type {Map<string, Float32Array>} le tampon d'animation, par espèce. */
     this.motions = new Map();
+    /** @type {Map<string, Float32Array>} posture et regard (`aPose`), par espèce. */
+    this.poses = new Map();
+    /** @type {Map<string, Float32Array>} graine du repos (`aIdle`), par espèce. */
+    this.idles = new Map();
+    /** Dernière position connue de l'observateur, que les bêtes au repos regardent. */
+    this.observer = null;
     /** @type {Object[]} les bêtes du décor retenues, avant regroupement. */
     this.decor = [];
     /** @type {Object[]} les traversées déclenchées par l'application. */
@@ -336,15 +356,28 @@ export class FaunaLayer {
       const motion = new Float32Array(capacity * MOTION_SIZE);
       geometry.setAttribute(MOTION_ATTRIBUTE, new THREE.InstancedBufferAttribute(motion, MOTION_SIZE));
       this.motions.set(kind, motion);
+      const pose = new Float32Array(capacity * 4);
+      geometry.setAttribute(POSE_ATTRIBUTE, new THREE.InstancedBufferAttribute(pose, 4));
+      this.poses.set(kind, pose);
+      const idle = new Float32Array(capacity * 4);
+      geometry.setAttribute(IDLE_ATTRIBUTE, new THREE.InstancedBufferAttribute(idle, 4));
+      this.idles.set(kind, idle);
 
       this.group.add(mesh);
       this.meshes.set(kind, mesh);
     }
 
+    const idle = this.idles.get(kind);
     animals.forEach((animal, index) => {
       this._color.setRGB(animal.tint[0], animal.tint[1], animal.tint[2]);
       mesh.setColorAt(index, this._color);
+      // Le tempérament du repos : la phase de la queue, le côté où elle se
+      // range. Tiré du lieu, il ne change pas d'une reconstruction à l'autre.
+      const seed = hashUnit(animal.x, animal.z);
+      idle[index * 4] = seed;
+      idle[index * 4 + 1] = hashUnit(animal.z + 7.1, animal.x) < 0.5 ? -1 : 1;
     });
+    mesh.geometry.getAttribute(IDLE_ATTRIBUTE).needsUpdate = true;
     mesh.count = animals.length;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
@@ -366,6 +399,7 @@ export class FaunaLayer {
   advance(delta, at = null, sampleY = null, frame = null) {
     if (this.disposed || !Number.isFinite(delta)) return;
     this.time += delta;
+    if (at) this.observer = at;
     this._checkFlee(at, sampleY, frame);
     // Une population qui change remet aussi les maillages d'accord, et
     // `_regroup` écrit l'image : inutile de l'écrire deux fois.
@@ -407,6 +441,11 @@ export class FaunaLayer {
       });
       if (!circuit) continue;
 
+      // Une bête assise se relève en partant, elle ne se redresse pas d'un coup.
+      if (animal._pose && animal._pose.sit + animal._pose.lie > 0) {
+        animal._fadeFrom = { ...animal._pose };
+        animal._fadeAt = this.time;
+      }
       animal.circuit = circuit;
       // La fuite a sa propre origine des temps, comme une traversée
       // déclenchée : elle commence maintenant, pas à l'origine du monde.
@@ -428,6 +467,9 @@ export class FaunaLayer {
 
       const spec = FAUNA_SPECIES[kind];
       const graze = this.grazeRad[kind] || 0;
+      const poses = this.poses.get(kind);
+      const floors = this.floors[kind];
+      const standing = floors.sit[0];
 
       for (let i = 0; i < animals.length; i++) {
         const animal = animals[i];
@@ -447,7 +489,23 @@ export class FaunaLayer {
         // bête qui ralentit ralentit ses pattes, et rien ne patine.
         const phase = (state.distance / faunaStride(spec, animal.circuit.speed)) * Math.PI * 2;
         const pose = faunaBodyPose(phase, gait, bound, spec.strideM * (spec.gallop ? 0.6 : 1));
-        this._position.set(state.x, state.y + pose.lift * animal.scale - FAUNA_SINK_M, state.z);
+
+        let { sit, lie } = state.posture;
+        if (animal._fadeFrom) {
+          const left = 1 - (time - animal._fadeAt) / POSE_FADE_S;
+          if (left <= 0) animal._fadeFrom = null;
+          else {
+            sit = Math.max(sit, animal._fadeFrom.sit * left);
+            lie = Math.max(lie, animal._fadeFrom.lie * left);
+          }
+        }
+        animal._pose = { sit, lie };
+        // Le corps plié descend jusqu'à ce que son point le plus bas touche
+        // le sol, comme debout : la table vient du même pliage que le shader.
+        const floor = lie > sit ? floorAt(floors.lie, lie) : floorAt(floors.sit, sit);
+        const drop = floor - standing;
+        const lift = pose.lift - drop;
+        this._position.set(state.x, state.y + lift * animal.scale - FAUNA_SINK_M, state.z);
         this._euler.set(pose.pitch, state.heading, 0, 'YXZ');
         this._quaternion.setFromEuler(this._euler);
         this._scale.setScalar(animal.scale);
@@ -459,11 +517,56 @@ export class FaunaLayer {
         motion[slot + 1] = swing;
         motion[slot + 2] = state.head * graze;
         motion[slot + 3] = bound;
+
+        const look = this._lookAt(animal, state, time) * state.look * (1 - state.head);
+        poses[i * 4] = sit;
+        poses[i * 4 + 1] = lie;
+        poses[i * 4 + 2] = look;
+        // Le sol en repère du modèle : la queue posée s'y arrête.
+        poses[i * 4 + 3] = FAUNA_SINK_M / animal.scale - lift;
       }
+      mesh.geometry.getAttribute(POSE_ATTRIBUTE).needsUpdate = true;
 
       mesh.instanceMatrix.needsUpdate = true;
       mesh.geometry.getAttribute(MOTION_ATTRIBUTE).needsUpdate = true;
     }
+  }
+
+  /**
+   * Où regarde une bête au repos, en lacet de la tête par rapport au corps.
+   *
+   * L'observateur proche attire le regard ; sinon la bête jette un coup d'œil
+   * de temps en temps, d'un côté ou de l'autre, tiré au fil du temps et du lieu.
+   */
+  _lookAt(animal, state, time) {
+    const seed = hashUnit(animal.x * 1.7, animal.z * 1.3);
+    const u = time / LOOK_SPELL_S + seed * 5;
+    const index = Math.floor(u);
+    const into = u - index;
+    const target = (i) => {
+      const h = hashUnit(seed + i * 0.618, i);
+      return h < 0.35 ? 0 : (h * 2 - 1.35) * LOOK_MAX_RAD;
+    };
+    const from = target(index - 1);
+    const to = target(index);
+    const k = Math.min(1, into / 0.2);
+    let yaw = from + (to - from) * k * k * (3 - 2 * k);
+
+    const at = this.observer;
+    if (at) {
+      const dx = at.x - state.x;
+      const dz = at.z - state.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < LOOK_REACH_M) {
+        let rel = Math.atan2(dx, dz) - state.heading;
+        rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+        const toward = Math.max(-LOOK_MAX_RAD, Math.min(LOOK_MAX_RAD, rel));
+        const near = Math.min(1, (LOOK_REACH_M - dist) / (LOOK_REACH_M - LOOK_FULL_M));
+        const w = near * near * (3 - 2 * near);
+        yaw += (toward - yaw) * w;
+      }
+    }
+    return yaw;
   }
 
   dispose() {
@@ -476,6 +579,8 @@ export class FaunaLayer {
     this.meshes.clear();
     this.animals.clear();
     this.motions.clear();
+    this.poses.clear();
+    this.idles.clear();
     this.decor = [];
     this.crossings = [];
     for (const geometry of Object.values(this.geometries)) geometry.dispose();

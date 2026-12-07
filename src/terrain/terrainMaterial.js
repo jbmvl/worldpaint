@@ -758,6 +758,10 @@ export class TerrainMaterialFactory {
            // derniere etiquette lue.
            float gCover = 0.0;
            float gLookCover = 0.0;
+           // Part de glacier au fragment (et de la derniere etiquette lue) :
+           // la glace du sol ne porte pas le manteau neigeux.
+           float gGlacier = 0.0;
+           float gLookGlacier = 0.0;
 
            /* Le couvert d'une matiere vu de loin : sa couleur posee sur le sol. */
            vec3 canopyLook(float id, vec3 albedo) {
@@ -850,6 +854,7 @@ export class TerrainMaterialFactory {
                standing = uCropLook[crop].a;
              }
              isWater = id == ${WATER_ID}.0 ? 1.0 : 0.0;
+             gLookGlacier = id == ${SURFACE_KINDS.indexOf('ice') + 1}.0 ? 1.0 : 0.0;
            }
 
            /*
@@ -956,6 +961,7 @@ export class TerrainMaterialFactory {
                labelLook(inner.x, albedo, isWater, standing, macroAmp, macroNear);
                water = isWater;
                gCover = gLookCover;
+               gGlacier = gLookGlacier;
                return;
              }
 
@@ -1000,8 +1006,10 @@ export class TerrainMaterialFactory {
              labelLook(first, albedo, isWater, standing, macroAmp, macroNear);
              water = isWater;
              gCover = gLookCover;
+             gGlacier = gLookGlacier;
              if (second < 0.0) return;
              float coverA = gLookCover;
+             float glacierA = gLookGlacier;
 
              vec3 albedoB;
              float isWaterB, standingB, macroAmpB, macroNearB;
@@ -1022,6 +1030,7 @@ export class TerrainMaterialFactory {
              macroAmp = (macroAmp * landA + macroAmpB * landB) / land;
              macroNear = (macroNear * landA + macroNearB * landB) / land;
              gCover = (coverA * landA + gLookCover * landB) / land;
+             gGlacier = (glacierA * landA + gLookGlacier * landB) / land;
            }`
         )
         .replace(
@@ -1095,6 +1104,7 @@ export class TerrainMaterialFactory {
                }
                albedo = canopyLook(uUnclassified, albedo);
                gCover = gLookCover;
+               gGlacier = uUnclassified == ${SURFACE_KINDS.indexOf('ice') + 1}.0 ? 1.0 : 0.0;
              }
 
              // Les flaques d'un sol ou l'eau affleure. Le bruit est la
@@ -1150,7 +1160,7 @@ export class TerrainMaterialFactory {
              // la meme falaise du calcaire au granite.
              base = mix(base, uSurfaceAlbedo[${SURFACE_KINDS.indexOf('rock')}], rock);
 
-             base = mix(base, uSnowAlbedo.rgb, snowShare(vScenePos, 1.0 - abs(gFacet.y)) * (1.0 - gWater));
+             base = mix(base, uSnowAlbedo.rgb, snowShare(vScenePos, 1.0 - abs(gFacet.y)) * (1.0 - gWater) * (1.0 - gGlacier));
 
              // Pluie : le sol se mouille. Sans objet sur l'eau elle-même.
              if (uWetness > 0.0) base = wetGround(base, uWetness * (1.0 - gWater));

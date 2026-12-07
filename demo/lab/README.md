@@ -111,6 +111,11 @@ Bancs sans réseau, pilotables depuis la console ou par script. Règles d'emploi
   le relief pour la région (essences). `node scripts/far-shot.mjs <dossier>
   '<réglages JSON>' [lng=…&lat=…]`, une page par appel : d'une vue à la
   suivante dans la même page, le brouillard garde l'état de la précédente.
+- `demo/lab/belfry.html` — les clochers du pays (`theme.belfries`) par le vrai
+  `_appendSteeple`, sur des nefs nues : flèche, campanile, crénelé, bulbe,
+  clocher-mur sur une collégiale et sur une chapelle ;
+  `belfryLab.set({ distance, yawDeg, pitchDeg, angleDeg, only })`, ou
+  `node scripts/belfry-shot.mjs <dossier> '<réglages JSON>'`.
 - `demo/lab/far-landmarks.html` — les silhouettes lointaines des repères bâtis
   (`farLandmarkGeometry`) sur une colline ; `farLandmarksLab.set({ distance,
   yawDeg, pitchDeg, fog, angleDeg, spacing })`.

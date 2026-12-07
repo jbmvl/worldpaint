@@ -39,8 +39,13 @@ async function connect(url) {
 
 class Page {
   constructor(s) {
-    this.s = s; this.listeners = { pageerror: [], response: [], requestfinished: [] }; this.urls = new Map();
+    this.s = s; this.listeners = { pageerror: [], response: [], requestfinished: [], console: [] }; this.urls = new Map();
     s.on('Runtime.exceptionThrown', (p) => this.listeners.pageerror.forEach((f) => f({ message: p.exceptionDetails?.exception?.description || p.exceptionDetails?.text })));
+    s.on('Runtime.consoleAPICalled', (p) => {
+      const text = p.args.map((a) => a.value ?? a.description ?? '').join(' ');
+      const type = p.type === 'warn' ? 'warning' : p.type;
+      this.listeners.console.forEach((f) => f({ type: () => type, text: () => text, location: () => ({ url: '' }) }));
+    });
     s.on('Network.responseReceived', (p) => { this.urls.set(p.requestId, p.response.url); this.listeners.response.forEach((f) => f({ status: () => p.response.status, url: () => p.response.url })); });
     s.on('Network.loadingFinished', (p) => { const url = this.urls.get(p.requestId); if (url) this.listeners.requestfinished.forEach((f) => f({ url: () => url, sizes: async () => ({ responseBodySize: p.encodedDataLength }) })); });
   }

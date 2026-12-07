@@ -249,6 +249,7 @@ export function placeFauna(layer, kind, { x, z, ring = null, scale = 1, flee = f
     allow: (sx, sz) =>
       !layer._onRoad(sx, sz) && (!ring || pointInRing(ring, sx, sz)) && !keepOut?.(sx, sz),
     crossAxis: crossing?.axis || null,
+    postures: spec.postures || null,
   });
   if (!circuit) return 0;
 

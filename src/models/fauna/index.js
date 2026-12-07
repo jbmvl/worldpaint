@@ -39,10 +39,14 @@
  */
 
 import { defaultTheme } from '../../themes/default.js';
-import { LIMB_ATTRIBUTE, PIVOT_ATTRIBUTE, COAT_ATTRIBUTE, KNEE_ATTRIBUTE, HEAD_PARENT_ATTRIBUTE, MOTION_ATTRIBUTE } from '../animalKit.js';
+import {
+  PIVOT_ATTRIBUTE, JOINT_ATTRIBUTE, SHAPE_ATTRIBUTE, COAT_STEP, MOTION_ATTRIBUTE,
+  POSE_ATTRIBUTE, IDLE_ATTRIBUTE, SEAT_ATTRIBUTE,
+} from '../animalKit.js';
 import { cow, sheep, goat, horse, donkey, chicken } from './livestock.js';
 import { deer, doe, reindeer, boar, fox, wolf, bear } from './wildlife.js';
 import { cat, dog } from './pets.js';
+import { postureFloors } from './pose.js';
 
 /** Les modèles, par espèce. */
 export const FAUNA_BUILDERS = {
@@ -150,8 +154,10 @@ export const FAUNA_SPECIES = {
 
   // Bêtes du bâti, pas du pré : rayon d'errance court, elles ne s'éloignent
   // pas de la maison. Chat et chien conservent un trot tranquille.
-  cat: { roam: 0.35, family: 'cat', strideM: 0.4, swingRad: 0.52, walkMS: 0.55, runMS: 1.1, bound: false},
-  dog: { roam: 0.55, family: 'dog', strideM: 0.75, swingRad: 0.5, walkMS: 0.9, runMS: 1.6, bound: false, gallop: false},
+  // `postures` : chances de s'asseoir ou de se coucher à une halte assez
+  // longue. Seules les bêtes dont le modèle déclare ses postures (`pose`) en ont.
+  cat: { roam: 0.35, family: 'cat', strideM: 0.4, swingRad: 0.42, walkMS: 0.55, runMS: 1.1, bound: false, postures: { sit: 0.45, lie: 0.35 } },
+  dog: { roam: 0.55, family: 'dog', strideM: 0.75, swingRad: 0.5, walkMS: 0.9, runMS: 1.6, bound: false, gallop: false, postures: { sit: 0.4, lie: 0.4 } },
 };
 
 /**
@@ -162,14 +168,19 @@ export const FAUNA_SPECIES = {
 export function createFaunaGeometries(THREE, colors = defaultTheme.fauna.colors) {
   const geometries = {};
   const grazeRad = {};
+  const floors = {};
   for (const [name, build] of Object.entries(FAUNA_BUILDERS)) {
     const model = build(colors);
     geometries[name] = model.toGeometry(THREE, `fauna-${name}`);
-    const lead = model.limbs.map(limb => FAUNA_SPECIES[name].gallop && (limb === 2 || limb === 4) ? 0.55 : 0);
-    geometries[name].setAttribute('aRunLead', new THREE.Float32BufferAttribute(lead, 1));
+    // L'avance au galop des pattes droites, dans la case libre du genou.
+    if (FAUNA_SPECIES[name].gallop) {
+      const joint = geometries[name].attributes[JOINT_ATTRIBUTE];
+      model.limbs.forEach((limb, i) => { if (limb === 2 || limb === 4) joint.setW(i, 0.55); });
+    }
     grazeRad[name] = grazeAngleFor(model);
+    floors[name] = postureFloors(geometries[name]);
   }
-  return { geometries, grazeRad };
+  return { geometries, grazeRad, floors };
 }
 
 /**
@@ -186,7 +197,7 @@ export function createFaunaGeometries(THREE, colors = defaultTheme.fauna.colors)
  *
  * three multiplie `instanceColor` dans **toute** la couleur de sommet dès que
  * `setColorAt` a servi une fois. Ici c'est faux : une vache brune n'a pas de
- * sabots bruns, ni un cerf des bois fauves. `aCoat` rétablit la couleur brute
+ * sabots bruns, ni un cerf des bois fauves. la robe (`aPivot.w`) rétablit la couleur brute
  * là où la robe ne porte pas — les sommets de robe, eux, sont des gris que la
  * teinte transforme en couleur (voir `robe`).
  *
@@ -212,86 +223,151 @@ export function createFaunaMaterial(THREE) {
       .replace(
         '#include <common>',
         `#include <common>
-         attribute float ${LIMB_ATTRIBUTE};
-         attribute float aRunLead;
-         attribute vec3 ${PIVOT_ATTRIBUTE};
-         attribute float ${COAT_ATTRIBUTE};
+         // WebGL n'offre que seize attributs par sommet, dont huit pris par three
+         // (position, normale, couleur, matrice d'instance, teinte). Les huit
+         // de la faune sont donc tassés : aJoint et aShape changent de
+         // sens selon le membre — voir animalKit.js.
+         attribute vec4 ${PIVOT_ATTRIBUTE};
+         attribute vec4 ${JOINT_ATTRIBUTE};
+         attribute vec4 ${SHAPE_ATTRIBUTE};
+         attribute vec4 ${SEAT_ATTRIBUTE};
          attribute vec4 ${MOTION_ATTRIBUTE};
-         attribute vec4 ${KNEE_ATTRIBUTE};
-         attribute vec4 ${HEAD_PARENT_ATTRIBUTE};
+         attribute vec4 ${POSE_ATTRIBUTE};
+         attribute vec4 ${IDLE_ATTRIBUTE};
+         #define faunaLimb mod(${PIVOT_ATTRIBUTE}.w, ${COAT_STEP.toFixed(1)})
+         #define faunaCoat step(${(COAT_STEP - 0.5).toFixed(1)}, ${PIVOT_ATTRIBUTE}.w)
+         #define faunaIsLeg (faunaLimb > 0.5 && faunaLimb < 4.5)
+         // Le genou d'une patte ; ailleurs, aucun (l'articulation reste droite).
+         #define faunaKnee vec4(0.0, ${JOINT_ATTRIBUTE}.xyz * (faunaIsLeg ? 1.0 : 0.0))
+         // Une oreille suit la tête, dont le pivot est sur l'axe du corps.
+         #define faunaHeadParent vec4(0.0, ${JOINT_ATTRIBUTE}.xy, faunaLimb > 6.5 ? 1.0 : 0.0)
          uniform float uFaunaTime;
 
          mat3 faunaRotX(float a) {
            float c = cos(a), s = sin(a);
            return mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c);
          }
+         mat3 faunaRotY(float a) {
+           float c = cos(a), s = sin(a);
+           return mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c);
+         }
          mat3 faunaRotZ(float a) {
            float c = cos(a), s = sin(a);
            return mat3(c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0);
          }
+         // Rotation d'axe quelconque (unitaire) : le balayage latéral d'une
+         // queue se fait autour d'un axe perpendiculaire à sa direction, qui
+         // n'est vertical que pour une queue portée à l'horizontale.
+         mat3 faunaRotAxis(vec3 a, float ang) {
+           float c = cos(ang), s = sin(ang), k = 1.0 - c;
+           return mat3(
+             c + a.x * a.x * k, a.y * a.x * k + a.z * s, a.z * a.x * k - a.y * s,
+             a.x * a.y * k - a.z * s, c + a.y * a.y * k, a.z * a.y * k + a.x * s,
+             a.x * a.z * k + a.y * s, a.y * a.z * k - a.x * s, c + a.z * a.z * k);
+         }
 
+         // Bascule du tronc assis ou couché, autour de l'assise (l'épaule).
+         // Négative : le nez monte, la croupe descend.
+         float faunaSeatTilt() {
+           return ${POSE_ATTRIBUTE}.x * ${SEAT_ATTRIBUTE}.z + ${POSE_ATTRIBUTE}.y * ${SEAT_ATTRIBUTE}.w;
+         }
+
+         // La tête : broutage, hochement du pas, regard latéral, et la
+         // bascule du tronc rattrapée — une bête assise garde le regard
+         // horizontal, elle ne fixe pas le ciel.
          mat3 faunaHeadRotation() {
            float nod = mix(0.1 * sin(${MOTION_ATTRIBUTE}.x * 2.0 + 0.6), -0.22 * sin(${MOTION_ATTRIBUTE}.x), ${MOTION_ATTRIBUTE}.w);
-           return faunaRotX(${MOTION_ATTRIBUTE}.z + ${MOTION_ATTRIBUTE}.y * nod);
+           float pitch = ${MOTION_ATTRIBUTE}.z + ${MOTION_ATTRIBUTE}.y * nod + faunaSeatTilt();
+           return faunaRotY(${POSE_ATTRIBUTE}.z) * faunaRotX(pitch);
          }
          mat3 faunaKneeRotation() {
-           float trot = (${LIMB_ATTRIBUTE} < 1.5 || ${LIMB_ATTRIBUTE} > 3.5) ? 0.0 : PI;
-           float leap = (${LIMB_ATTRIBUTE} > 2.5 ? PI : 0.0) + aRunLead;
+           float trot = (faunaLimb < 1.5 || faunaLimb > 3.5) ? 0.0 : PI;
+           float leap = (faunaLimb > 2.5 ? PI : 0.0) + ${JOINT_ATTRIBUTE}.w;
            float phase = ${MOTION_ATTRIBUTE}.x + mix(trot, leap, ${MOTION_ATTRIBUTE}.w);
            float lift = max(0.0, sin(phase));
-           float signBend = ${LIMB_ATTRIBUTE} > 2.5 ? 1.0 : -1.0;
-           return faunaRotX(signBend * lift * min(1.15, ${MOTION_ATTRIBUTE}.y * 1.4) * ${KNEE_ATTRIBUTE}.w);
+           float signBend = faunaLimb > 2.5 ? 1.0 : -1.0;
+           float fold = ${POSE_ATTRIBUTE}.x * ${SHAPE_ATTRIBUTE}.y + ${POSE_ATTRIBUTE}.y * ${SHAPE_ATTRIBUTE}.w;
+           return faunaRotX((signBend * lift * min(1.15, ${MOTION_ATTRIBUTE}.y * 1.4) + fold) * faunaKnee.w);
          }
 
          mat3 faunaJointRotation() {
            float phase = ${MOTION_ATTRIBUTE}.x;
            float swing = ${MOTION_ATTRIBUTE}.y;
-           float head  = ${MOTION_ATTRIBUTE}.z;
            float bound = ${MOTION_ATTRIBUTE}.w;
 
            // Le tronc ne tourne pas : c'est lui le repère de tous les autres.
-           if (${LIMB_ATTRIBUTE} < 0.5) return mat3(1.0);
+           if (faunaLimb < 0.5) return mat3(1.0);
 
            float pitch = 0.0;
            float roll = 0.0;
 
-           if (${LIMB_ATTRIBUTE} < 4.5) {
+           if (faunaLimb < 4.5) {
              // Les diagonales vont ensemble : antérieure gauche avec
              // postérieure droite. C'est l'allure de tout quadrupède au pas,
              // et la seule qui ne se lise pas comme un jouet mécanique.
-             float trot = (${LIMB_ATTRIBUTE} < 1.5 || ${LIMB_ATTRIBUTE} > 3.5) ? 0.0 : PI;
+             float trot = (faunaLimb < 1.5 || faunaLimb > 3.5) ? 0.0 : PI;
              // Le bond, lui, apparie les trains et non les diagonales : les
              // deux antérieures partent ensemble, les deux postérieures
              // ensemble et à contretemps. C'est ce qui donne au chevreuil sa
              // course par battues plutôt qu'un trot accéléré.
-             float leap = ((${LIMB_ATTRIBUTE} > 2.5) ? PI : 0.0) + aRunLead;
+             float leap = ((faunaLimb > 2.5) ? PI : 0.0) + ${JOINT_ATTRIBUTE}.w;
              // Le fondu se fait sur le déphasage lui-même : une bête qui
              // accélère passe continûment du trot au bond, elle ne saute pas
              // d'une allure à l'autre au franchissement d'un seuil.
              float opposed = mix(trot, leap, bound);
              // L'arrière-main pousse, l'avant-main porte : elle ouvre plus. Au
              // bond, la poussée du train arrière est franchement plus ample.
-             float gain = (${LIMB_ATTRIBUTE} > 2.5) ? mix(1.15, 1.4, bound) : 1.0;
-             pitch = swing * gain * sin(phase + opposed);
-           } else if (${LIMB_ATTRIBUTE} < 5.5) {
+             float gain = (faunaLimb > 2.5) ? mix(1.15, 1.4, bound) : 1.0;
+             pitch = swing * gain * sin(phase + opposed)
+               + ${POSE_ATTRIBUTE}.x * ${SHAPE_ATTRIBUTE}.x + ${POSE_ATTRIBUTE}.y * ${SHAPE_ATTRIBUTE}.z;
+           } else if (faunaLimb < 5.5) {
              // L'encolure : le rabattement voulu, plus le hochement du pas. Au
              // bond, l'encolure se redresse à chaque battue au lieu de hocher
              // deux fois par foulée — un cervidé court la tête haute.
-             float nod = mix(0.1 * sin(phase * 2.0 + 0.6), -0.22 * sin(phase), bound);
-             pitch = head + swing * nod;
-           } else if (${LIMB_ATTRIBUTE} < 6.5) {
+             return faunaHeadRotation();
+           } else if (faunaLimb < 6.5) {
+             // La queue. Plusieurs tronçons se courbent : chaque sommet tourne
+             // d'autant plus qu'il est loin de la naissance (t), ce qui
+             // donne une courbe et une vague qui court jusqu'au bout. D'un
+             // seul tronçon, elle balaie d'un bloc — c'est le cas des queues
+             // pendantes, qui battent les flancs plutôt qu'elles n'ondulent.
+             float t = ${JOINT_ATTRIBUTE}.x;
+             float walk = clamp(swing * 2.5, 0.0, 1.0) * (1.0 - bound);
+             float rest = max(${POSE_ATTRIBUTE}.x, ${POSE_ATTRIBUTE}.y);
              // La queue balaie même à l'arrêt — c'est ce qui distingue une
              // bête au pré d'une statue de bête au pré. Au bond elle se lève
              // et cesse de battre : un chevreuil qui détale montre son miroir.
-             roll = mix(0.16 * sin(uFaunaTime * 1.6 + phase * 0.8 + 1.7) + swing * 0.45 * sin(phase), 0.0, bound);
-             pitch = mix(-swing * 0.3, -swing * 0.9, bound);
+             float sweep = mix(0.16 * sin(uFaunaTime * 1.6 + phase * 0.8 + 1.7) + swing * 0.45 * sin(phase), 0.0, bound);
+             float wave = ${JOINT_ATTRIBUTE}.w * (0.25 + 0.75 * t)
+               * sin(uFaunaTime * 1.25 + ${IDLE_ATTRIBUTE}.x * 6.283 - t * 2.4)
+               * (1.0 - 0.6 * rest) * (1.0 - bound);
+             float flexible = step(0.0001, ${JOINT_ATTRIBUTE}.w);
+             float side = mix(sweep, wave, flexible);
+             // Au repos, la queue tombée s'enroule à plat autour des pattes :
+             // autour de la verticale, après la tombée, pour rester au sol.
+             float wrap = ${IDLE_ATTRIBUTE}.y * ${SHAPE_ATTRIBUTE}.w * t * rest;
+             // Un angle positif relève une queue portée vers l'arrière : au pas
+             // elle se lève et son bout s'enroule, au repos elle tombe au sol.
+             pitch = mix(-swing * 0.3, -swing * 0.9, bound) * (1.0 - flexible)
+               + ${SHAPE_ATTRIBUTE}.x * walk
+               + ${SHAPE_ATTRIBUTE}.y * walk * t
+               - ${SHAPE_ATTRIBUTE}.z * rest;
+             return faunaRotY(wrap) * faunaRotX(pitch) * faunaRotAxis(vec3(0.0, ${JOINT_ATTRIBUTE}.y, ${JOINT_ATTRIBUTE}.z), side);
            } else {
              // Les oreilles : le seul mouvement visible d'une bête qui broute.
-             // Couchées quand elle bondit, elles ne battent plus.
-             roll = 0.26 * sin(uFaunaTime * 2.1 + phase * 2.7 + 0.4) * (0.35 + swing) * (1.0 - 0.8 * bound);
+             // Couchées quand elle bondit, elles ne battent plus. De temps à
+             // autre l'une d'elles tressaille, vite et seule.
+             float flick = pow(max(0.0, sin(uFaunaTime * 0.9 + ${IDLE_ATTRIBUTE}.x * 17.0 + ${PIVOT_ATTRIBUTE}.x * 40.0)), 24.0);
+             roll = (0.26 * sin(uFaunaTime * 2.1 + phase * 2.7 + 0.4) * (0.35 + swing) + 0.35 * flick * sin(uFaunaTime * 30.0))
+               * (1.0 - 0.8 * bound);
              pitch = swing * 0.5 * bound;
            }
            return faunaRotZ(roll) * faunaRotX(pitch);
+         }
+
+         // La bascule du tronc, appliquée à tout le corps après les membres.
+         mat3 faunaSeatRotation() {
+           return faunaRotX(-faunaSeatTilt());
          }`
       )
       // La teinte d'instance ne porte que sur la robe. `color` est l'attribut
@@ -300,7 +376,7 @@ export function createFaunaMaterial(THREE) {
         '#include <color_vertex>',
         `#include <color_vertex>
          #ifdef USE_INSTANCING_COLOR
-           vColor.xyz = mix(color.xyz, vColor.xyz, ${COAT_ATTRIBUTE});
+           vColor.xyz = mix(color.xyz, vColor.xyz, faunaCoat);
          #endif`
       )
       // Les deux greffes sont **autonomes** : chacune recalcule la rotation
@@ -314,17 +390,23 @@ export function createFaunaMaterial(THREE) {
         '#include <beginnormal_vertex>',
         `#include <beginnormal_vertex>
          objectNormal = faunaJointRotation() * faunaKneeRotation() * objectNormal;
-         if (${HEAD_PARENT_ATTRIBUTE}.w > 0.5) objectNormal = faunaHeadRotation() * objectNormal;`
+         if (faunaHeadParent.w > 0.5) objectNormal = faunaHeadRotation() * objectNormal;
+         objectNormal = faunaSeatRotation() * objectNormal;`
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-         transformed = ${KNEE_ATTRIBUTE}.xyz + faunaKneeRotation() * (transformed - ${KNEE_ATTRIBUTE}.xyz);
-         transformed = ${PIVOT_ATTRIBUTE} + faunaJointRotation() * (transformed - ${PIVOT_ATTRIBUTE});
-         if (${HEAD_PARENT_ATTRIBUTE}.w > 0.5) transformed = ${HEAD_PARENT_ATTRIBUTE}.xyz + faunaHeadRotation() * (transformed - ${HEAD_PARENT_ATTRIBUTE}.xyz);`
+         transformed = faunaKnee.xyz + faunaKneeRotation() * (transformed - faunaKnee.xyz);
+         transformed = ${PIVOT_ATTRIBUTE}.xyz + faunaJointRotation() * (transformed - ${PIVOT_ATTRIBUTE}.xyz);
+         if (faunaHeadParent.w > 0.5) transformed = faunaHeadParent.xyz + faunaHeadRotation() * (transformed - faunaHeadParent.xyz);
+         vec3 faunaSeat = vec3(0.0, ${SEAT_ATTRIBUTE}.x, ${SEAT_ATTRIBUTE}.y);
+         transformed = faunaSeat + faunaSeatRotation() * (transformed - faunaSeat);
+         // Une queue posée au repos s'étale sur le sol plutôt que de le
+         // traverser : ${POSE_ATTRIBUTE}.w est le sol dans le repère du modèle.
+         if (faunaLimb > 5.5 && faunaLimb < 6.5) transformed.y = max(transformed.y, ${POSE_ATTRIBUTE}.w + 0.008);`
       );
   };
-  material.customProgramCacheKey = () => 'fauna-knees-idle-v2';
+  material.customProgramCacheKey = () => 'fauna-posture-v2';
 
   return material;
 }

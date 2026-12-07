@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Banc des clochers</title>
+<style>body{margin:0;background:#7fb2e0}canvas{display:block}#legende{position:absolute;top:16px;left:16px;color:#fff;background:#14202dcc;padding:12px;font:14px sans-serif;line-height:1.5;pointer-events:none}</style>
+<script type="importmap">
+{"imports":{"three":"/node_modules/three/build/three.module.js"}}
+</script>
+<div id="legende">Clochers du pays (<code>theme.belfries</code>, <code>_appendSteeple</code>) sur des nefs nues<br>De gauche à droite : flèche, campanile, crénelé, bulbe, clocher-mur (collégiale), clocher-mur (chapelle)</div>
+<script type="module">
+/*
+ * Banc des clochers : le vrai `_appendSteeple` de `BuildingLayer`, avec le look
+ * régional de l'église (`regionalLookFor`), posé sur une nef réduite à un
+ * volume et un toit à deux pans. Aucun réseau.
+ * belfryLab.set({ distance: 160, yawDeg: 30, pitchDeg: 8, angleDeg: 0, only: null })
+ * `only` : l'indice d'une seule église, au centre.
+ */
+import * as THREE from 'three';
+import { BuildingLayer, regionalLookFor } from '/src/layers/buildingLayer.js';
+import { Kit } from '/src/models/kit.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.append(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 5000);
+const ambient = new THREE.HemisphereLight(0xdfe8f0, 0x6b6558, 1.4);
+const sun = new THREE.DirectionalLight(0xfff4e0, 2.2);
+sun.position.set(-300, 500, 400);
+scene.add(ambient, sun);
+const ground = new THREE.PlaneGeometry(4000, 4000).rotateX(-Math.PI / 2);
+scene.add(new THREE.Mesh(ground, new THREE.MeshLambertMaterial({ color: 0x9a9a78 })));
+const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+let mesh = null;
+
+const CHURCHES = [
+  { belfry: null, short: 6, long: 16, eaves: 10 },
+  { belfry: 'campanile', short: 6, long: 16, eaves: 10 },
+  { belfry: 'crenellated', short: 6, long: 16, eaves: 10 },
+  { belfry: 'bulb', short: 6, long: 16, eaves: 10 },
+  { belfry: 'bellgable', short: 7, long: 20, eaves: 12 },
+  { belfry: 'bellgable', short: 3.5, long: 8, eaves: 5 },
+];
+const state = { distance: 160, yawDeg: 30, pitchDeg: 8, angleDeg: 0, only: null };
+
+function build() {
+  if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); }
+  const walls = { positions: [], normals: [], colors: [] };
+  const layer = { _pushKitAt: BuildingLayer.prototype._pushKitAt };
+  const list = state.only == null ? CHURCHES : [CHURCHES[state.only]];
+  const angle = state.angleDeg * Math.PI / 180;
+  list.forEach((c, i) => {
+    const box = { cx: (i - (list.length - 1) / 2) * 34, cz: 0, short: c.short, long: c.long, angle };
+    const look = regionalLookFor('church', c.belfry ? { belfry: c.belfry } : null);
+    const kit = new Kit();
+    const yaw = -angle;
+    kit.box({ width: c.long * 2, height: c.eaves, depth: c.short * 2, color: look.wall, yaw, x: box.cx, z: box.cz });
+    const rise = c.short * 0.9;
+    kit.gableRoof({ width: c.long * 2, depth: c.short * 2, height: rise, overhang: 0.3, color: look.roof, gableColor: look.wall, y: c.eaves, yaw, x: box.cx, z: box.cz });
+    layer._pushKitAt(walls, kit, 0, 0, 0);
+    BuildingLayer.prototype._appendSteeple.call(layer, walls, look.spire, box, 0, c.eaves + rise);
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(walls.positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(walls.normals, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(walls.colors, 3));
+  mesh = new THREE.Mesh(geometry, material);
+  scene.add(mesh);
+  return { triangles: walls.positions.length / 9 };
+}
+function render() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  scene.background = new THREE.Color(0x7fb2e0);
+  const yaw = state.yawDeg * Math.PI / 180, pitch = state.pitchDeg * Math.PI / 180;
+  const target = new THREE.Vector3(0, 14, 0);
+  camera.position.set(Math.sin(yaw) * Math.cos(pitch) * state.distance, target.y + Math.sin(pitch) * state.distance, Math.cos(yaw) * Math.cos(pitch) * state.distance);
+  camera.lookAt(target);
+  renderer.render(scene, camera);
+}
+window.belfryLab = {
+  state,
+  set(options = {}) {
+    const rebuild = !mesh || 'angleDeg' in options || 'only' in options;
+    Object.assign(state, options);
+    const info = rebuild ? build() : null;
+    render();
+    return info;
+  },
+};
+window.belfryLab.set(JSON.parse(new URLSearchParams(location.search).get('settings') || '{}'));
+window.belfryLabReady = true;
+</script>
+</html>
