@@ -150,7 +150,7 @@ export default {
       id: 'delta_du_danube',
       name: 'Delta du Danube',
       anchors: [[29.0, 45.2]],
-      matrix: 'marsh',
+      matrix: 'openfield_cropland',
       stone: 'alluvium',
       building: 'rendered_thatch',
       farming: ['fallow', 'cereal'],

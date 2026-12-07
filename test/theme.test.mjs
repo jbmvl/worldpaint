@@ -499,10 +499,10 @@ test('l’échelle de luminance végétale vise les valeurs de la fiche, à 0,00
   // grass et alpine sont fixes : le reste du décor se règle par rapport à eux.
   const target = {
     wood: 0.066,
-    wetland: 0.091,
     grass: 0.109,
     heath: 0.12,
     saltmarsh: 0.143,
+    wetland: 0.144,
     settled: 0.172,
     scrub: 0.2,
     alpine: 0.233,
@@ -523,7 +523,7 @@ test('chaque matière retouchée porte la dominante de sa fiche de biome', () =>
   const g = (kind) => defaultTheme.surfaces[kind].albedo[1];
   const b = (kind) => defaultTheme.surfaces[kind].albedo[2];
   assert.ok(g('wood') >= r('wood') && r('wood') >= 0.45 * g('wood'), 'bois : vert mêlé d’un quart de brun, vert ≥ rouge ≥ 0,45 × vert');
-  assert.ok(r('wetland') >= 0.65 * g('wetland'), 'marais : olive profond, rouge ≥ 0,65 × vert');
+  assert.ok(g('wetland') >= 2 * r('wetland') && b('wetland') > b('grass'), 'marais : le vert d’un pré, plus froid — jamais un olive de vase');
   assert.ok(g('heath') > r('heath') && r('heath') >= 0.7 * g('heath'), 'lande : vert olive sourd, vert > rouge ≥ 0,70 × vert — ni labour, ni pré');
   assert.ok(g('saltmarsh') >= r('saltmarsh'), 'pré salé : gris froid, vert ≥ rouge');
   assert.ok(r('mud') >= 1.25 * b('mud'), 'vasière : chaude, rouge ≥ 1,25 × bleu');

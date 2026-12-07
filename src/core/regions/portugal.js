@@ -120,7 +120,7 @@ export default {
       id: 'ria_aveiro',
       name: 'Ria de Aveiro',
       anchors: [[-8.68, 40.8], [-8.72, 40.58]],
-      matrix: 'marsh',
+      matrix: 'wet_grassland',
       stone: 'alluvium',
       building: 'whitewash_curved_tile',
       farming: ['maize', 'rice', 'fallow'],

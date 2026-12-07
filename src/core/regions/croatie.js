@@ -140,7 +140,7 @@ export default {
       id: 'delta_neretva',
       name: 'Delta de la Neretva',
       anchors: [[17.55, 43.05]],
-      matrix: 'marsh',
+      matrix: 'openfield_cropland',
       stone: 'alluvium',
       building: 'rendered_curved_tile',
       farming: ['orchard', 'fallow', 'vineyard'],

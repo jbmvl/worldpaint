@@ -83,6 +83,11 @@ des fichiers et des régions départage deux ancres à égale distance.
   plus** : en rase campagne, une scène n'est presque que ça. Choisir d'abord
   celui-là, et l'écrire en pensant à l'entre-deux — pas au morceau le plus
   remarquable du pays, mais à ce qu'on traverse entre deux villages.
+  Jamais de matrice de marais, même pour la Camargue : OSM relève les zones
+  humides, et la matrice repeindrait en marais chaque trou de la carte sur
+  toute la cellule de la région (jusqu'à Nîmes ou La Rochelle). Un pays de
+  marais prend la matrice de ce qui entoure ses marais (`wet_grassland`,
+  `openfield_cropland`).
 - **`stone`** — la géologie dominante, c'est-à-dire la couleur de la pierre
   partout où elle se montre : la roche des fortes pentes, la dalle et
   l'éboulis, et ce qui est bâti dedans — muret de pierre sèche, mur de
@@ -167,6 +172,12 @@ absents, la palette décide (`layers/townStyle.js`) :
   sur celle qu'elle cède en pente (`biomeDebris.js`, densité
   `NATURALIZED_SOWING`), et au bord des routes, en ville comme en campagne
   (`roadsideWild.js`, `roadPerKm`), et seulement dans les pays qui le nomment.
+- **`herds`** — le troupeau propre au pays : `camargue_horse` (chevaux gris),
+  `camargue_bull` (taureaux noirs). Il remplace le tirage ordinaire des prés
+  en terrain doux et pâture aussi le marais (`wetland`) hors parcelle.
+- **`waterside`** — les arbres plantés en rang sur les berges des fossés et
+  canaux, dans le vocabulaire de `trees` (`pollard_ash`, frêne têtard du
+  Marais poitevin ; `watersideTrees.js`).
 
 Rien d'autre. Pas d'altitude, pas d'humidité, pas de score : ce qui existe
 réellement à un endroit est relevé par le vectoriel, et une région qui le
@@ -183,7 +194,7 @@ inventé est une erreur**, et le test la lève : c'est le seul endroit où
 
 ```
 matrix   hedgerow_meadow · openfield_cropland · dry_cropland ·
-         dry_pasture · wet_grassland · marsh ·
+         dry_pasture · wet_grassland ·
          moor_heath · broadleaf_woodland · conifer_forest · boreal_taiga ·
          terraced_slope · dry_scrub · macchia · garrigue ·
          palm_garrigue · dry_steppe ·
@@ -219,6 +230,8 @@ barns    grange · raccard
 fortress keep · crenellated
 planted  les mots de `trees`
 naturalized prickly_pear · tree_spurge · agave
+herds    camargue_horse · camargue_bull
+waterside les mots de `trees`
 
 (*) admis, pas encore rendu par le décor.
 ```

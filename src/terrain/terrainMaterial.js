@@ -144,6 +144,7 @@ import {
   POOL_NOISE_STRETCH,
   POOL_SCALE_RATIO,
   POOL_EDGE_SOFTNESS,
+  REED_BELT_WIDTH,
 } from './groundClassMap.js';
 import { CONTOUR_REACH_TEXELS } from './surfaceContours.js';
 import { pavementTone } from '../layers/townStyle.js';
@@ -363,7 +364,7 @@ export class TerrainMaterialFactory {
    */
   setWetness(value) {
     if (!this._uniforms) return;
-    this._uniforms.uWetness.value = Math.min(1, Math.max(0, value || 0));
+    this._uniforms.uWet.value.x = Math.min(1, Math.max(0, value || 0));
   }
 
   get grainUniforms() { return this._uniforms; }
@@ -548,17 +549,19 @@ export class TerrainMaterialFactory {
       },
       // Par matière, dans l'ordre des identifiants : (part du sol sous l'eau,
       // amplitude de la variation macro — 1 = neutre —, plancher de sa rampe
-      // de distance — 0 = éteinte à portée d'un semis). Un seul vecteur par
+      // de distance — 0 = éteinte à portée d'un semis —, force de la
+      // roselière autour des flaques). Un seul vecteur par
       // matière : chaque tableau de flottants coûte une ligne entière par
       // entrée, et le fragment shader du sol frôle le plafond des GPU mobiles
       // (256 vecteurs sur Adreno, lumières comprises).
       uSurfaceTerms: {
         value: SURFACE_KINDS.map(
           (kind) =>
-            new THREE.Vector3(
+            new THREE.Vector4(
               this.surfaces[kind]?.standingWater ?? 0,
               this.surfaces[kind]?.macro ?? 1,
-              this.surfaces[kind]?.macroNear ?? 0
+              this.surfaces[kind]?.macroNear ?? 0,
+              this.surfaces[kind]?.reedBelt ?? 0
             )
         ),
       },
@@ -582,7 +585,8 @@ export class TerrainMaterialFactory {
           (kind) => this.surfaces[kind]?.grainAmplitudeM ?? LOW_POLY_GRAIN_DEFAULTS.amplitudeM
         ),
       },
-      uPoolScale: { value: look.poolScaleM },
+      /** Les flaques : la couleur de leur roselière, et la période de leur bruit. */
+      uPools: { value: new THREE.Vector4(...look.reedBelt.albedo, look.poolScaleM) },
       // Par matière couverte : la couleur du couvert, et dans w la part du
       // sol qu'il ferme ; puis la rampe de distance (début, fin) où il se pose.
       uCanopy: {
@@ -637,7 +641,14 @@ export class TerrainMaterialFactory {
       uWaterRipples: { value: this.waterRippleTexture },
       uWaterRipple: { value: new THREE.Vector2(look.waterRippleM, look.waterRippleRelief) },
       /** La rive : part de sol mouillé au contact de l'eau. */
-      uShoreWet: { value: look.shoreWet },
+      /**
+       * Le sol mouillé, en un vecteur (budget d'uniformes) : (pluie — voir
+       * `setWetness` —, rive, sol où l'eau affleure entre les flaques, part
+       * du reflet de l'eau sur ce sol).
+       */
+      uWet: {
+        value: new THREE.Vector4(0, look.shoreWet, look.dampGround.wet, look.dampGround.sheen),
+      },
       /** Dérive des rides, en cycles. Deux vitesses inégales : sinon on lit un glissement. */
       uWaterFlow: { value: new THREE.Vector2(0, 0) },
       uSlopeRange: { value: new THREE.Vector2(look.slopeStart, look.slopeEnd) },
@@ -661,7 +672,6 @@ export class TerrainMaterialFactory {
         ),
       },
       /** Sol mouillé, de 0 à 1. Piloté par la météo, jamais par le thème. */
-      uWetness: { value: 0 },
       // Grain low poly géométrique (`lowPolyGrain.js`) : repli hors carte ou
       // hors matière connue (`uUnclassified`) — `foliageMaterial.js` lit les
       // mêmes valeurs par défaut pour que l'herbe et les cultures suivent.
@@ -740,7 +750,7 @@ export class TerrainMaterialFactory {
            // Part de la couleur de loin d'une culture, decidee par la distance.
            float gCropFar = 1.0;
            uniform vec3 uSurfaceAlbedo[${SURFACE_KINDS.length}];
-           uniform vec3 uSurfaceTerms[${SURFACE_KINDS.length}];
+           uniform vec4 uSurfaceTerms[${SURFACE_KINDS.length}];
            uniform vec4 uSurfacePatch[${SURFACE_KINDS.length}];
            // Part de plaque au fragment, decidee une fois avant de lire le sol.
            float gPatch = 0.0;
@@ -758,6 +768,9 @@ export class TerrainMaterialFactory {
            // derniere etiquette lue.
            float gCover = 0.0;
            float gLookCover = 0.0;
+           // Force de la roselière au fragment, et celle de la dernière étiquette lue.
+           float gReed = 0.0;
+           float gLookReed = 0.0;
 
            /* Le couvert d'une matiere vu de loin : sa couleur posee sur le sol. */
            vec3 canopyLook(float id, vec3 albedo) {
@@ -766,11 +779,11 @@ export class TerrainMaterialFactory {
              ${canopyKinds.map((kind, k) => `if (id == ${SURFACE_KINDS.indexOf(kind) + 1}.0) albedo = mix(albedo, uCanopy[${k}].rgb, uCanopy[${k}].a * ${kind === 'wood' ? 'gCanopy' : 'gCanopyFar'});`).join(' ')}
              return albedo;
            }
-           uniform float uPoolScale;
+           uniform vec4 uPools;
            uniform vec2 uSlopeRange;
            uniform float uRockStrength;
            uniform float uRockFillStart;
-           uniform float uWetness;
+           uniform vec4 uWet;
            uniform vec3 uWaterAlbedo;
            uniform vec3 uWaterSheenColor;
            uniform vec3 uWaterZenith;
@@ -791,7 +804,6 @@ export class TerrainMaterialFactory {
              vec2 slope = (a + b * 0.5) * uWaterRipple.y;
              return normalize(baseNormal + vec3(slope.x, 0.0, slope.y));
            }
-           uniform float uShoreWet;
            uniform float uGrainCellM;
            uniform float uGrainAmplitudeM;
            uniform vec2 uGrainFadeM;
@@ -799,8 +811,8 @@ export class TerrainMaterialFactory {
 
            /*
             * Sol mouillé : le film d'eau assombrit et sature (réflexions
-            * internes dans la pellicule). Deux causes, une seule matière —
-            * la pluie (uWetness) et la rive.
+            * internes dans la pellicule). Trois causes, une seule matière —
+            * la pluie (uWet.x), la rive et le sol où l'eau affleure.
             */
            vec3 wetGround(vec3 base, float amount) {
              float luma = dot(base, vec3(0.2126, 0.7152, 0.0722));
@@ -833,11 +845,13 @@ export class TerrainMaterialFactory {
            ) {
              float id = label >= ${CROP_LABEL_BASE}.0 ? ${FARMLAND_ID}.0 : label;
              int kind = int(id) - 1;
+             gLookReed = 0.0;
              if (kind >= 0 && kind < ${SURFACE_KINDS.length}) {
                albedo = mix(uSurfaceAlbedo[kind], uSurfacePatch[kind].rgb, uSurfacePatch[kind].a * gPatch);
                standing = uSurfaceTerms[kind].x;
                macroAmp = uSurfaceTerms[kind].y;
                macroNear = uSurfaceTerms[kind].z;
+               gLookReed = uSurfaceTerms[kind].w;
              }
              // De loin, on ne voit pas le sol d'un bois mais ses houppes.
              albedo = canopyLook(id, albedo);
@@ -848,6 +862,7 @@ export class TerrainMaterialFactory {
                float cropFar = crop == int(uCropNear.w) ? gCropFar : 1.0;
                albedo = mix(uCropNear.rgb, uCropLook[crop].rgb, cropFar);
                standing = uCropLook[crop].a;
+               gLookReed = 0.0;
              }
              isWater = id == ${WATER_ID}.0 ? 1.0 : 0.0;
            }
@@ -956,6 +971,7 @@ export class TerrainMaterialFactory {
                labelLook(inner.x, albedo, isWater, standing, macroAmp, macroNear);
                water = isWater;
                gCover = gLookCover;
+               gReed = gLookReed;
                return;
              }
 
@@ -1000,8 +1016,10 @@ export class TerrainMaterialFactory {
              labelLook(first, albedo, isWater, standing, macroAmp, macroNear);
              water = isWater;
              gCover = gLookCover;
+             gReed = gLookReed;
              if (second < 0.0) return;
              float coverA = gLookCover;
+             float reedA = gLookReed;
 
              vec3 albedoB;
              float isWaterB, standingB, macroAmpB, macroNearB;
@@ -1022,6 +1040,7 @@ export class TerrainMaterialFactory {
              macroAmp = (macroAmp * landA + macroAmpB * landB) / land;
              macroNear = (macroNear * landA + macroNearB * landB) / land;
              gCover = (coverA * landA + gLookCover * landB) / land;
+             gReed = (reedA * landA + gLookReed * landB) / land;
            }`
         )
         .replace(
@@ -1035,6 +1054,8 @@ export class TerrainMaterialFactory {
            float waterFresnel = 0.0;
            float waterGlint = 0.0;
            vec3 waterReflection = vec3(0.0);
+           // Part du reflet de l'eau sur un sol trempe, hors flaque.
+           float gSheen = 0.0;
            // La facette dessinee, lue une fois : la roche comblee et l'ombrage plat s'en servent.
            vec3 gFacet = normalize(cross(dFdx(vScenePos), dFdy(vScenePos)));
            {
@@ -1091,6 +1112,7 @@ export class TerrainMaterialFactory {
                    standing = uSurfaceTerms[i - 1].x;
                    macroAmp = uSurfaceTerms[i - 1].y;
                    macroNear = uSurfaceTerms[i - 1].z;
+                   gReed = uSurfaceTerms[i - 1].w;
                  }
                }
                albedo = canopyLook(uUnclassified, albedo);
@@ -1103,14 +1125,22 @@ export class TerrainMaterialFactory {
              // lisible. Etire de 1.25, la part mouillee suit la part demandee
              // a six points pres entre 5 et 90 %. Tranche la, la flaque prend
              // le rendu de l'eau et sa rive.
+             //
+             // Entre les flaques, le sol reste trempé (damp) ; juste hors de
+             // l'eau, sur REED_BELT_WIDTH de bruit, la roseliere (reedBelt).
+             float damp = 0.0;
+             float reedBelt = 0.0;
              if (standing > 0.001) {
                float poolNoise = 0.5 + ${POOL_NOISE_STRETCH} * (
-                 texture2D(uMacroMap, vScenePos.xz / uPoolScale).r -
-                 texture2D(uMacroMap, vScenePos.zx / (uPoolScale * ${POOL_SCALE_RATIO})).r
+                 texture2D(uMacroMap, vScenePos.xz / uPools.w).r -
+                 texture2D(uMacroMap, vScenePos.zx / (uPools.w * ${POOL_SCALE_RATIO})).r
                );
                float poolEdge = 1.0 - standing;
                float pool = smoothstep(poolEdge - ${POOL_EDGE_SOFTNESS}, poolEdge + ${POOL_EDGE_SOFTNESS}, poolNoise);
+               reedBelt = gReed * (1.0 - pool) *
+                 smoothstep(poolEdge - ${REED_BELT_WIDTH}, poolEdge - ${POOL_EDGE_SOFTNESS}, poolNoise);
                gWater += (1.0 - gWater) * pool;
+               damp = smoothstep(0.0, 0.3, standing) * (1.0 - gWater);
              }
 
              // Il ne reste plus rien a moduler qu'a l'echelle du paysage : une
@@ -1133,7 +1163,7 @@ export class TerrainMaterialFactory {
                vec3(1.0 + macroSigned * uMacro.z, 1.0, 1.0 - macroSigned * uMacro.z);
 
              // Pas d'accent grave dans ce bloc : litteral de gabarit.
-             vec3 base = albedo * modulation;
+             vec3 base = mix(albedo, uPools.rgb, reedBelt) * modulation;
 
              // La roche des fortes pentes prend la matiere rock elle-meme :
              // multiplier une herbe par un gris ne donne pas de la
@@ -1153,7 +1183,7 @@ export class TerrainMaterialFactory {
              base = mix(base, uSnowAlbedo.rgb, snowShare(vScenePos, 1.0 - abs(gFacet.y)) * (1.0 - gWater));
 
              // Pluie : le sol se mouille. Sans objet sur l'eau elle-même.
-             if (uWetness > 0.0) base = wetGround(base, uWetness * (1.0 - gWater));
+             if (uWet.x > 0.0) base = wetGround(base, uWet.x * (1.0 - gWater));
 
              // La rive. Le sol au contact de l'eau est trempé, et c'est ce
              // qui fait une berge plutôt qu'une découpe : l'eau n'arrive pas
@@ -1170,10 +1200,16 @@ export class TerrainMaterialFactory {
              // Une rive gelée n'est plus trempée.
              gIce = iceShare(vScenePos);
              float shore =
-               smoothstep(0.0, 0.35, gWater) * (1.0 - smoothstep(0.4, 0.9, gWater)) * uShoreWet * (1.0 - gIce);
+               smoothstep(0.0, 0.35, gWater) * (1.0 - smoothstep(0.4, 0.9, gWater)) * uWet.y * (1.0 - gIce);
              if (shore > 0.0) base = wetGround(base, shore);
 
-             if (gWater > 0.001) {
+             // Herbe trempee : mouillee comme par la pluie, et une part du
+             // reflet de l'eau, qui ne luit qu'au rasant. Gelee, plus rien.
+             damp *= 1.0 - gIce;
+             if (damp > 0.0) base = wetGround(base, damp * uWet.z);
+             gSheen = damp * uWet.w;
+
+             if (gWater > 0.001 || gSheen > 0.001) {
                vec3 toEye = normalize(cameraPosition - vScenePos);
                vec3 wavy = waterNormal(normalize(vSceneNormal), vScenePos.xz);
                vec3 reflected = reflect(-toEye, wavy);
@@ -1185,11 +1221,11 @@ export class TerrainMaterialFactory {
                waterGlint = pow(max(dot(reflected, uWaterSunDirection), 0.0), uWaterGlint.y)
                  * uWaterSunIntensity * uWaterGlint.x * (1.0 - gIce);
                base = mix(base, uWaterAlbedo, gWater);
-               if (gIce > 0.0) {
+               if (gIce > 0.0 && gWater > 0.001) {
                  // Voile de neige : le bruit des flaques, et plus de blanc là où la rampe d'eau s'amincit vers la rive.
                  float iceNoise = 0.5 + ${POOL_NOISE_STRETCH} * (
-                   texture2D(uMacroMap, vScenePos.xz / uPoolScale).r -
-                   texture2D(uMacroMap, vScenePos.zx / (uPoolScale * ${POOL_SCALE_RATIO})).r
+                   texture2D(uMacroMap, vScenePos.xz / uPools.w).r -
+                   texture2D(uMacroMap, vScenePos.zx / (uPools.w * ${POOL_SCALE_RATIO})).r
                  );
                  float dust = clamp(uIceLook.y * smoothstep(0.35, 0.65, iceNoise) + 1.5 * (1.0 - gWater), 0.0, 1.0);
                  base = mix(base, mix(uIceAlbedo.rgb, uSnowAlbedo.rgb, dust), gWater * gIce);
@@ -1242,12 +1278,12 @@ export class TerrainMaterialFactory {
           #include <opaque_fragment>`)
         .replace('#include <colorspace_fragment>', `
           // Le ciel fourni a deja son exposition : le reflet ne la subit pas deux fois.
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, waterReflection, gWater * waterFresnel);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, waterReflection, (gWater + gSheen) * waterFresnel);
           #include <colorspace_fragment>`);
     };
 
     // Clé constante pour éviter une recompilation à chaque matériau.
-    material.customProgramCacheKey = () => `terrain-bubble-v27-canopy-${canopyKinds.join('-')}-rise-${canopyRiseKey(this.surfaces)}`;
+    material.customProgramCacheKey = () => `terrain-bubble-v28-canopy-${canopyKinds.join('-')}-rise-${canopyRiseKey(this.surfaces)}`;
     return material;
   }
 

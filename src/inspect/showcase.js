@@ -34,7 +34,6 @@ const TRANSLATIONS = {
     dry_cropland: 'Grande culture sèche',
     dry_pasture: 'Pâture sèche à murets',
     wet_grassland: 'Prairie humide',
-    marsh: 'Marais',
     moor_heath: 'Lande',
     broadleaf_woodland: 'Bois de feuillus',
     conifer_forest: 'Forêt de conifères',

@@ -194,6 +194,20 @@ export const TERRAIN_LOOK = {
    */
   shoreWet: 0.8,
   /**
+   * Sol où l'eau affleure (`standingWater`), entre les flaques : l'herbe y est
+   * trempée. `wet` la mouille comme la pluie (`wetGround`), `sheen` y met une
+   * part du reflet de l'eau — assez pour qu'une prairie humide luise au
+   * rasant, jamais assez pour se lire comme une nappe.
+   */
+  dampGround: { wet: 0.3, sheen: 0.22 },
+  /**
+   * La roselière qui borde les flaques d'une matière qui la demande
+   * (`reedBelt` dans `SURFACE_LOOK`) : un vert paille, plus clair que le pré,
+   * sur une bande prise dans le bruit des flaques, juste hors de l'eau
+   * (`REED_BELT_WIDTH`, `groundClassMap.js`).
+   */
+  reedBelt: { albedo: [0.1, 0.13, 0.04] },
+  /**
    * Période, en mètres, du bruit qui découpe les flaques d'une matière où l'eau
    * affleure (`standingWater`, dans `SURFACE_LOOK`). Une flaque en fait du
    * huitième à la moitié.
@@ -324,6 +338,9 @@ export const TREE_VARIANTS = [
   { aspect: 0.5, kind: 'broadleaf', hue: { r: 0.34, g: 0.7, b: 0.68 }, trunk: 0.06, volume: { stems: 2, limbAngle: .15, layout: 'tiers', crownTop: 'pointed', crownY: .48, spread: .7, rise: 1.25, lobes: 5, lobeSize: .9, asymmetry: .5, colorVariation: .06 }, bark: [.3, .2, .14] },
   // Robinier : une houppe claire, légère et déjetée, sur un fût penché à l'écorce sombre et crevassée.
   { aspect: 0.8, kind: 'broadleaf', hue: { r: 0.72, g: 1.02, b: 0.46 }, trunk: 0.07, volume: { trunkHeight: .35, mainLimbs: 2, limbAngle: .35, lean: .1, layout: 'limbs', crownY: .6, spread: 1.1, rise: 1, lobes: 5, lobeSize: .8, porosity: .55, asymmetry: .4, colorVariation: .08 }, bark: [.3, .24, .17] },
+  // Frêne têtard : un fût court et très épais, étêté à hauteur d'homme, d'où
+  // jaillit une gerbe de rejets droits sous une houppe ronde et serrée.
+  { aspect: 0.9, kind: 'broadleaf', hue: { r: 0.6, g: 1, b: 0.44 }, trunk: 0.17, volume: { trunkHeight: .4, mainLimbs: 7, limbAngle: .3, layout: 'limbs', crownY: .74, spread: .85, rise: .9, lobes: 6, lobeSize: .75, colorVariation: .07 }, bark: [.3, .27, .21] },
 ];
 /**
  * Les strates basses et les buissons de biome, par indices de variantes.
@@ -392,6 +409,9 @@ export const TREE_SPECIES = {
   juniper: { variants: [40], stand: 'bosquet sec', planted: { height: 5, aspect: 1.15 } },
   acacia: { variants: [41], stand: 'bosquet sec', ceilingM: 1000, planted: { height: 5, aspect: .9 } },
   palm: { variants: [15], planted: { height: 8, aspect: .7 } },
+  // Le têtard ne fait pas de bois : on l'étête pour le fourrage et le
+  // bois de chauffe, en rang le long des fossés (`region.waterside`).
+  pollard_ash: { variants: [42], planted: { height: 6, aspect: .9 } },
 };
 
 /**
@@ -840,6 +860,8 @@ export const STONE_LOOK = {
  *   CPU par `poolShareAt` (`groundClassMap.js`) : les arbustes s'en
  *   écartent au lieu de sortir de l'eau, et la bordent en plus haut et plus
  *   dense sur les derniers mètres avant la flaque (`poolEdgeGain`).
+ * - `reedBelt` : force, de 0 à 1, de la roselière peinte autour de ces flaques
+ *   (`terrain.reedBelt`) et semée en touffes (`reedClump`). Absente : aucune.
  * - `macro` : multiplicateur de l'amplitude de la variation macro du terrain
  *   (`terrainMaterial`), défaut 1 — un stade tondu n'est pas aussi marbré
  *   qu'une tourbière ; `macroNear` : plancher de sa rampe de distance, défaut
@@ -965,16 +987,18 @@ export const SURFACE_LOOK = {
     grainCellM: 3,
     grainAmplitudeM: 0.45,
   },
-  // Marais, tourbière, roselière : le vert le plus profond du décor, la seule
-  // couverture plus haute qu'une prairie, et de l'eau entre les touffes.
+  // Marais, tourbière, roselière : une prairie humide, de l'eau entre les
+  // touffes et des roseaux autour.
   wetland: {
-    // Vert profond olive — le rouge y reste au-dessus de 65 % du vert, sinon
-    // c'est un vert franc de prairie, pas la roselière d'un marais.
-    albedo: [0.071, 0.099, 0.075],
-
+    // Le vert d'un pré, plus frais et plus froid : une herbe gorgée d'eau.
+    // Un olive brun s'y lisait comme de la vase. La mouillure de
+    // `terrain.dampGround` l'assombrit, et son reflet fait le reste.
+    albedo: [0.07, 0.175, 0.06],
     wash: null,
     bushes: 0.08,
     standingWater: 0.3,
+    // Bande de roseaux autour des flaques (`terrain.reedBelt`), de 0 à 1.
+    reedBelt: 0.85,
     // Touffes de jonc, sur la part qui n'est pas déjà de l'eau.
     grainCellM: 1.6,
     grainAmplitudeM: 0.16,
@@ -1862,6 +1886,10 @@ export const FAUNA_COATS = mapCoats({
   // Alezan d'abord, puis bai, puis gris et noir — l'ordre des prés.
   horse: ['#8a5a3a', '#8a5a3a', '#6b4630', '#9a958c', '#4a423c'],
   donkey: ['#9a9488', '#9a9488', '#7d766c', '#b3ab9c'],
+  // Races de pays (`HERD_KINDS`) : le blanc-gris du cheval de Camargue, le
+  // noir du taureau.
+  camargueHorse: ['#dcd8cf', '#d2cec5', '#e4e0d8', '#bcb7ad'],
+  camargueBull: ['#1f1b18', '#29231f', '#1a1715'],
   chicken: ['#c9c2b4', '#a5714a', '#8d5a45', '#d8d2c4', '#4a423a'],
 
   // Le fauve du cervidé change avec la saison : roux l'été, gris l'hiver.
