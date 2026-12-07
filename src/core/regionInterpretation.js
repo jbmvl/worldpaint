@@ -77,7 +77,8 @@ export const MATRIX_KINDS = Object.freeze({
   // Pâture sèche enclose de murets : causses, Murge, plateau ibléen.
   dry_pasture: { surface: 'grass', boundary: 'drystone', steep: 'maquis' },
   wet_grassland: { surface: 'grass', boundary: 'bocage' },
-  marsh: { surface: 'wetland', boundary: 'none' },
+  // Pas de matrice « marais » : OSM relève les zones humides (natural=wetland),
+  // et une matrice en peindrait chaque trou de la carte, loin du vrai marais.
   moor_heath: { surface: 'heath', boundary: 'drystone' },
   broadleaf_woodland: { surface: 'wood', boundary: 'bocage' },
   conifer_forest: { surface: 'wood', boundary: 'wood_fence' },
@@ -342,6 +343,7 @@ export const TREE_KINDS = Object.freeze({
   juniper: {},
   acacia: { unsupported: 'aucune silhouette de parasol épineux' },
   palm: {},
+  pollard_ash: {},
 });
 
 /**
@@ -352,6 +354,19 @@ export const NATURALIZED_KINDS = Object.freeze({
   prickly_pear: { items: ['pricklyPear'] },
   tree_spurge: { items: ['treeSpurge'] },
   agave: { items: ['agave', 'agaveFlowering'] },
+});
+
+/**
+ * Troupeaux d'un pays d'élevage à part : ils remplacent le tirage ordinaire
+ * (`herdFor`) en plaine, et paissent aussi la prairie humide sans clôture
+ * (`buildOpenPastureFauna`). `item` est l'espèce du mobilier, `coat` le
+ * nuancier (`theme.fauna.coats`) qui en fait la race.
+ */
+export const HERD_KINDS = Object.freeze({
+  // Le cheval de Camargue naît sombre et blanchit : un troupeau gris-blanc.
+  camargue_horse: { item: 'horse', spread: 0.6, coat: 'camargueHorse' },
+  // La raço di biòu : petit, noir, cornes en lyre ; la vache du mobilier en noir.
+  camargue_bull: { item: 'cow', spread: 0.4, coat: 'camargueBull' },
 });
 
 /** Les cinq vocabulaires, par champ du dossier de région. */
@@ -380,12 +395,16 @@ export const OPTIONAL_VOCABULARIES = Object.freeze({
   planted: TREE_KINDS,
   // Ce qui pousse en sauvage sur le pâturage sans être une essence des bois.
   naturalized: NATURALIZED_KINDS,
+  // Les troupeaux qui font le pays, à la place du tirage ordinaire.
+  herds: HERD_KINDS,
+  // Les arbres plantés en rang sur les berges (`buildWatersideTrees`).
+  waterside: TREE_KINDS,
 });
 
 const ALL_VOCABULARIES = Object.freeze({ ...VOCABULARIES, ...OPTIONAL_VOCABULARIES });
 
 /** Champs qui portent une liste de mots plutôt qu'un seul. */
-export const LIST_FIELDS = Object.freeze(['farming', 'trees', 'roofs', 'walls', 'planted', 'naturalized']);
+export const LIST_FIELDS = Object.freeze(['farming', 'trees', 'roofs', 'walls', 'planted', 'naturalized', 'herds', 'waterside']);
 
 /**
  * Matière de `SURFACE_KINDS` que la matrice pose là où la carte se tait, ou

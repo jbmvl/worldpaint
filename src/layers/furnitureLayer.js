@@ -121,6 +121,8 @@ import {
   buildRidgeTrees,
 } from './furniture/landmarks.js';
 import { buildBiomeDebrisSteps } from './furniture/biomeDebris.js';
+import { buildReedBeltsSteps } from './furniture/reedBelts.js';
+import { buildWatersideTrees } from './furniture/watersideTrees.js';
 import { buildRoosts } from './furniture/roosts.js';
 import {
   buildPointsOfInterest,
@@ -310,6 +312,8 @@ export class FurnitureLayer {
       landmarks: 0,
       rocks: 0,
       biomeDebris: 0,
+      reedBelt: 0,
+      watersideTrees: 0,
       openPasture: 0,
       rows: 0,
       vineRows: 0,
@@ -598,6 +602,8 @@ export class FurnitureLayer {
         landmarks: 0,
         rocks: 0,
         biomeDebris: 0,
+        reedBelt: 0,
+        watersideTrees: 0,
         openPasture: 0,
         rows: 0,
         vineRows: 0,
@@ -645,6 +651,7 @@ export class FurnitureLayer {
         yield* buildRocksSteps(this, context, builtUp);
         yield;
         yield* buildBiomeDebrisSteps(this, context, builtUp);
+        yield* buildReedBeltsSteps(this, context, builtUp);
         yield;
         buildRoosts(this, context);
         yield;
@@ -659,6 +666,8 @@ export class FurnitureLayer {
         buildRidgeTrees(this, context, builtUp);
         yield;
         buildGapTrees(this, context, builtUp);
+        yield;
+        this.counts.watersideTrees = buildWatersideTrees(this, context, builtUp);
         yield;
         collectWaterwayCanes(this, context, builtUp);
         placeCaneClumps(this, context);

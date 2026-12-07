@@ -89,7 +89,7 @@ Une parcelle porte donc une part de chaque matière, et *une* culture **ou**
 | `grass` + `scrub`, `shrubbery` | herbe | `scrub` | peu d'herbe, 0,9 arbuste |
 | — (matrice `macchia` seule) | herbe | `maquis` | amas d'arbustes de 2 à 4 m, 0,2 ; le couvert est dans le sol |
 | `grass` + `fell`, `tundra` | herbe | `alpine` | rase, verte |
-| `wetland` | herbe | `wetland` | **la plus haute du décor** (×1,4), roselière, 30 % d'eau libre |
+| `wetland` | herbe | `wetland` | **la plus haute du décor** (×1,4), vert de prairie humide à reflet mouillé, 30 % d'eau libre ; roselière en bande au bord de l'eau (flaques et eau OSM) |
 | `wetland` + `saltmarsh` | herbe | `saltmarsh` | rase, gris-vert, 0,12 arbuste, 15 % d'eau libre |
 | `wetland` + `tidalflat` | sol nu | `mud` | rien, 35 % d'eau libre |
 | `rock` + `scree` | sol nu | `scree` | quasi rien |
@@ -445,7 +445,11 @@ Ce sont des manques constatés dans le code, pas des jugements sur le rendu.
    Pripiat, les Everglades, les mangroves de Floride, les Sundarbans et le Flow
    Country : tout arrive en `wetland`, sauf quelques `saltmarsh` en Camargue.
    Un marais boisé (`swamp`, `mangrove`) est donc peint comme une roselière,
-   sans arbres, et une saline (`saltern`) comme un marais.
+   sans arbres, et une saline (`saltern`) comme un marais. La seule gradation
+   est la distance à l'eau : roselière au bord (`reedBelt`, peinte par le
+   shader et semée de touffes par `reedBelts.js`), prairie humide au-delà.
+   Aucune matrice « marais » ne s'y ajoute : OSM trace assez finement les zones
+   humides, et une matrice régionale en peignait là où la carte se tait.
 3. **Une plage n'a pas de laisse de mer.** Le sable est géré de bout en bout
    (matière, couleur, quasi-absence d'herbe), et il est mouillé au contact de
    l'eau (voir « la rive »), mais cette bande ne tient qu'un carreau : elle ne

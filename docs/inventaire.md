@@ -332,6 +332,7 @@ parmi celles du pays aux mêmes parts que ses bois (`plantedSpeciesShares`).
 | arbre isolé du trou (`gapTrees.js`) | une essence du pays par arbre, à `SOIL_LOOK[matrice].scatteredTreesPerHa` (0,5/ha en grande culture sèche, 0,8 en pâture sèche), sur le trou en pente douce seulement : ni versant cédé à la broussaille, ni parcelle relevée, ni emprise routière, ni à moins de 25 m d'un bâtiment |
 | verger (`parcels.js`) | l'arbre que l'assolement du pays nomme parmi ses mots de verger — olivier, amandier, agrume, pommier (`trees.plantations`, via `FARMING_KINDS[mot].plantation`) ; le pommier sans pays |
 | buissons de jardin (`gardenLayer.js`) | les arbustes `bushy` : un usage, pas une région |
+| berges des fossés et canaux (`watersideTrees.js`) | les mots de `region.waterside` (frêne têtard du Marais poitevin) : un arbre tous les 9 m, sur 70 % des tronçons de 120 m, plafond `watersideTrees` |
 
 La **lisière** conserve la hauteur des arbres adultes et augmente la part de
 strate basse (+55 %).
@@ -855,6 +856,13 @@ culture et pâture sèches, maquis, garrigue, terrasses, steppe (au bord de
 l'eau seulement), marais à peine ; aucune ailleurs. Cette part se tire par
 maille de 240 m.
 
+La **roselière** (`furniture/reedBelts.js`) borde l'eau des marais : sur les
+matières qui portent `reedBelt` (`wetland`), grille de 3 m sur 220 m, une
+maille prend jusqu'à trois `reedClump` quand l'eau OSM est à 3,5 m ou quand
+elle tombe dans la bande que le shader peint autour des flaques
+(`reedBeltShareAt`, même bruit). Plus loin de l'eau, la prairie humide n'a que
+les joncs épars de `BIOME_DEBRIS`. Plafond `reedBelt`.
+
 Les **plantes naturalisées** poussent éparses dans les pays qui les nomment
 dans `naturalized` : semées sur la grille de `biomeDebris.js`, sur la matière
 de la matrice (trou de la carte compris, `coverAt`) et sur celle qu'elle cède
@@ -989,7 +997,11 @@ prétendre à une clôture.
 
 | Contenu | Condition | Densité |
 | --- | --- | --- |
-| troupeau hors parcelle | `heath`, `saltmarsh`, `alpine` | 0,06 groupe/ha, 2 à 4 têtes |
+| troupeau hors parcelle | `heath`, `saltmarsh`, `alpine` ; `wetland` dans un pays à `herds` | 0,06 groupe/ha, 2 à 4 têtes |
+
+Un pays qui nomme ses troupeaux (`region.herds`) les pose à la place du tirage
+ordinaire : chevaux gris et taureaux noirs en Camargue (robes `camargueHorse`,
+`camargueBull`).
 
 Le plafond est celui de toute la faune (`FURNITURE_LIMITS.fauna`, **partagé**) :
 sur une bulle très riche en lande, un groupe de plus peut évincer une vache de

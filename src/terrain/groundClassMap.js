@@ -1664,6 +1664,12 @@ export const POOL_NOISE_STRETCH = 1.25;
 export const POOL_SCALE_RATIO = 1.618;
 /** Demi-largeur, en part de bruit (0 à 1), du fondu de bord d'une flaque. */
 export const POOL_EDGE_SOFTNESS = 0.04;
+/**
+ * Largeur, en part de bruit, de la roselière qui borde une flaque
+ * (`reedBelt`) : prise juste sous le seuil de l'eau, elle suit donc chaque
+ * flaque, au même bruit, sans distance que la carte ne porte pas.
+ */
+export const REED_BELT_WIDTH = 0.1;
 
 /**
  * Champ de bruit par défaut, calculé une fois : même taille et même graine
@@ -1724,9 +1730,7 @@ function sampleField(field, u, v) {
 export function poolShareAt(x, z, standing, poolScaleM = defaultTheme.terrain.poolScaleM, field = DEFAULT_POOL_FIELD) {
   if (!(standing > 0.001)) return 0;
 
-  const a = sampleField(field, x / poolScaleM, z / poolScaleM);
-  const b = sampleField(field, z / (poolScaleM * POOL_SCALE_RATIO), x / (poolScaleM * POOL_SCALE_RATIO));
-  const poolNoise = 0.5 + POOL_NOISE_STRETCH * (a - b);
+  const poolNoise = poolNoiseAt(x, z, poolScaleM, field);
 
   // La même cubique que le `smoothstep` GLSL (Hermite) — pas une rampe
   // linéaire, sans quoi le bord de la flaque n'aurait pas le même profil ici
@@ -1734,6 +1738,28 @@ export function poolShareAt(x, z, standing, poolScaleM = defaultTheme.terrain.po
   const poolEdge = 1 - standing;
   const t = Math.min(1, Math.max(0, (poolNoise - (poolEdge - POOL_EDGE_SOFTNESS)) / (2 * POOL_EDGE_SOFTNESS)));
   return t * t * (3 - 2 * t);
+}
+
+/** Bruit de flaque brut en un point, côté CPU : la valeur que le shader seuille. */
+function poolNoiseAt(x, z, poolScaleM, field) {
+  const a = sampleField(field, x / poolScaleM, z / poolScaleM);
+  const b = sampleField(field, z / (poolScaleM * POOL_SCALE_RATIO), x / (poolScaleM * POOL_SCALE_RATIO));
+  return 0.5 + POOL_NOISE_STRETCH * (a - b);
+}
+
+/**
+ * Part de roselière en un point, de 0 à 1 — le pendant CPU de la bande que le
+ * shader peint autour des flaques (`reedBelt`) : elle monte sur
+ * `REED_BELT_WIDTH` de bruit jusqu'au seuil de l'eau, et s'éteint sous la
+ * flaque. Mêmes réserves que `poolShareAt` sur le mip lointain.
+ */
+export function reedBeltShareAt(x, z, standing, poolScaleM = defaultTheme.terrain.poolScaleM, field = DEFAULT_POOL_FIELD) {
+  if (!(standing > 0.001)) return 0;
+  const poolEdge = 1 - standing;
+  const noise = poolNoiseAt(x, z, poolScaleM, field);
+  const rise = Math.min(1, Math.max(0, (noise - (poolEdge - REED_BELT_WIDTH)) / (REED_BELT_WIDTH - POOL_EDGE_SOFTNESS)));
+  const t = Math.min(1, Math.max(0, (noise - (poolEdge - POOL_EDGE_SOFTNESS)) / (2 * POOL_EDGE_SOFTNESS)));
+  return rise * rise * (3 - 2 * rise) * (1 - t * t * (3 - 2 * t));
 }
 
 /** Période du bruit des plaques (`patch` d'une matière), en mètres. */

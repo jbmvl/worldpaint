@@ -442,6 +442,8 @@ import {
   BIOME_DEBRIS_RADIUS_M,
   BIOME_DEBRIS_CELL_M,
 } from '../src/layers/furniture/biomeDebris.js';
+import { buildReedBelts } from '../src/layers/furniture/reedBelts.js';
+import { buildWatersideTrees, WATERSIDE_SPACING_M } from '../src/layers/furniture/watersideTrees.js';
 import { buildRoadsideContext } from '../src/layers/furniture/roadsideFurniture.js';
 import { churchWithin } from '../src/layers/furniture/pointsOfInterest.js';
 import { buildJunctionSigns } from '../src/layers/furniture/junctionFurniture.js';
@@ -524,6 +526,7 @@ import {
   WOOD_EDGE_REACH_M,
   poolShareAt,
   poolEdgeGain,
+  reedBeltShareAt,
   POOL_NOISE_STRETCH,
   POOL_SCALE_RATIO,
   POOL_EDGE_SOFTNESS,
@@ -4653,6 +4656,17 @@ test('le bétail d’une pâture est celui du pays', () => {
   // moutons et à chèvres, sinon la règle de pente aurait été perdue en route.
   assert.equal(herdFor({ steepness: 0.3, variant: 0.5, matrix: 'hedgerow_meadow' }).item, 'sheep');
   assert.equal(herdFor({ steepness: 0.4, variant: 0.2, matrix: 'hedgerow_meadow' }).item, 'goat');
+
+  // Un pays de manades remplace le tirage en plaine, robe comprise ; la pente
+  // garde la main.
+  const camargue = ['camargue_horse', 'camargue_bull'];
+  const horse = herdFor({ ...plaine, variant: 0.2, herds: camargue });
+  const bull = herdFor({ ...plaine, variant: 0.8, herds: camargue });
+  assert.deepEqual([horse.item, horse.coat], ['horse', 'camargueHorse']);
+  assert.deepEqual([bull.item, bull.coat], ['cow', 'camargueBull']);
+  assert.ok(defaultTheme.fauna.coats.camargueHorse && defaultTheme.fauna.coats.camargueBull);
+  assert.equal(herdFor({ steepness: 0.4, variant: 0.2, herds: camargue }).item, 'goat');
+  assert.equal(herdFor({ ...plaine, herds: ['inconnu'] }).item, herdFor(plaine).item);
 
   // Toutes les matrices annoncées sont des parts valides.
   for (const [matrix, odds] of Object.entries(HERD_SHEEP_ODDS)) {
@@ -9558,6 +9572,103 @@ test('le semis de biome ne pose que ce que la matière de la fiche autorise', ()
   for (const entry of mud.placed) assert.equal(entry.item, 'driftwood');
 });
 
+test('la roselière borde l’eau du marais et laisse la prairie humide nue', () => {
+  // Un lac OSM à l'est de x = 40 ; le marais tout autour.
+  const fakeLayer = (surfaceAt) => {
+    const placed = [];
+    return {
+      counts: {},
+      theme: defaultTheme,
+      bubble: { frame: testFrame },
+      groundClass: { surfaceAt },
+      _onWater: (x) => x > 40,
+      _onRoad: () => false,
+      _place(_placements, item, opts) {
+        if (placed.length >= opts.limit) return null;
+        placed.push({ item, ...opts });
+        return opts;
+      },
+      placed,
+    };
+  };
+  const here = { x: 0, z: 0 };
+  const first = fakeLayer(() => 'wetland');
+  const second = fakeLayer(() => 'wetland');
+  buildReedBelts(first, { here, placements: {} }, null);
+  buildReedBelts(second, { here, placements: {} }, null);
+  assert.deepEqual(first.placed, second.placed, 'même lieu, même roselière');
+  assert.ok(first.placed.length > 50, `une roselière, pas trois tiges (${first.placed.length})`);
+  assert.equal(first.counts.reedBelt, first.placed.length);
+  for (const entry of first.placed) {
+    assert.equal(entry.item, 'reedClump');
+    assert.ok(entry.x <= 40, 'jamais dans l’eau');
+  }
+  // Le rivage OSM porte sa bande : plusieurs touffes à moins de 5 m de l'eau.
+  assert.ok(first.placed.filter((e) => e.x > 35).length > 10, 'le bord du lac est garni');
+  // Ailleurs, seules les flaques du shader en portent : jamais toute la
+  // prairie. Une touffe bouge dans sa maille de 3 m : on sonde à son pas.
+  const { standingWater } = defaultTheme.surfaces.wetland;
+  const beltNear = (x, z) => [-1.5, 0, 1.5].some((dx) => [-1.5, 0, 1.5].some((dz) =>
+    reedBeltShareAt(x + dx, z + dz, standingWater, defaultTheme.terrain.poolScaleM) > 0));
+  for (const entry of first.placed.filter((e) => e.x < 30)) {
+    assert.ok(beltNear(entry.x, entry.z), `touffe hors bande à (${entry.x.toFixed(1)}, ${entry.z.toFixed(1)})`);
+  }
+
+  // Une prairie ordinaire, même au bord de l'eau, n'a pas de roselière.
+  const grass = fakeLayer(() => 'grass');
+  buildReedBelts(grass, { here, placements: {} }, null);
+  assert.equal(grass.placed.length, 0);
+  assert.ok(FURNITURE_LIMITS.reedBelt > 0);
+});
+
+test('les têtards bordent les fossés d’un pays qui les plante, en rang espacé', () => {
+  const frame = createLocalFrame(-0.8, 46.3, 15);
+  const at = (dx, dz) => [-0.8 + dx / (111320 * Math.cos(46.3 * Math.PI / 180)), 46.3 - dz / 111320];
+  const source = {
+    forEachFeature(layer, _tiles, callback) {
+      if (layer !== 'waterway') return;
+      callback({ type: 'LineString', coordinates: [at(-300, 0), at(300, 0)] }, { class: 'ditch' });
+      // Le même trait, répété par la tuile voisine : pas de doublon.
+      callback({ type: 'LineString', coordinates: [at(-300, 0), at(300, 0)] }, { class: 'ditch' });
+    },
+  };
+  const fakeLayer = (region) => {
+    const list = [];
+    return {
+      region,
+      theme: defaultTheme,
+      bubble: { frame },
+      _onRoad: () => false,
+      _onWater: () => false,
+      _place(_placements, _item, opts) {
+        const p = { ...opts };
+        list.push(p);
+        return p;
+      },
+      list,
+    };
+  };
+  const context = { source, tiles: [], here: { x: 0, z: 0 }, placements: new Map() };
+  const poitou = fakeLayer({ waterside: ['pollard_ash'] });
+  const count = buildWatersideTrees(poitou, context, null);
+  assert.ok(count > 20, `un rang de têtards (${count})`);
+  for (const p of poitou.list) assert.equal(p.species, 'pollard_ash');
+  // Jamais deux arbres dans la même maille du rang.
+  const keys = new Set(poitou.list.map((p) => `${Math.floor(p.x / WATERSIDE_SPACING_M)},${Math.floor(p.z / WATERSIDE_SPACING_M)}`));
+  assert.equal(keys.size, poitou.list.length);
+  const again = fakeLayer({ waterside: ['pollard_ash'] });
+  buildWatersideTrees(again, context, null);
+  assert.deepEqual(again.list, poitou.list, 'même berge, mêmes arbres');
+
+  // Le têtard est une silhouette décrite, plantée seulement : pas de bois.
+  const look = defaultTheme.trees.species.pollard_ash;
+  assert.ok(TREE_VARIANTS[look.variants[0]] && look.planted && !look.stand);
+
+  // Un pays qui n'en nomme pas garde ses berges nues.
+  const elsewhere = fakeLayer({ trees: ['ash'] });
+  assert.equal(buildWatersideTrees(elsewhere, context, null), 0);
+});
+
 // --- Peuplements forestiers -------------------------------------------------
 
 test('un bois garde ses essences quand la bulle se déplace', () => {
@@ -13234,13 +13345,15 @@ test('les limites de surfaces : la frange, les matières interpolées et la rive
   assert.match(source, /vec3 wetGround\(vec3 base, float amount\)/);
   assert.equal(
     (source.match(/wetGround\(/g) || []).length,
-    3,
-    'une déclaration et deux appels : la pluie et la rive'
+    4,
+    'une déclaration et trois appels : la pluie, la rive et le sol trempé'
   );
   assert.match(source, /float shore =\s*\n?\s*smoothstep\(0\.0, 0\.35, gWater\)/);
 
   // Les réglages viennent du thème, pas du shader.
-  assert.equal(shader.uniforms.uShoreWet.value, defaultTheme.terrain.shoreWet);
+  assert.equal(shader.uniforms.uWet.value.y, defaultTheme.terrain.shoreWet);
+  assert.equal(shader.uniforms.uWet.value.z, defaultTheme.terrain.dampGround.wet);
+  assert.equal(shader.uniforms.uWet.value.w, defaultTheme.terrain.dampGround.sheen);
 });
 
 test('le bord d’un chemin est rongé par le sol, et il l’est au seuil', () => {
@@ -13446,6 +13559,7 @@ test('la variation macro du sol dépend de la matière : amplitude et plancher d
       shader.uniforms.uSurfaceTerms.value[i].z,
       defaultTheme.surfaces[kind]?.macroNear ?? 0
     );
+    assert.equal(shader.uniforms.uSurfaceTerms.value[i].w, defaultTheme.surfaces[kind]?.reedBelt ?? 0);
   }
   // Une ligne de couvert par matière couverte, dans l'ordre des matières.
   const canopyKinds = SURFACE_KINDS.filter((kind) => defaultTheme.surfaces[kind]?.canopy);

@@ -44,6 +44,11 @@
  *               bois (`trees`)
  *   naturalized ce qui pousse en sauvage sur la matrice sans être une essence
  *               des bois (figuier de Barbarie, euphorbe arborescente, agave)
+ *   herds       les troupeaux qui font le pays (chevaux et taureaux de
+ *               Camargue) : ils remplacent le tirage ordinaire en plaine et
+ *               paissent aussi la prairie humide
+ *   waterside   les arbres plantés en rang sur les berges des fossés et des
+ *               canaux (frênes têtards du Marais poitevin)
  *
  * Facultatif, pour une région en bande (un littoral) :
  *

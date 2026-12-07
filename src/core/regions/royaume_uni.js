@@ -198,7 +198,7 @@ export default {
       id: 'norfolk_broads',
       name: 'Norfolk Broads',
       anchors: [[1.55, 52.68]],
-      matrix: 'marsh',
+      matrix: 'wet_grassland',
       stone: 'alluvium',
       building: 'red_brick_thatch',
       farming: ['fallow', 'cereal'],

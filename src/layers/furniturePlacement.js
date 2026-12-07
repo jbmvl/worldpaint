@@ -15,7 +15,7 @@
  */
 
 import { cellRandomAt, randomAt, randomStream } from '../core/groundSeed.js';
-import { cropForFarming, plantationForFarming, sharesFor } from '../core/regionInterpretation.js';
+import { HERD_KINDS, cropForFarming, plantationForFarming, sharesFor } from '../core/regionInterpretation.js';
 
 /**
  * Répartit des points à pas constant le long d'une polyligne ré-échantillonnée.
@@ -540,9 +540,8 @@ export const WOOD_PILE_EDGE_MIN = 0.35;
  * de route de campagne (`road`) et des cours d'eau linéaires (`water`) qui en
  * portent des tronçons. Naturalisée dans tout le bassin méditerranéen, elle
  * tient les fossés, les berges et les bas-côtés frais des plaines et des
- * collines sèches ; en steppe elle ne quitte guère l'eau, et un marais
- * (la tourbière du nord comprise) lui préfère le roseau. Une matrice absente
- * n'en porte aucune.
+ * collines sèches ; en steppe elle ne quitte guère l'eau. Une matrice
+ * absente n'en porte aucune.
  */
 export const CANE_BRAKE_SHARES = {
   dry_cropland: { road: 0.3, water: 0.75 },
@@ -553,7 +552,6 @@ export const CANE_BRAKE_SHARES = {
   palm_garrigue: { road: 0.1, water: 0.6 },
   terraced_slope: { road: 0.2, water: 0.6 },
   dry_steppe: { road: 0.05, water: 0.4 },
-  marsh: { road: 0, water: 0.15 },
 };
 
 /** Longueur d'un tronçon de canne tiré à part, en mètres. */
@@ -696,14 +694,20 @@ export const DEFAULT_SHEEP_ODDS = 0.34;
  * @param {number} [context.steepness] Pente moyenne alentour.
  * @param {number} [context.variant]   Tirage dans [0, 1[ attaché à la parcelle.
  * @param {string|null} [context.matrix] Matrice de paysage (`region.matrix`).
- * @returns {{item:string, spread:number}}
+ * @param {string[]|null} [context.herds] Troupeaux du pays (`region.herds`),
+ *        tirés à parts égales hors de la pente.
+ * @returns {{item:string, spread:number, coat?:string}}
  */
-export function herdFor({ steepness = 0, variant = 0, matrix = null } = {}) {
+export function herdFor({ steepness = 0, variant = 0, matrix = null, herds = null } = {}) {
   // Estive ou parcellaire de montagne franc : la chèvre broute où le mouton ne monte plus.
   if (steepness > 0.34) {
     return variant < 0.5
       ? { item: 'goat', spread: 0.24 }
       : { item: 'sheep', spread: 0.3 };
+  }
+  const regional = (herds ?? []).filter((word) => HERD_KINDS[word]);
+  if (regional.length) {
+    return HERD_KINDS[regional[Math.min(regional.length - 1, Math.floor(variant * regional.length))]];
   }
   const base = (matrix && HERD_SHEEP_ODDS[matrix]) ?? DEFAULT_SHEEP_ODDS;
   // Une pente moyenne fait déjà basculer vers l'ovin ; un pays à moutons ne

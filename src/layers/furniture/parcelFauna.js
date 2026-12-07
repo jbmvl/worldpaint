@@ -91,7 +91,12 @@ export function placeHerd(layer, ring, centre, variant, steepness, count) {
   const { frame } = layer.bubble;
   if (randomAt(frame, centre.x, centre.z, 53) < HERD_EMPTY_ODDS) return 0;
 
-  const { item, spread } = herdFor({ steepness, variant, matrix: layer.region?.matrix ?? null });
+  const { item, spread, coat } = herdFor({
+    steepness,
+    variant,
+    matrix: layer.region?.matrix ?? null,
+    herds: layer.region?.herds ?? null,
+  });
   const seed = positionSeed(frame, centre.x, centre.z, 61);
   const focus = roadwardFocus(layer, ring, centre);
   let placed = 0;
@@ -103,7 +108,7 @@ export function placeHerd(layer, ring, centre, variant, steepness, count) {
     reachM: focus ? ROADWARD_SPREAD_M : 0,
   });
   for (const spot of layer._filterOffInfra(semis)) {
-    placed += placeFauna(layer, item, { x: spot.x, z: spot.z, ring, scale: 0.9 + spot.variant * 0.22 });
+    placed += placeFauna(layer, item, { x: spot.x, z: spot.z, ring, scale: 0.9 + spot.variant * 0.22, coat });
   }
   return placed;
 }
@@ -217,9 +222,11 @@ export function roadwardFocus(layer, ring, centre) {
  * @param {boolean} [options.flee] Voir `faunaLayer._checkFlee` : la bête
  *        s'échappe quand l'observateur passe à portée, au lieu de suivre son
  *        circuit jusqu'au bout.
+ * @param {string} [options.coat] Nuancier de la race (`HERD_KINDS`), à la
+ *        place de celui de l'espèce.
  * @returns {number} 1 si la bête est posée, 0 sinon.
  */
-export function placeFauna(layer, kind, { x, z, ring = null, scale = 1, flee = false, keepOut = null }) {
+export function placeFauna(layer, kind, { x, z, ring = null, scale = 1, flee = false, keepOut = null, coat = null }) {
   if (layer.fauna.length >= FURNITURE_LIMITS.fauna) return 0;
   const spec = FAUNA_SPECIES[kind];
   if (!spec) return 0;
@@ -258,7 +265,7 @@ export function placeFauna(layer, kind, { x, z, ring = null, scale = 1, flee = f
     x: anchor.x,
     z: anchor.z,
     circuit,
-    tint: layer._coatFor(kind, x, z),
+    tint: layer._coatFor(coat ?? kind, x, z),
     scale,
     flee,
   });
@@ -309,6 +316,12 @@ export function crossingAt(layer, x, z) {
  * précisément le genre de paysage où le mouton fait le décor.
  */
 export const OPEN_PASTURE_KINDS = new Set(['heath', 'saltmarsh', 'alpine']);
+/**
+ * La prairie humide d'un pays de manades (`region.herds`) : en Camargue, les
+ * chevaux et les taureaux paissent le marais lui-même. Ailleurs, un marais
+ * reste vide de bétail.
+ */
+export const HERD_MARSH_KINDS = new Set(['wetland']);
 
 /** Portée du semis, en mètres — plus courte que celle du mobilier ordinaire (voir `buildBiomeDebris`). */
 export const OPEN_PASTURE_RADIUS_M = 400;
@@ -365,6 +378,7 @@ export function buildOpenPastureFauna(layer, context, builtUp) {
   const radius = reachedRadius(OPEN_PASTURE_RADIUS_M, layer.bubble);
   const step = OPEN_PASTURE_CELL_M;
   const cellHa = (step * step) / 10000;
+  const marshHerds = layer.region?.herds?.length > 0;
   let placed = 0;
 
   for (const { x, z } of worldCellsAround(frame, here, radius, step)) {
@@ -380,7 +394,7 @@ export function buildOpenPastureFauna(layer, context, builtUp) {
     if (layer._onRoad(px, pz)) continue;
 
     const kind = layer.groundClass.surfaceAt?.(px, pz);
-    if (!kind || !OPEN_PASTURE_KINDS.has(kind)) continue;
+    if (!kind || !(OPEN_PASTURE_KINDS.has(kind) || (marshHerds && HERD_MARSH_KINDS.has(kind)))) continue;
 
     // La rareté du semis, avant tout tirage propre à `placeHerd` : une
     // maille qualifiée sur beaucoup ne pose rien, et c'est voulu.

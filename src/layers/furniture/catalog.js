@@ -94,6 +94,12 @@ export const FURNITURE_LIMITS = {
   // hectare au plus dense, ce plafond n'est là que pour la maille la plus
   // riche, jamais atteint en pratique sur le reste.
   biomeDebris: 60,
+  // Touffes de la roselière (`buildReedBelts`, reedBelts.js), sur sa portée
+  // courte : un marais vu du bord de l'eau en porte quelques centaines.
+  reedBelt: 600,
+  // Arbres de berge (`buildWatersideTrees`) : un rang tous les 9 m sur les
+  // deux rives d'un réseau de fossés, sur la portée du mobilier.
+  watersideTrees: 400,
   // Tronçons de rang de lavande et tunnels de serre.
   plantedRows: 90,
   // Arbres de verger (`parcels.js`), posés des plus proches aux plus lointains
@@ -314,7 +320,8 @@ export const BIOME_DEBRIS = {
       { item: 'woodPile', share: 0.4, scale: [0.5, 0.85] },
     ],
   },
-  // Marais : des joncs isolés sur les langues sèches. Ni saule ni aulne ici —
+  // Marais : des joncs isolés sur les langues sèches — la roselière du bord
+  // de l'eau est semée à part (`buildReedBelts`). Ni saule ni aulne ici —
   // ce sont des arbres, hors du registre d'un semis d'objets ponctuels.
   wetland: {
     perHa: 0.08,
