@@ -671,6 +671,7 @@ export class WorldComposer {
       if (this.disposed || this.bubble.disposed || this._superseded) return false;
       this._incompleteRefresh = true;
       this._building = true;
+      this.vectorTiles.beginPass?.();
       const budgetOptions = {
         gate: this.generation,
         ...(budgetMs ? { milliseconds: budgetMs } : {}),
@@ -862,6 +863,7 @@ export class WorldComposer {
           areas: this.roads.junctionAreas,
           // Maisons du bâti déjà posé — voir `furniture/domesticFauna.js`.
           houses: this.buildings.houses,
+          garlandFacades: this.buildings.garlandFacades,
         }
       )) return false;
 
@@ -909,6 +911,7 @@ export class WorldComposer {
       console.warn('[world] décor partiel', e?.message || e);
       return false;
     } finally {
+      this.vectorTiles?.endPass?.();
       this._refreshing = false;
       this._building = false;
     }

@@ -124,6 +124,7 @@ export const LABEL_FURNITURE = {
   snowman: 'bonhomme de neige',
   christmasTree: 'sapin de Noël',
   lampOrnament: 'étoile de Noël (lampadaire)',
+  garland: 'guirlande de Noël',
   hayBaleSquare: 'botte carrée',
   woodPile: 'tas de bois',
   barn: 'grange',
@@ -198,6 +199,7 @@ export const LABEL_FAUNA = {
   bear: 'ours',
   cat: 'chat',
   dog: 'chien',
+  flamingo: 'flamant rose',
 };
 
 /** Objets qu'on ne nomme pas : ils sont l'ambiance, pas le décor. */

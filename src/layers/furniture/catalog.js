@@ -96,7 +96,7 @@ export const FURNITURE_LIMITS = {
   biomeDebris: 60,
   // Touffes de la roselière (`buildReedBelts`, reedBelts.js), sur sa portée
   // courte : un marais vu du bord de l'eau en porte quelques centaines.
-  reedBelt: 600,
+  reedBelt: 180,
   // Arbres de berge (`buildWatersideTrees`) : un rang tous les 9 m sur les
   // deux rives d'un réseau de fossés, sur la portée du mobilier.
   watersideTrees: 400,
@@ -113,6 +113,9 @@ export const FURNITURE_LIMITS = {
    * sondages de relief —, pas une matrice par image.
    */
   fauna: 420,
+  // Flamants, sous-plafond : une colonie proche ne doit pas prendre à elle
+  // seule les places animées (`FAUNA_ANIMATED_MAX`) des manades voisines.
+  flamingos: 72,
   // Chats et chiens de maison, comptés à part du reste de la faune : une
   // petite ville de plusieurs centaines de maisons ne doit pas à elle seule
   // remplir le budget `fauna` et évincer le bétail des prés voisins.
@@ -251,6 +254,7 @@ export const POINT_ITEMS = [
 
 /** Matières linéaires : une géométrie fusionnée par matière. */
 export const LINEAR_KINDS = [
+  'garland',
   'hedge',
   'vineRow',
   'lavenderRow',

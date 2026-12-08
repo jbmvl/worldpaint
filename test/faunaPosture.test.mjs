@@ -31,7 +31,13 @@ test('assise ou couchée, la bête pose ses quatre pattes au sol', () => {
       const floor = floors[name][floors[name].length - 1];
       // Deux centimètres : pas de patte qui flotte au-dessus du pré.
       assert.ok(low.front - floor < 0.02, `${kind} ${name} avant ${low.front - floor}`);
-      assert.ok(low.rear - floor < 0.02, `${kind} ${name} arrière ${low.rear - floor}`);
+      // Le flamant « assis » est sur une patte : l'autre reste repliée.
+      if (kind === 'flamingo' && name === 'sit') {
+        assert.ok(low.rear - floor > 0.3, `${kind} patte repliée ${low.rear - floor}`);
+        assert.ok(Math.abs(floor - floors.sit[0]) < 0.02, `${kind} ne s’enfonce pas`);
+      } else {
+        assert.ok(low.rear - floor < 0.02, `${kind} ${name} arrière ${low.rear - floor}`);
+      }
     }
   }
 });

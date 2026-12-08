@@ -123,6 +123,7 @@ function render() {
   const region = world.composer.landscape?.region;
   const furniture = world.composer.furniture;
   const decor = Object.fromEntries(['snowman', 'christmasTree', 'lampOrnament'].map((item) => [item, furniture?.instanced?.get(item)?.count ?? 0]));
+  Object.assign(decor, furniture?.counts?.garlands);
   return { lieu: name, decor, lng: +here.lng.toFixed(5), lat: +here.lat.toFixed(5), x: Math.round(x), z: Math.round(z),
     region: region ? { id: region.id, matrix: region.matrix, stone: region.stone, building: region.building, farming: region.farming, trees: region.trees } : null };
 }

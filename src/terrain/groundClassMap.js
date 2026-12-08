@@ -1582,6 +1582,9 @@ export class GroundClassMap {
       // la relisent après cette étape, jamais pendant.
       if (size < CLASS_PIXELS) {
         data = embedWindow(image.data, x, y, size, this._scratch.take('published', Uint8ClampedArray, CLASS_PIXELS * CLASS_PIXELS * 4));
+      } else {
+        // À pleine portée la carte publie son image : la fenêtre ne sert plus.
+        this._scratch.drop('published');
       }
       this.texture.image.data = new Uint8Array(data.buffer);
     }

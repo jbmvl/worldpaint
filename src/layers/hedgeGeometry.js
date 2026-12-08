@@ -15,6 +15,7 @@
  */
 
 import { facetJitter } from './facetJitter.js';
+import { GrowingArray } from './facetBuffers.js';
 import { pickShare } from './furniturePlacement.js';
 import { cellRandomAt, positionSeed, randomStream } from '../core/groundSeed.js';
 import { defaultTheme } from '../themes/default.js';
@@ -170,8 +171,50 @@ export function lobeCentres(path, spacing, lengthM, start) {
 const TALL_RANGE = [0.76 * 0.8 * 0.86, 1.24 * 1.14];
 
 /**
+ * Accumulateur d'un feuillage en rang (haie, vigne), au format final : un
+ * rang pèse des millions de valeurs, que des tableaux ordinaires gardent sur
+ * 8 octets chacune jusqu'à la conversion. Les tableaux naissent à la première
+ * face : une relève sans haie ne paie rien.
+ */
+export function createFoliageBuffer() {
+  return { positions: null, colors: null, indices: null };
+}
+
+/** Un triangle disjoint, d'une seule couleur. */
+export function pushFoliageTriangle(buffer, a, b, c, red, green, blue) {
+  if (!buffer.positions) {
+    buffer.positions = new GrowingArray(Float32Array);
+    buffer.colors = new GrowingArray(Float32Array);
+    buffer.indices = new GrowingArray(Uint32Array);
+  }
+  const { positions, colors, indices } = buffer;
+  positions.reserve(9);
+  colors.reserve(9);
+  indices.reserve(3);
+  const at = positions.length;
+  const p = positions.data;
+  p[at] = a[0]; p[at + 1] = a[1]; p[at + 2] = a[2];
+  p[at + 3] = b[0]; p[at + 4] = b[1]; p[at + 5] = b[2];
+  p[at + 6] = c[0]; p[at + 7] = c[1]; p[at + 8] = c[2];
+  const q = colors.data;
+  for (let k = at; k < at + 9; k += 3) { q[k] = red; q[k + 1] = green; q[k + 2] = blue; }
+  positions.length = colors.length = at + 9;
+  const vertex = at / 3;
+  const i = indices.length;
+  indices.data[i] = vertex; indices.data[i + 1] = vertex + 1; indices.data[i + 2] = vertex + 2;
+  indices.length = i + 3;
+}
+
+/** Les valeurs posées, telles que les lit `coloredProfileGeometrySteps`. */
+export function foliageView(buffer) {
+  if (!buffer.positions) return { positions: new Float32Array(0), colors: new Float32Array(0), indices: new Uint32Array(0) };
+  const view = (array) => array.data.subarray(0, array.length);
+  return { positions: view(buffer.positions), colors: view(buffer.colors), indices: view(buffer.indices) };
+}
+
+/**
  * Pose un rang de feuillage dans `buffer`, en triangles disjoints.
- * @param {{positions:number[], colors:number[], indices:number[]}} buffer
+ * @param {ReturnType<typeof createFoliageBuffer>} buffer
  * @param {Object} options
  * @param {Object} options.frame Repère local.
  * @param {Array<{x:number,z:number}>} options.path
@@ -205,7 +248,6 @@ export function appendFoliageRow(buffer, { frame, path, profile, foliage, salt, 
   const mean = [0, 1, 2].map((k) => profile.reduce((sum, point) => sum + point.color[k], 0) / profile.length);
   const swell = hedgeModulation(centres);
   const palette = hedgeTints(frame, centres, tints, salt);
-  const { positions, colors, indices } = buffer;
   // Le sol se lit une fois par lobe ; la pente vient des lobes voisins.
   const heights = centres.map((c) => sampleElevation(c.x, c.z));
 
@@ -251,12 +293,8 @@ export function appendFoliageRow(buffer, { frame, path, profile, foliage, salt, 
 
     const face = (a, b, c, height) => {
       const light = tone * (0.9 + height * 0.28 + (draw() - 0.5) * shade * 0.8);
-      const at = positions.length / 3;
-      for (const p of [a, b, c]) {
-        positions.push(p[0], p[1], p[2]);
-        for (let k = 0; k < 3; k++) colors.push(Math.min(1, leaf[k] * light * (palette ? palette[n * 3 + k] : 1)));
-      }
-      indices.push(at, at + 1, at + 2);
+      const tint = (k) => Math.min(1, leaf[k] * light * (palette ? palette[n * 3 + k] : 1));
+      pushFoliageTriangle(buffer, a, b, c, tint(0), tint(1), tint(2));
     };
 
     for (let k = 0; k < rings.length; k++) {

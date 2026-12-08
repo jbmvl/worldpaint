@@ -33,7 +33,7 @@ Bancs sans réseau, pilotables depuis la console ou par script. Règles d'emploi
   alignements), pas le bâti ni les parcelles.
 - `demo/lab/place.html?lieu=<lieu>` — un lieu réel rejoué par `createWorld`
   depuis ses tuiles enregistrées dans `demo/lab/places/<lieu>/` ;
-  `set()` rend aussi `decor` (nombre de bonshommes, sapins et étoiles posés) ;
+  `set()` rend aussi `decor` (nombre de bonshommes, sapins, étoiles, façades illuminées et traversées posés) ;
   `placeLab.set({ lng, lat | x, z, yawDeg, pitchDeg, distance, hour, word, region })`
   (`word: ['matrix', 'conifer_forest']` impose un mot comme l'afficheur, `region: 'harz'`
   une région entière au même terrain ; `&saison=automne|hiver` dans l'adresse), ou

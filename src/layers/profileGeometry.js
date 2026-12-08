@@ -5,12 +5,21 @@ import { releaseAfterUpload } from './facetBuffers.js';
 const VERTICES_PER_STEP = 2048;
 const VALUES_PER_STEP = VERTICES_PER_STEP * 3;
 
-function* copyValues(source, target, scale = 0, minimum = 0) {
+function* copyValues(source, target) {
+  for (let start = 0; start < source.length; start += VALUES_PER_STEP) {
+    const end = Math.min(source.length, start + VALUES_PER_STEP);
+    for (let i = start; i < end; i++) target[i] = source[i];
+    yield;
+  }
+}
+
+// À part de copyValues : l'écriture partagée y voit cinq types de cible et
+// devient mégamorphe sous V8, ce qui quadruple le coût de ces deux encodages.
+function* encodeValues(source, target, scale, minimum = 0) {
   for (let start = 0; start < source.length; start += VALUES_PER_STEP) {
     const end = Math.min(source.length, start + VALUES_PER_STEP);
     for (let i = start; i < end; i++) {
-      const value = scale ? Math.round(source[i] * scale) : source[i];
-      target[i] = scale ? Math.max(minimum, Math.min(scale, value)) : value;
+      target[i] = Math.max(minimum, Math.min(scale, Math.round(source[i] * scale)));
     }
     yield;
   }
@@ -105,12 +114,12 @@ export function* coloredProfileGeometrySteps(THREE, buffer, { flat = false, pack
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   if (packed) {
     const encoded = new Int8Array(normals.length);
-    yield* copyValues(normals, encoded, 127, -127);
+    yield* encodeValues(normals, encoded, 127, -127);
     geometry.setAttribute('normal', new THREE.BufferAttribute(encoded, 3, true));
   } else geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   if (colors && packed && unitColors) {
     const encoded = new Uint16Array(colors.length);
-    yield* copyValues(colors, encoded, 65535);
+    yield* encodeValues(colors, encoded, 65535);
     geometry.setAttribute('color', new THREE.BufferAttribute(encoded, 3, true));
   } else if (colors) geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   if (index) geometry.setIndex(new THREE.BufferAttribute(index, 1));

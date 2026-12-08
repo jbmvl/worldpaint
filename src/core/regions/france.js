@@ -533,6 +533,7 @@ export default {
       trees: ['ash', 'poplar', 'alder'],
       belfry: 'bellgable',
       herds: ['camargue_horse', 'camargue_bull'],
+      colonies: ['flamingo'],
     },
     {
       id: 'vallee_rhone',

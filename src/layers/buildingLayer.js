@@ -1975,6 +1975,8 @@ export class BuildingLayer {
      * @type {Array<{x:number,z:number,box:Object}>}
      */
     this.houses = [];
+    /** Façades sur rue à illuminer, publiées pour `furniture/christmasGarlands.js`. */
+    this.garlandFacades = [];
     /**
      * Centres de **tous** les bâtiments élevés, publiés pour `streetLayer`.
      *
@@ -2145,6 +2147,9 @@ export class BuildingLayer {
     const lamps = createFacetBuffer(this._lampValues);
     const labels = { positions: [], uvs: [] };
     const houses = [];
+    const garlandFacades = [];
+    const garlands = this.theme.furniture?.christmas?.garlands;
+    this._garlands = garlands && this._roadIndex ? { rule: garlands, here, out: garlandFacades } : null;
     const terraces = [];
     this._terraceSink = terraces;
     const smokes = [];
@@ -2366,6 +2371,8 @@ export class BuildingLayer {
     this.paneCount = panes;
     this.windowCount = lamps.positions.length / 9;
     this.houses = houses;
+    this.garlandFacades = garlandFacades;
+    this._garlands = null;
     this.footprints = footprints;
     this.terraces = terraces;
     this._terraceSink = null;
@@ -2607,6 +2614,24 @@ export class BuildingLayer {
     // haut de la rue enterrerait ses baies.
     const frontFloor = Math.max(...profiles[shopIndex >= 0 ? shopIndex : frontIndex].y);
     const eaves = look?.front ? shopfrontEaves(roofEaves, frontFloor, minHeight) : roofEaves;
+
+    const lit = this._garlands;
+    if (lit && box && !barn && !minHeight && properties.infill !== 'annex' && !(look?.spire || look?.dome || look?.minaret)
+      && !LANDMARK_PERSONALITIES.has(personality)
+      && Math.hypot(box.cx - lit.here.x, box.cz - lit.here.z) <= lit.rule.radiusM) {
+      // `streetIndex` n'est cherché que pour une devanture.
+      const facade = streetIndex >= 0 ? streetIndex : streetFacadeIndex(ordered, this._roadIndex);
+      if (facade >= 0) {
+        const a = ordered[facade];
+        const b = ordered[(facade + 1) % ordered.length];
+        const length = Math.hypot(b.x - a.x, b.y - a.y);
+        const floor = Math.max(...profiles[facade].y);
+        const y = Math.min(eaves - 0.2, floor + lit.rule.heightMaxM);
+        if (y - floor >= 2.2) {
+          lit.out.push({ ax: a.x, az: a.y, bx: b.x, bz: b.y, nx: (b.y - a.y) / length, nz: -(b.x - a.x) / length, y, floor });
+        }
+      }
+    }
 
     // Bandeau bas : soubassement d'ordinaire, **devanture** pour un commerce.
     // Les deux occupent la même place et ne se cumulent donc pas — une vitrine

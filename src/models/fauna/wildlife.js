@@ -1,7 +1,7 @@
 /*
  * fauna/wildlife — ce qu'on aperçoit, et qu'on n'a pas le temps de détailler.
  * --------------------------------------------------------------------------
- * Cerf, biche, renne, sanglier, renard, loup, ours.
+ * Cerf, biche, renne, sanglier, renard, loup, ours, flamant rose.
  *
  * Une bête sauvage ne se voit pas comme une vache. On la voit **une fois**,
  * de loin, souvent en lisière, souvent en train de partir. Ce qui doit être
@@ -425,5 +425,67 @@ export function bear(C) {
   });
 
   // Pas de `tail` : celle d'un ours mesure dix centimètres et ne se voit pas.
+  return k;
+}
+
+/**
+ * Flamant rose : un corps perché, le cou en S d'un seul bloc, le bec coudé.
+ *
+ * Ses deux pattes portent les codes antérieure gauche (1) et postérieure
+ * gauche (3) : au pas elles s'opposent, et la posture `sit`, qui ne plie que
+ * la seconde, le met au repos sur une patte.
+ *
+ * Le pivot du cou est bas et la tête avancée juste assez pour que le bec
+ * atteigne l'eau sous `GRAZE_MAX_RAD` : les déplacer demande de le revérifier.
+ */
+export function flamingo(C) {
+  const k = new AnimalKit(C);
+  const coat = robe(1);
+
+  k.loft({
+    sides: 6,
+    color: coat,
+    colorBelly: robe(0.85),
+    sections: [
+      { z: -0.3, y: 0.9, w: 0.03, h: 0.03 },
+      { z: -0.18, y: 0.84, w: 0.1, h: 0.1 },
+      { z: 0.0, y: 0.82, w: 0.13, h: 0.13 },
+      { z: 0.14, y: 0.8, w: 0.11, h: 0.11 },
+      { z: 0.22, y: 0.75, w: 0.065, h: 0.075 },
+      { z: 0.26, y: 0.745, w: 0.03, h: 0.035 },
+    ],
+  });
+  // Rémiges noires, au bas de l'aile repliée.
+  for (const side of [-1, 1]) {
+    k.bone({ x: side * 0.092, from: { y: 0.8, z: 0.0 }, to: { y: 0.86, z: -0.2 }, width: 0.035, depth: 0.06, widthEnd: 0.015, depthEnd: 0.02, color: C.flight });
+  }
+
+  for (const [limb, x] of [[LIMB.LEG_FRONT_LEFT, -0.055], [LIMB.LEG_REAR_LEFT, 0.055]]) {
+    k.leg({ limb, x, z: -0.02, top: 0.74, knee: 0.5, bend: -0.03, width: 0.024, widthFoot: 0.017, foot: 0.055, footHeight: 0.015, color: C.flamingoLeg, footColor: C.flamingoLeg });
+  }
+  k.pose({
+    seat: [0.8, 0],
+    sit: { pitch: 0, front: [0, 0], rear: [1.15, -2.8] },
+    lie: { pitch: 0, front: [0, 0], rear: [0, 0] },
+  });
+
+  // Le pivot est noyé dans le poitrail : tête basse, le cou ne s'en détache pas.
+  k.part(LIMB.HEAD, [0, 0.72, 0.19], (h) => {
+    const neck = [[0.72, 0.19], [0.84, 0.32], [0.98, 0.34], [1.13, 0.25], [1.27, 0.27], [1.32, 0.38]];
+    const widths = [0.055, 0.04, 0.034, 0.032, 0.032, 0.034];
+    for (let i = 1; i < neck.length; i++) {
+      const [y, z] = neck[i - 1];
+      // Chaque segment déborde sur le suivant, pour ne pas ouvrir de fente au coude.
+      const over = i < neck.length - 1 ? 0.018 / Math.hypot(neck[i][0] - y, neck[i][1] - z) : 0;
+      h.bone({ from: { y, z }, to: { y: neck[i][0] + (neck[i][0] - y) * over, z: neck[i][1] + (neck[i][1] - z) * over }, width: widths[i - 1], widthEnd: widths[i], depthEnd: widths[i], color: coat });
+    }
+    h.box({ width: 0.06, height: 0.065, depth: 0.09, y: 1.3, z: 0.4, color: coat });
+    h.bone({ from: { y: 1.335, z: 0.44 }, to: { y: 1.325, z: 0.55 }, width: 0.035, depth: 0.04, widthEnd: 0.028, depthEnd: 0.032, color: C.flamingoBill });
+    h.bone({ from: { y: 1.325, z: 0.55 }, to: { y: 1.255, z: 0.595 }, width: 0.028, depth: 0.032, widthEnd: 0.01, depthEnd: 0.01, color: C.billTip });
+    for (const side of [-1, 1]) {
+      h.box({ width: 0.012, height: 0.014, depth: 0.014, x: side * 0.032, y: 1.34, z: 0.42, color: C.eye });
+    }
+    h.muzzle([0, 1.32, 0.59]);
+  });
   return k;
 }

@@ -102,13 +102,19 @@ const VINE_TINTS = [
  * milieu ; U sur les places de plus de `uMinAreaM2`, pour une place sur `uShare`.
  *
  * Bonhomme de neige : part des maisons et des places qui en portent un. Sapin sur les places, étoile sur un lampadaire sur trois.
+ *
+ * Guirlandes (`christmasGarlands.js`) : portée, part des façades sur rue illuminées, part de celles-là aux angles garnis, hauteur maximale d'accroche.
  */
 const furniture = {
   ...defaultTheme.furniture,
   hedgeTints: HEDGE_TINTS,
   vineTints: VINE_TINTS,
   snowmen: { perHouse: 0.25, perPlot: 0.5 },
-  christmas: { lampEvery: 3, plotKinds: ['piazza', 'placette'] },
+  christmas: {
+    lampEvery: 3,
+    plotKinds: ['piazza', 'placette'],
+    garlands: { radiusM: 320, share: 0.65, cornerShare: 0.25, heightMaxM: 6, maxFacades: 450, maxSpans: 50 },
+  },
   christmasMarket: {
     minAreaM2: 1200,
     minBuildings: 16,

@@ -177,6 +177,9 @@ absents, la palette décide (`layers/townStyle.js`) :
 - **`herds`** — le troupeau propre au pays : `camargue_horse` (chevaux gris),
   `camargue_bull` (taureaux noirs). Il remplace le tirage ordinaire des prés
   en terrain doux et pâture aussi le marais (`wetland`) hors parcelle.
+- **`colonies`** — les colonies d'oiseaux : `flamingo` (flamants roses), en
+  zone humide, vasière, pré salé et bord de l'eau
+  (`buildFlamingoColonies`, `furniture/parcelFauna.js`).
 - **`waterside`** — les arbres plantés en rang sur les berges des fossés et
   canaux, dans le vocabulaire de `trees` (`pollard_ash`, frêne têtard du
   Marais poitevin ; `watersideTrees.js`).
@@ -233,6 +236,7 @@ fortress keep · crenellated
 planted  les mots de `trees`
 naturalized prickly_pear · tree_spurge · agave
 herds    camargue_horse · camargue_bull
+colonies flamingo
 waterside les mots de `trees`
 
 (*) admis, pas encore rendu par le décor.

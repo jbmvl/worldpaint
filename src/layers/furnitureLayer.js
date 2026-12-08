@@ -45,7 +45,7 @@ import {
 } from './ribbonGeometry.js';
 import {
   hedgeStyleFor,
-  appendFoliageRow, distanceAlong,
+  appendFoliageRow, createFoliageBuffer, distanceAlong, foliageView,
 } from './hedgeGeometry.js';
 import { BARREN_SURFACES } from '../terrain/surfaceClassification.js';
 import { facetJitter } from './facetJitter.js';
@@ -110,6 +110,7 @@ import { buildParcelsSteps } from './furniture/parcels.js';
 import { buildTownSquares } from './furniture/townTrees.js';
 import { buildTownPlots } from './furniture/townPlots.js';
 import { buildChristmasMarkets } from './furniture/christmasMarket.js';
+import { buildChristmasGarlands, syncGarlandGlow } from './furniture/christmasGarlands.js';
 import {
   buildVillageLandmarks,
   buildRocksSteps,
@@ -135,7 +136,7 @@ import {
 } from './furniture/pointsOfInterest.js';
 import { buildDomesticFauna } from './furniture/domesticFauna.js';
 import { buildGardenSnowmen } from './furniture/winterFurniture.js';
-import { buildOpenPastureFauna } from './furniture/parcelFauna.js';
+import { buildFlamingoColonies, buildOpenPastureFauna } from './furniture/parcelFauna.js';
 
 /*
  * Ré-exports : le mobilier reste une seule adresse vue de l'extérieur, quelle
@@ -544,7 +545,7 @@ export class FurnitureLayer {
     fabric = null,
     railIndex = null,
     places = null,
-    { areas = null, houses = null } = {}
+    { areas = null, houses = null, garlandFacades = null } = {}
   ) {
     if (this.disposed || !this.bubble?.frame || !source) return false;
 
@@ -574,7 +575,7 @@ export class FurnitureLayer {
         this.bubble.naturalElevationAtLocal(x, z, 0) * this.bubble.verticalScale;
 
       const buffers = {};
-      for (const kind of LINEAR_KINDS) buffers[kind] = createProfileBuffer();
+      for (const kind of LINEAR_KINDS) buffers[kind] = FOLIAGE_LINEAR_KINDS.has(kind) ? createFoliageBuffer() : createProfileBuffer();
       const placements = new Map();
       for (const item of POINT_ITEMS) placements.set(item, []);
 
@@ -633,10 +634,13 @@ export class FurnitureLayer {
         yield;
         yield* buildParcelsSteps(this, context, builtUp);
         yield;
+        this.counts.garlands = buildChristmasGarlands(this, buffers.garland, garlandFacades, roadIndex, here, fabric);
+        yield;
         buildDomesticFauna(this, houses);
         this.counts.snowmen = buildGardenSnowmen(this, placements, houses, here);
         yield;
         buildOpenPastureFauna(this, context, builtUp);
+        buildFlamingoColonies(this, context, builtUp);
         yield;
         buildVillageLandmarks(this, context, builtUp);
         yield;
@@ -652,7 +656,6 @@ export class FurnitureLayer {
         yield* buildRocksSteps(this, context, builtUp);
         yield;
         yield* buildBiomeDebrisSteps(this, context, builtUp);
-        yield* buildReedBeltsSteps(this, context, builtUp);
         yield;
         buildRoosts(this, context);
         yield;
@@ -673,6 +676,7 @@ export class FurnitureLayer {
         yield;
         collectWaterwayCanes(this, context, builtUp);
         placeCaneClumps(this, context);
+        yield* buildReedBeltsSteps(this, context, builtUp);
         this.counts.roadsideWild = placeRoadsideWild(this, context);
         yield;
       } catch (e) {
@@ -689,7 +693,9 @@ export class FurnitureLayer {
       placeExtraFountains(this, placements, this._extraFountains, extraSite);
 
       for (const kind of LINEAR_KINDS) {
-        yield* this._applyLinearSteps(kind, buffers[kind]);
+        const buffer = FOLIAGE_LINEAR_KINDS.has(kind) ? foliageView(buffers[kind]) : buffers[kind];
+        yield* this._applyLinearSteps(kind, buffer);
+        if (kind === 'garland') syncGarlandGlow(this);
         yield;
       }
       this.trees = [];
@@ -1582,6 +1588,7 @@ export class FurnitureLayer {
       }
     }
     for (const mesh of this.lampGlassMeshes.values()) mesh.visible = value > 0.01;
+    if (this.garlandGlow) this.garlandGlow.visible = value > 0.01;
     this.signalGlowMaterial.uniforms.uOpacity.value = 0.55 + value * 0.35;
     if (this.glowMesh) this.glowMesh.visible = value > 0.01;
     if (this.poolMesh) this.poolMesh.visible = value > 0.01;
@@ -1631,6 +1638,7 @@ export class FurnitureLayer {
       mesh.geometry.dispose();
     }
     this.linear.clear();
+    syncGarlandGlow(this);
 
     for (const mesh of [this.glowMesh, this.poolMesh, this.signalMesh, this.signalGlowMesh, this.labelMesh]) {
       if (!mesh) continue;

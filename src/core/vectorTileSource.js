@@ -5,6 +5,8 @@ import { finishGeneration } from './generationSteps.js';
  * peut partager son transport. Décodage via `@mapbox/vector-tile`, dont `toGeoJSON` rend
  * directement la géométrie en longitude/latitude. Les marges des routes et
  * bâtiments sont retirées pour ne pas construire deux fois leurs surfaces.
+ * Pendant une reconstruction du décor, chaque entité n'est décodée qu'une fois
+ * et partagée entre ses lecteurs : un lecteur ne modifie jamais ce qu'il reçoit.
  */
 
 // pbf 5 et @mapbox/vector-tile 3 sont des modules ESM à exports nommés : pas
@@ -80,6 +82,7 @@ export class VectorTileSource {
     /** @type {Map<string, Object|null>} tuiles décodées (null = indisponible) */
     this.tiles = new Map();
     this.pending = new Map();
+    this._decoded = null;
     this.disposed = false;
     this.fetchTile = fetchTile;
     this.timeoutMs = timeoutMs;
@@ -166,7 +169,18 @@ export class VectorTileSource {
    */
   forEachFeature(...args) { return finishGeneration(this.forEachFeatureSteps(...args)); }
 
+  /**
+   * Le temps d'une reconstruction du décor, chaque entité n'est décodée
+   * qu'une fois : une dizaine de lecteurs parcourent les mêmes couches.
+   * `endPass` rend la mémoire, rien ne survit à la passe. Les géométries et
+   * propriétés sont alors partagées entre lecteurs : aucun ne doit les modifier.
+   */
+  beginPass() { this._decoded = new Map(); }
+
+  endPass() { this._decoded = null; }
+
   *forEachFeatureSteps(sourceLayer, tiles, callback, keep = null) {
+    const clipped = sourceLayer === 'transportation' || sourceLayer === 'building';
     for (const { x, y } of tiles) {
       const entry = this.tiles.get(tileKey(this.zoom, x, y));
       if (!entry) continue;
@@ -176,21 +190,33 @@ export class VectorTileSource {
       // Une seule emprise par tuile : la recalculer par entité coûterait deux
       // projections inverses sur des milliers d'appels.
       const bounds = tileBounds(entry.x, entry.y, entry.z);
+      const slots = this._decoded ? decodedSlots(this._decoded, entry, sourceLayer, layer.length) : null;
 
       for (let i = 0; i < layer.length; i++) {
         yield;
-        let geojson;
-        try {
-          const feature = layer.feature(i);
-          if (keep && !keep(feature.properties || {})) continue;
-          geojson = feature.toGeoJSON(entry.x, entry.y, entry.z);
-        } catch (e) {
-          continue;
-        }
-        if (!geojson?.geometry) continue;
-        const geometry = sourceLayer === 'transportation' || sourceLayer === 'building'
-          ? geometryInTile(geojson.geometry, bounds) : geojson.geometry;
-        if (geometry) callback(geometry, geojson.properties || {}, bounds);
+        let record = slots?.[i];
+        if (!record) {
+          let feature;
+          try {
+            feature = layer.feature(i);
+          } catch (e) {
+            continue;
+          }
+          const tags = feature.properties || {};
+          if (keep && !keep(tags)) continue;
+          let geojson = null;
+          try {
+            geojson = feature.toGeoJSON(entry.x, entry.y, entry.z);
+          } catch (e) { /* entité illisible : écartée */ }
+          const geometry = geojson?.geometry
+            ? (clipped ? geometryInTile(geojson.geometry, bounds) : geojson.geometry)
+            : null;
+          record = { tags, properties: geojson?.properties || tags, geometry };
+          // Seules les entités décodées sont gardées : celles qu'un filtre
+          // écarte sont des milliers en ville, et les retenir coûte plus que les relire.
+          if (slots) slots[i] = record;
+        } else if (keep && !keep(record.tags)) continue;
+        if (record.geometry) callback(record.geometry, record.properties, bounds);
       }
     }
   }
@@ -210,8 +236,17 @@ export class VectorTileSource {
 
   dispose() {
     this.disposed = true;
+    this._decoded = null;
     this._abort.abort();
     this.tiles.clear();
     this.pending.clear();
   }
+}
+
+function decodedSlots(decoded, entry, sourceLayer, length) {
+  let layers = decoded.get(entry);
+  if (!layers) decoded.set(entry, layers = new Map());
+  let slots = layers.get(sourceLayer);
+  if (!slots) layers.set(sourceLayer, slots = new Array(length));
+  return slots;
 }

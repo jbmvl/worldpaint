@@ -861,7 +861,7 @@ export const STONE_LOOK = {
  *   écartent au lieu de sortir de l'eau, et la bordent en plus haut et plus
  *   dense sur les derniers mètres avant la flaque (`poolEdgeGain`).
  * - `reedBelt` : force, de 0 à 1, de la roselière peinte autour de ces flaques
- *   (`terrain.reedBelt`) et semée en touffes (`reedClump`). Absente : aucune.
+ *   (`terrain.reedBelt`) et semée de cannes (`caneClump`). Absente : aucune.
  * - `macro` : multiplicateur de l'amplitude de la variation macro du terrain
  *   (`terrainMaterial`), défaut 1 — un stade tondu n'est pas aussi marbré
  *   qu'une tourbière ; `macroNear` : plancher de sa rampe de distance, défaut
@@ -1865,6 +1865,10 @@ export const FAUNA_COLORS = {
   beak: srgb('#c9a13f'), // bec et pattes, la même corne jaune
   udder: srgb('#d3a49d'),
   mane: srgb('#3a322a'), // crins : crinière et queue du cheval
+  flamingoLeg: srgb('#d98a95'),
+  flamingoBill: srgb('#e8c3c0'),
+  billTip: srgb('#1c1a1a'),
+  flight: srgb('#1e1c1c'), // rémiges noires du flamant
 };
 
 /**
@@ -1897,6 +1901,7 @@ export const FAUNA_COATS = mapCoats({
   camargueHorse: ['#dcd8cf', '#d2cec5', '#e4e0d8', '#bcb7ad'],
   camargueBull: ['#1f1b18', '#29231f', '#1a1715'],
   chicken: ['#c9c2b4', '#a5714a', '#8d5a45', '#d8d2c4', '#4a423a'],
+  flamingo: ['#f0b7b5', '#eaa8a8', '#f3c6c0', '#e79c9c'],
 
   // Le fauve du cervidé change avec la saison : roux l'été, gris l'hiver.
   deer: ['#a5714a', '#a5714a', '#8f6a4c', '#7f6e5c'],
@@ -1959,6 +1964,12 @@ export const FURNITURE_COLORS = {
   chaletRoofC: srgb('#4a5560'),
   chaletCloth: srgb('#b8423a'),
   garland: srgb('#ffd58a'),
+  garlandRed: srgb('#ff3b30'),
+  garlandYellow: srgb('#ffc61a'),
+  garlandGreen: srgb('#2fd15a'),
+  garlandBlue: srgb('#2f8bff'),
+  garlandPink: srgb('#ff4fc3'),
+  garlandWire: srgb('#1d2320'),
   water: srgb('#4d6b78'),
   corrugated: srgb('#8f9498'),
   hide: srgb('#e4ded4'),

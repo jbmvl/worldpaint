@@ -858,7 +858,7 @@ maille de 240 m.
 
 La **roselière** (`furniture/reedBelts.js`) borde l'eau des marais : sur les
 matières qui portent `reedBelt` (`wetland`), grille de 3 m sur 220 m, une
-maille prend jusqu'à trois `reedClump` quand l'eau OSM est à 3,5 m ou quand
+maille prend une canne de rivage (`caneClump`) quand l'eau OSM est à 3,5 m ou quand
 elle tombe dans la bande que le shader peint autour des flaques
 (`reedBeltShareAt`, même bruit). Plus loin de l'eau, la prairie humide n'a que
 les joncs épars de `BIOME_DEBRIS`. Plafond `reedBelt`.
@@ -995,9 +995,18 @@ raison, alors que c'est justement le paysage où le mouton fait le décor.
 plutôt que dans un contour — un petit carré de dispersion en tient lieu, sans
 prétendre à une clôture.
 
+Les bêtes se regardent depuis la route. Hors parcelle, un groupe est ramené au
+bord de la chaussée la plus proche (150 m au plus) et n'existe pas sans elle ;
+dans une parcelle, troupeau et gibier se tiennent au premier point du contour
+face à la route, cherchée jusqu'à 250 m du centre (`roadwardFocus`).
+
 | Contenu | Condition | Densité |
 | --- | --- | --- |
-| troupeau hors parcelle | `heath`, `saltmarsh`, `alpine` ; `wetland` dans un pays à `herds` | 0,06 groupe/ha, 2 à 4 têtes |
+| troupeau hors parcelle | `heath`, `saltmarsh`, `alpine` ; `wetland` dans un pays à `herds` | 0,06 groupe/ha, 2 à 4 têtes ; dans un pays à `herds`, en `wetland` et `saltmarsh` (manade) : 0,2 groupe/ha, 4 à 8 têtes |
+| colonie de flamants | `wetland`, `mud`, `saltmarsh`, bord de l'eau (10 m), dans un pays à `colonies` ; ramenée au bord de la route la plus proche (150 m au plus, à plus de 22 m d’elle) ; sans route à portée, pas de colonie | une maille de 120 m sur quatre, 8 à 20 têtes, 72 au plus |
+
+Les flamants ont leur sous-plafond (`FURNITURE_LIMITS.flamingos`) pour qu'une
+colonie proche ne prenne pas les places animées des manades.
 
 Un pays qui nomme ses troupeaux (`region.herds`) les pose à la place du tirage
 ordinaire : chevaux gris et taureaux noirs en Camargue (robes `camargueHorse`,
@@ -1080,6 +1089,18 @@ Posés seulement quand le thème les règle (`theme.furniture.snowmen` et
   d'un cercle de 3,5 m ; avec ou sans neige. Guirlande et étoile allumées la nuit.
 - **Étoile de lampadaire** (`lampOrnament`) : un lampadaire de rue de l'habitat sur
   `christmas.lampEvery`, tiré sur sa position ; allumée la nuit.
+- **Guirlandes de façade** (`furniture/christmasGarlands.js`, réglage
+  `christmas.garlands`) : ampoules de cinq couleurs en festons sous l'égout (au
+  plus haut à `heightMaxM` du sol) de la façade sur rue d'une part des bâtiments
+  (`share`), descendues aux deux angles pour certains (`cornerShare`). Ni les
+  monuments (église, château, rempart, ruine, mosquée) ni les granges.
+- **Traversées de rue** : un câble d'ampoules entre deux façades qui se font face
+  de part et d'autre d'une chaussée (4 à 22 m, 3,8 m de hauteur libre), portant
+  étoile, flocon, sapin ou cloche ; au moins 14 m entre deux traversées, et
+  aucune dont le câble passerait à travers un bâtiment.
+
+Les guirlandes sont une seule géométrie, rallumée la nuit par un second maillage
+qui la partage.
 
 Le feu nocturne passe par la surcouche de verre des lampadaires (`LAMP_GLASS`,
 `furnitureLayer.setNight`) : même géométrie, additive, sans lumière three.js.

@@ -434,6 +434,7 @@ import {
 import { facetJitter } from '../src/layers/facetJitter.js';
 import {
   FLAT_SHADED_LINEAR_KINDS,
+  FOLIAGE_LINEAR_KINDS,
   DRY_STONE_WALL_SAMPLE_M,
   BIOME_DEBRIS,
 } from '../src/layers/furniture/catalog.js';
@@ -464,6 +465,7 @@ import {
   placeFauna,
   crossingAt,
   buildOpenPastureFauna,
+  buildFlamingoColonies,
   OPEN_PASTURE_KINDS,
   OPEN_PASTURE_PER_HA,
   OPEN_PASTURE_GROUP,
@@ -472,6 +474,8 @@ import {
   HEDGE_STYLES,
   HEDGE_SAMPLE_M,
   appendFoliageRow,
+  createFoliageBuffer,
+  foliageView,
   distanceAlong,
   hedgeModulation,
   hedgeFacets,
@@ -3711,7 +3715,7 @@ function roadsideHarness({ profile = 'minor', here = { x: 200, z: 0 } } = {}) {
   }));
 
   const buffers = {};
-  for (const kind of LINEAR_KINDS) buffers[kind] = createProfileBuffer();
+  for (const kind of LINEAR_KINDS) buffers[kind] = FOLIAGE_LINEAR_KINDS.has(kind) ? createFoliageBuffer() : createProfileBuffer();
   const placements = new Map();
   for (const item of POINT_ITEMS) placements.set(item, []);
 
@@ -3747,7 +3751,7 @@ function rockCutHarness({ rise = 4, slope = 0.35, cutBench = ROAD_CUT_M } = {}) 
   }));
 
   const buffers = {};
-  for (const kind of LINEAR_KINDS) buffers[kind] = createProfileBuffer();
+  for (const kind of LINEAR_KINDS) buffers[kind] = FOLIAGE_LINEAR_KINDS.has(kind) ? createFoliageBuffer() : createProfileBuffer();
   const context = { buffers, sampleElevation, rawElevation, cutBench, here: { x: 100, z: 0 } };
   const segment = { path, platform, halfWidth: 2.5, profile: 'minor' };
   return { layer, context, segment, rowsInfo, buffers, deck, cutBench, rawElevation, sampleElevation };
@@ -4093,7 +4097,7 @@ test('le mobilier de bord de route se pose sans variable libre', () => {
     buildRoadsideContext(layer, { ...context, here: { x: 200, z } }, shifted, moved, []);
 
     verges += layer.verges.size;
-    hedgeTriangles += buffers.hedge.indices.length / 3;
+    hedgeTriangles += foliageView(buffers.hedge).indices.length / 3;
     for (const list of placements.values()) points += list.length;
   }
 
@@ -4152,13 +4156,13 @@ test('un bois interrompt l’alignement au lieu de l’effacer selon d’où l�
 });
 
 const rangDeHaie = (frame, path, options = {}) => {
-  const buffer = createProfileBuffer();
+  const buffer = createFoliageBuffer();
   const style = HEDGE_STYLES.hedge;
   appendFoliageRow(buffer, {
     frame, path, foliage: style.foliage, salt: style.salt,
     profile: FURNITURE_SPECS.profiles.hedge, sampleElevation: () => 0, ...options,
   });
-  return buffer;
+  return foliageView(buffer);
 };
 
 test('une haie tronquée par la portée ne fait pas glisser ses lobes', () => {
@@ -4174,7 +4178,7 @@ test('une haie tronquée par la portée ne fait pas glisser ses lobes', () => {
   const inner = (positions) => {
     const kept = [];
     for (let i = 0; i < positions.length; i += 3) {
-      if (positions[i] > from + 6 && positions[i] < 50) kept.push(positions.slice(i, i + 3).map((v) => v.toFixed(4)).join());
+      if (positions[i] > from + 6 && positions[i] < 50) kept.push(Array.from(positions.slice(i, i + 3), (v) => v.toFixed(4)).join());
     }
     return kept;
   };
@@ -5058,11 +5062,11 @@ test('un membre tourne autour de son attache, jamais autour du sol', () => {
   }
 });
 
-test('les quadrupèdes ont bien quatre pattes, et la poule deux', () => {
+test('les quadrupèdes ont bien quatre pattes, la poule et le flamant deux', () => {
   for (const kind of FAUNA_KINDS) {
     const kit = FAUNA_BUILDERS[kind](defaultTheme.fauna.colors);
     const legs = LEGS.filter((limb) => limbVertices(kit, limb).length > 0);
-    const expected = kind === 'chicken' ? 2 : 4;
+    const expected = kind === 'chicken' || kind === 'flamingo' ? 2 : 4;
     assert.equal(legs.length, expected, `${kind} : ${expected} pattes`);
   }
 });
@@ -5484,7 +5488,7 @@ test('le bond ne concerne que les espèces qui bondissent, et seulement lancées
   // C'est le nombre qui décide de tout : une espèce qui trotte ne bondit
   // jamais, une espèce qui bondit ne le fait qu'une fois lancée.
   const bondissent = ['goat', 'deer', 'doe', 'reindeer', 'fox'];
-  const trottinent = ['chicken', 'wolf', 'cat', 'dog', 'bear'];
+  const trottinent = ['chicken', 'wolf', 'cat', 'dog', 'bear', 'flamingo'];
   const galopent = ['cow', 'sheep', 'horse', 'donkey', 'boar'];
   for (const kind of galopent) {
     const spec = FAUNA_SPECIES[kind];
@@ -9600,7 +9604,7 @@ test('la roselière borde l’eau du marais et laisse la prairie humide nue', ()
   assert.ok(first.placed.length > 50, `une roselière, pas trois tiges (${first.placed.length})`);
   assert.equal(first.counts.reedBelt, first.placed.length);
   for (const entry of first.placed) {
-    assert.equal(entry.item, 'reedClump');
+    assert.equal(entry.item, 'caneClump');
     assert.ok(entry.x <= 40, 'jamais dans l’eau');
   }
   // Le rivage OSM porte sa bande : plusieurs touffes à moins de 5 m de l'eau.
@@ -11841,6 +11845,66 @@ test('le vivant hors parcelle est déterministe, et partage le plafond de la fau
   }
   buildOpenPastureFauna(full, { here }, null);
   assert.equal(full.fauna.length, FURNITURE_LIMITS.fauna, 'un plafond déjà plein ne déborde pas');
+});
+
+test('en pays de manades, le marais porte nettement plus de bêtes qu’une lande', () => {
+  const sow = (surface) => {
+    const { layer } = farmsteadPlacementHarness();
+    layer.counts = {};
+    layer.region = { herds: ['camargue_horse', 'camargue_bull'] };
+    layer.groundClass = { surfaceAt: () => surface };
+    buildOpenPastureFauna(layer, { here: { x: 20000, z: 8000 } }, null);
+    return layer.fauna;
+  };
+
+  const marsh = sow('wetland');
+  assert.ok(marsh.length > 2 * sow('heath').length, `${marsh.length}`);
+  assert.deepEqual([...new Set(marsh.map((a) => a.kind))].sort(), ['cow', 'horse']);
+});
+
+test('les flamants : seulement dans un pays à colonies, en zone humide, sous leur plafond', () => {
+  const sow = (colonies, surface) => {
+    const { layer } = farmsteadPlacementHarness();
+    layer.counts = {};
+    layer.region = colonies ? { colonies } : {};
+    layer.groundClass = { surfaceAt: () => surface };
+    buildFlamingoColonies(layer, { here: { x: 20000, z: 8000 } }, null);
+    return layer.fauna.map((a) => ({ kind: a.kind, x: a.x, z: a.z }));
+  };
+
+  assert.deepEqual(sow(null, 'wetland'), [], 'sans colonies, rien');
+  assert.deepEqual(sow(['flamingo'], 'grass'), [], 'hors zone humide, rien');
+  assert.deepEqual(sow(['flamingo'], 'water'), [], 'au large, rien');
+  const birds = sow(['flamingo'], 'wetland');
+  assert.ok(birds.length > 0 && birds.length <= FURNITURE_LIMITS.flamingos, `${birds.length}`);
+  assert.ok(birds.every((b) => b.kind === 'flamingo'));
+  assert.deepEqual(sow(['flamingo'], 'wetland'), birds, 'même lieu, même semis');
+});
+
+test('hors parcelle, flamants et manades se tiennent près de la route', () => {
+  const roadZ = 8000;
+  const sow = (build, region) => {
+    const { layer } = farmsteadPlacementHarness();
+    layer.counts = {};
+    layer.region = region;
+    layer.groundClass = { surfaceAt: () => 'wetland' };
+    layer._roadIndex = {
+      nearestWithin: (x, z, radius) =>
+        Math.abs(z - roadZ) <= radius ? { x, z: roadZ, segment: { halfWidth: 3 } } : null,
+    };
+    layer._onRoad = (x, z) => Math.abs(z - roadZ) <= 3;
+    build(layer, { here: { x: 20000, z: roadZ } }, null);
+    return layer.fauna;
+  };
+
+  for (const animals of [
+    sow(buildFlamingoColonies, { colonies: ['flamingo'] }),
+    sow(buildOpenPastureFauna, { herds: ['camargue_horse'] }),
+  ]) {
+    assert.ok(animals.length > 0);
+    const furthest = Math.max(...animals.map((a) => Math.abs(a.z - roadZ)));
+    assert.ok(furthest <= 50, `${furthest}`);
+  }
 });
 
 test('OPEN_PASTURE_PER_HA reste dans l’écart voulu : rare, jamais absent', () => {

@@ -2,7 +2,8 @@
  * parcelFauna — qui vit dans une parcelle : le troupeau d'une pâture, le
  * gibier ou le carnassier d'un bois — et qui vit hors parcelle, sur les
  * grandes matières ouvertes (lande, pré salé, estive) qu'aucun contour ne
- * ferme (`buildOpenPastureFauna`).
+ * ferme (`buildOpenPastureFauna`), et les colonies de flamants des zones
+ * humides (`buildFlamingoColonies`).
  *
  * C'est le seul point où le mobilier et le vivant se touchent, et la frontière
  * y est nette : ici on décide de **ce qui existe** — cette espèce, à cet
@@ -49,13 +50,21 @@ export const HERD_EMPTY_ODDS = 0.12;
  * Le semis reste déterministe : la route la plus proche du centroïde d'une
  * parcelle ne dépend ni de l'ordre de parcours ni de l'observateur.
  */
-export const ROADWARD_REACH_M = 55;
+export const ROADWARD_REACH_M = 250;
 
 /**
  * Distance à laquelle un groupe adossé à une route se tient de sa rive, en
  * mètres. Assez pour ne pas paître sur l'accotement, assez peu pour être vu.
  */
 export const ROADWARD_STANDOFF_M = 11;
+
+/** Pas de la remontée depuis la rive à la recherche d'un point d'accueil. */
+const ROADWARD_STEP_M = 6;
+
+/** Hors parcelle : distance d'où un groupe est ramené vers une route, en mètres. */
+export const ROADSIDE_PULL_M = 150;
+/** Hors parcelle : profondeur, au-delà du retrait, où chercher un sol qui convienne. */
+export const ROADSIDE_DEPTH_M = 36;
 
 /**
  * Demi-côté de la boîte où se sème un groupe adossé à une route, en mètres.
@@ -174,15 +183,13 @@ export function placeForestGame(layer, ring, centre, variant, hectares) {
  *
  * Le calcul part du centroïde et non d'un tirage : c'est ce qui garantit que
  * la même parcelle rend le même point d'ancrage à chaque reconstruction. Il
- * s'écarte de la rive de `ROADWARD_STANDOFF_M` **vers le centroïde**, parce
- * qu'une route qui longe une parcelle la borde par un côté : le point qui
- * lui fait face, décalé vers l'intérieur, est dans la parcelle.
+ * s'écarte de la rive d'au moins `ROADWARD_STANDOFF_M` **vers le centroïde**,
+ * et s'arrête au premier point qui tombe dans la parcelle.
  *
  * Rend `null` — et le semis reprend son tirage libre — dans les trois cas où
  * l'ancrage n'aurait pas de sens : aucune route à portée, une route qui
- * passe pile sur le centroïde (aucune direction à suivre), un point qui
- * retombe hors de la parcelle (une parcelle en croissant, une route qui la
- * coupe en biais).
+ * passe pile sur le centroïde (aucune direction à suivre), aucun point de la
+ * parcelle entre la route et lui (une parcelle en croissant).
  *
  * Comme `crossingAt`, la réponse dépend de ce que l'index des chaussées
  * couvre : une parcelle collée au bord du bloc de tuiles pourrait ne pas
@@ -203,8 +210,11 @@ export function roadwardFocus(layer, ring, centre) {
   if (away < 1e-3) return null;
 
   const standoff = hit.segment.halfWidth + ROADWARD_STANDOFF_M;
-  const focus = { x: hit.x + (dx / away) * standoff, z: hit.z + (dz / away) * standoff };
-  return pointInRing(ring, focus.x, focus.z) ? focus : null;
+  for (let d = standoff; d <= Math.max(standoff, away); d += ROADWARD_STEP_M) {
+    const focus = { x: hit.x + (dx / away) * d, z: hit.z + (dz / away) * d };
+    if (pointInRing(ring, focus.x, focus.z)) return focus;
+  }
+  return null;
 }
 
 /**
@@ -322,6 +332,9 @@ export const OPEN_PASTURE_KINDS = new Set(['heath', 'saltmarsh', 'alpine']);
  * reste vide de bétail.
  */
 export const HERD_MARSH_KINDS = new Set(['wetland']);
+/** La manade en marais ou en pré salé : un élevage, plus dense que les bêtes éparses d'une lande. */
+export const MANADE_PER_HA = 0.2;
+export const MANADE_GROUP = [4, 8];
 
 /** Portée du semis, en mètres — plus courte que celle du mobilier ordinaire (voir `buildBiomeDebris`). */
 export const OPEN_PASTURE_RADIUS_M = 400;
@@ -356,6 +369,28 @@ function grazingSquare(x, z, half) {
 }
 
 /**
+ * Hors parcelle, rien ne retient un groupe là où la maille l'a tiré : il est
+ * ramené au bord de la route la plus proche, au premier sol qui lui convient.
+ * Sans route à portée il n'existe pas ; sans index des chaussées, il reste sur
+ * place.
+ */
+function roadsideSpot(layer, x, z, standoff, accepts) {
+  if (!layer._roadIndex) return accepts(x, z) ? { x, z } : null;
+  const hit = layer._roadIndex.nearestWithin(x, z, ROADSIDE_PULL_M);
+  if (!hit) return null;
+  const away = Math.hypot(x - hit.x, z - hit.z);
+  if (away < 1e-3) return null;
+
+  const from = hit.segment.halfWidth + standoff;
+  for (let d = from; d <= from + ROADSIDE_DEPTH_M; d += ROADWARD_STEP_M) {
+    const px = hit.x + ((x - hit.x) / away) * d;
+    const pz = hit.z + ((z - hit.z) / away) * d;
+    if (accepts(px, pz)) return { x: px, z: pz };
+  }
+  return null;
+}
+
+/**
  * Vivant hors parcelle : les mêmes troupeaux qu'une pâture close, mais posés
  * sur une grille ancrée au monde plutôt que dans un contour — lande, pré
  * salé, estive n'ont pas de clôture, et restaient vides pour cette seule
@@ -364,7 +399,7 @@ function grazingSquare(x, z, half) {
  *
  * Réutilise `placeHerd` tel quel — choix de l'espèce (`herdFor`), tirage du
  * vide (`HERD_EMPTY_ODDS`), ancrage à la route la plus proche
- * (`roadwardFocus`) — sur un petit carré de dispersion (`grazingSquare`) qui
+ * (`roadsideSpot`, `roadwardFocus`) — sur un petit carré de dispersion (`grazingSquare`) qui
  * tient lieu du contour de parcelle qu'il n'y a pas. Le plafond est
  * `FURNITURE_LIMITS.fauna`, **partagé** avec le bétail de parcelle et le
  * gibier : un mouton de lande peut évincer une vache de pré si le budget est
@@ -390,23 +425,90 @@ export function buildOpenPastureFauna(layer, context, builtUp) {
     const px = x + (randomAt(frame, x, z, 491) - 0.5) * step * 0.8;
     const pz = z + (randomAt(frame, x, z, 499) - 0.5) * step * 0.8;
     if (Math.hypot(px - here.x, pz - here.z) > radius) continue;
-    if (pointInAreas(builtUp, px, pz)) continue;
-    if (layer._onRoad(px, pz)) continue;
+    let kind = null;
+    const spot = roadsideSpot(layer, px, pz, ROADWARD_STANDOFF_M, (sx, sz) => {
+      if (pointInAreas(builtUp, sx, sz) || layer._onRoad(sx, sz)) return false;
+      kind = layer.groundClass.surfaceAt?.(sx, sz);
+      return OPEN_PASTURE_KINDS.has(kind) || (marshHerds && HERD_MARSH_KINDS.has(kind));
+    });
+    if (!spot) continue;
 
-    const kind = layer.groundClass.surfaceAt?.(px, pz);
-    if (!kind || !(OPEN_PASTURE_KINDS.has(kind) || (marshHerds && HERD_MARSH_KINDS.has(kind)))) continue;
-
+    const manade = marshHerds && (kind === 'saltmarsh' || HERD_MARSH_KINDS.has(kind));
     // La rareté du semis, avant tout tirage propre à `placeHerd` : une
     // maille qualifiée sur beaucoup ne pose rien, et c'est voulu.
-    if (randomAt(frame, px, pz, 503) > cellHa * OPEN_PASTURE_PER_HA) continue;
+    if (randomAt(frame, px, pz, 503) > cellHa * (manade ? MANADE_PER_HA : OPEN_PASTURE_PER_HA)) continue;
 
     const variant = randomAt(frame, px, pz, 509);
-    const steepness = layer._steepnessAt(px, pz);
+    const steepness = layer._steepnessAt(spot.x, spot.z);
     const sizeDraw = randomAt(frame, px, pz, 521);
-    const count = OPEN_PASTURE_GROUP[0] + Math.floor(sizeDraw * (OPEN_PASTURE_GROUP[1] - OPEN_PASTURE_GROUP[0] + 1));
+    const [min, max] = manade ? MANADE_GROUP : OPEN_PASTURE_GROUP;
+    const count = min + Math.floor(sizeDraw * (max - min + 1));
 
-    const ring = grazingSquare(px, pz, OPEN_PASTURE_HALF_M);
-    if (placeHerd(layer, ring, { x: px, z: pz }, variant, steepness, count) > 0) placed++;
+    const ring = grazingSquare(spot.x, spot.z, OPEN_PASTURE_HALF_M);
+    if (placeHerd(layer, ring, spot, variant, steepness, count) > 0) placed++;
   }
   layer.counts.openPasture = placed;
+}
+
+// --- Les colonies ------------------------------------------------------------
+
+export const FLAMINGO_RADIUS_M = 400;
+export const FLAMINGO_CELL_M = 120;
+/** Part des mailles de zone humide qu'une colonie occupe. */
+export const FLAMINGO_ODDS = 0.25;
+export const FLAMINGO_GROUP = [8, 20];
+/** Demi-côté du carré où une colonie se tient. */
+export const FLAMINGO_HALF_M = 10;
+/** Retrait d'une colonie depuis la rive : juste au-delà de la portée de traversée. */
+const FLAMINGO_STANDOFF_M = CROSS_REACH_M + 4;
+const FLAMINGO_SURFACES = new Set(['wetland', 'mud', 'saltmarsh']);
+// OSM ne donne pas de profondeur : l'eau n'est admise qu'à cette distance du bord.
+const FLAMINGO_SHORE_M = 10;
+
+function flamingoGround(layer, x, z) {
+  const kind = layer.groundClass.surfaceAt?.(x, z);
+  if (FLAMINGO_SURFACES.has(kind)) return true;
+  if (kind !== 'water') return false;
+  return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => {
+    const next = layer.groundClass.surfaceAt(x + dx * FLAMINGO_SHORE_M, z + dz * FLAMINGO_SHORE_M);
+    return Boolean(next) && next !== 'water';
+  });
+}
+
+/**
+ * Colonies serrées de flamants, dans les pays qui en déclarent (`colonies`),
+ * sur la même grille ancrée au monde que le vivant hors parcelle, et ramenées
+ * comme lui au bord de la route. Une bête n'est posée qu'hors de portée de
+ * traversée.
+ */
+export function buildFlamingoColonies(layer, context, builtUp) {
+  if (!layer.region?.colonies?.includes('flamingo') || !layer.groundClass) return;
+  const { frame } = layer.bubble;
+  const { here } = context;
+  const radius = reachedRadius(FLAMINGO_RADIUS_M, layer.bubble);
+  const step = FLAMINGO_CELL_M;
+  let placed = 0;
+
+  for (const { x, z } of worldCellsAround(frame, here, radius, step)) {
+    if (placed >= FURNITURE_LIMITS.flamingos || layer.fauna.length >= FURNITURE_LIMITS.fauna) break;
+
+    const px = x + (randomAt(frame, x, z, 541) - 0.5) * step * 0.8;
+    const pz = z + (randomAt(frame, x, z, 547) - 0.5) * step * 0.8;
+    if (Math.hypot(px - here.x, pz - here.z) > radius) continue;
+    if (randomAt(frame, px, pz, 557) >= FLAMINGO_ODDS) continue;
+    const spot = roadsideSpot(layer, px, pz, FLAMINGO_STANDOFF_M, (sx, sz) =>
+      !pointInAreas(builtUp, sx, sz) && flamingoGround(layer, sx, sz) && !crossingAt(layer, sx, sz));
+    if (!spot) continue;
+
+    const [min, max] = FLAMINGO_GROUP;
+    const count = min + Math.floor(randomAt(frame, px, pz, 563) * (max - min + 1));
+    const ring = grazingSquare(spot.x, spot.z, FLAMINGO_HALF_M);
+    for (const bird of scatterInRing(ring, count, positionSeed(frame, px, pz, 569), { cluster: 0.6, focus: spot })) {
+      if (placed >= FURNITURE_LIMITS.flamingos) break;
+      if (!flamingoGround(layer, bird.x, bird.z) || layer._onRoad(bird.x, bird.z)) continue;
+      if (crossingAt(layer, bird.x, bird.z)) continue;
+      placed += placeFauna(layer, 'flamingo', { x: bird.x, z: bird.z, ring, scale: 0.9 + bird.variant * 0.2 });
+    }
+  }
+  layer.counts.flamingos = placed;
 }

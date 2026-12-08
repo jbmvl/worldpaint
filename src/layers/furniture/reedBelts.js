@@ -1,5 +1,5 @@
 /*
- * reedBelts — la roselière : des touffes serrées au bord de l'eau d'un marais,
+ * reedBelts — la roselière : des cannes de rivage au bord de l'eau d'un marais,
  * là où le shader du sol peint la même bande (`reedBelt` dans `SURFACE_LOOK`).
  *
  * Deux bords portent des roseaux : celui des flaques que le shader découpe
@@ -27,8 +27,6 @@ export const REED_BELT_RADIUS_M = 220;
 export const REED_BELT_CELL_M = 3;
 /** Distance, en mètres, à laquelle on sonde l'eau OSM autour d'un point. */
 export const REED_SHORE_PROBE_M = 3.5;
-/** Touffes d'une maille pleine : un massif, pas un piquet. */
-const REED_CLUMPS_PER_CELL = 3;
 const SHORE_PROBES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 export function buildReedBelts(layer, context, builtUp) {
@@ -61,20 +59,18 @@ export function* buildReedBeltsSteps(layer, context, builtUp) {
     if (share <= 0 || randomAt(frame, cx, cz, 701) >= share) continue;
     if (pointInAreas(builtUp, cx, cz) || layer._onRoad(cx, cz)) continue;
 
-    for (let i = 0; i < REED_CLUMPS_PER_CELL && placed < FURNITURE_LIMITS.reedBelt; i++) {
-      const px = cx + (randomAt(frame, cx, cz, 703 + i) - 0.5) * step;
-      const pz = cz + (randomAt(frame, cx, cz, 707 + i) - 0.5) * step;
-      if (layer._onWater(px, pz)) continue;
-      const scale = 1 + randomAt(frame, px, pz, 711) * 0.6;
-      const done = layer._place(placements, 'reedClump', {
-        x: px,
-        z: pz,
-        yaw: randomAt(frame, px, pz, 713) * Math.PI * 2,
-        scale,
-        limit: FURNITURE_LIMITS.reedBelt,
-      });
-      if (done) placed++;
-    }
+    const px = cx + (randomAt(frame, cx, cz, 703) - 0.5) * step;
+    const pz = cz + (randomAt(frame, cx, cz, 707) - 0.5) * step;
+    if (layer._onWater(px, pz)) continue;
+    // La liste est partagée avec les massifs de canne : seul `reedBelt` plafonne ici.
+    const done = layer._place(placements, 'caneClump', {
+      x: px,
+      z: pz,
+      yaw: randomAt(frame, px, pz, 713) * Math.PI * 2,
+      scale: 0.8 + randomAt(frame, px, pz, 711) * 0.35,
+      limit: Infinity,
+    });
+    if (done) placed++;
   }
   layer.counts.reedBelt = placed;
 }

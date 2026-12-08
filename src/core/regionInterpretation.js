@@ -378,6 +378,11 @@ export const VOCABULARIES = Object.freeze({
   trees: TREE_KINDS,
 });
 
+/** Les colonies d'oiseaux d'un pays, posées en zone humide (`buildFlamingoColonies`). */
+export const COLONY_KINDS = Object.freeze({
+  flamingo: { item: 'flamingo' },
+});
+
 /**
  * Les vocabulaires des champs facultatifs du bâti. Absent, le champ laisse ce
  * que la palette décide ; `townStoreys`, deux nombres, n'est pas un mot.
@@ -397,6 +402,7 @@ export const OPTIONAL_VOCABULARIES = Object.freeze({
   naturalized: NATURALIZED_KINDS,
   // Les troupeaux qui font le pays, à la place du tirage ordinaire.
   herds: HERD_KINDS,
+  colonies: COLONY_KINDS,
   // Les arbres plantés en rang sur les berges (`buildWatersideTrees`).
   waterside: TREE_KINDS,
 });
@@ -404,7 +410,7 @@ export const OPTIONAL_VOCABULARIES = Object.freeze({
 const ALL_VOCABULARIES = Object.freeze({ ...VOCABULARIES, ...OPTIONAL_VOCABULARIES });
 
 /** Champs qui portent une liste de mots plutôt qu'un seul. */
-export const LIST_FIELDS = Object.freeze(['farming', 'trees', 'roofs', 'walls', 'planted', 'naturalized', 'herds', 'waterside']);
+export const LIST_FIELDS = Object.freeze(['farming', 'trees', 'roofs', 'walls', 'planted', 'naturalized', 'herds', 'colonies', 'waterside']);
 
 /**
  * Matière de `SURFACE_KINDS` que la matrice pose là où la carte se tait, ou

@@ -11,7 +11,7 @@
  * l'autre, si bien que le rang se lit encore comme une ligne de loin.
  */
 
-import { lobeCentres } from './hedgeGeometry.js';
+import { lobeCentres, pushFoliageTriangle } from './hedgeGeometry.js';
 import { positionSeed, randomStream } from '../core/groundSeed.js';
 
 /** Sel réservé aux ceps, distinct de celui des lobes (`LOBE_SALT_OFFSET`). */
@@ -60,7 +60,7 @@ function prism(face, a, b, ra, rb, turn, color, closed) {
 
 /**
  * Pose un rang de ceps taillés dans `buffer`, en triangles disjoints.
- * @param {{positions:number[], colors:number[], indices:number[]}} buffer
+ * @param {ReturnType<typeof import('./hedgeGeometry.js').createFoliageBuffer>} buffer
  * @param {Object} options
  * @param {Object} options.frame Repère local.
  * @param {Array<{x:number,z:number}>} options.path
@@ -74,7 +74,6 @@ function prism(face, a, b, ra, rb, turn, color, closed) {
  * @returns {Array<{x:number,z:number}>} pieds des ceps, d'un bout à l'autre.
  */
 export function appendBareVineRow(buffer, { frame, path, foliage, salt, sampleElevation, trunk, cane, lift = 0, start = null }) {
-  const { positions, colors, indices } = buffer;
   const centres = lobeCentres(path, foliage.spacingM, foliage.lengthM, start);
   const half = foliage.spacingM / 2;
 
@@ -83,14 +82,10 @@ export function appendBareVineRow(buffer, { frame, path, foliage, salt, sampleEl
     const ground = sampleElevation(x, z) + lift;
     const tone = 0.88 + draw() * 0.24;
     const face = (a, b, c, color) => {
-      const at = positions.length / 3;
       // Un peu plus clair en haut, comme le feuillage : le bois prend la lumière du ciel.
       const light = tone * (0.85 + 0.25 * Math.min(1, (a[1] + b[1] + c[1]) / 3 - ground));
-      for (const p of [a, b, c]) {
-        positions.push(p[0], p[1], p[2]);
-        for (let k = 0; k < 3; k++) colors.push(Math.min(1, color[k] * light));
-      }
-      indices.push(at, at + 1, at + 2);
+      pushFoliageTriangle(buffer, a, b, c,
+        Math.min(1, color[0] * light), Math.min(1, color[1] * light), Math.min(1, color[2] * light));
     };
 
     const height = CORDON_M[0] + draw() * (CORDON_M[1] - CORDON_M[0]);

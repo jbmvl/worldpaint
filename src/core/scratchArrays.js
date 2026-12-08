@@ -30,6 +30,11 @@ export class ScratchArrays {
     return array;
   }
 
+  /** Rend le tableau de `key`, devenu inutile. */
+  drop(key) {
+    this._arrays.delete(key);
+  }
+
   /** Rend tous les tableaux (au démontage). */
   clear() {
     this._arrays.clear();
