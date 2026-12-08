@@ -2365,7 +2365,10 @@ export class BuildingLayer {
       if (
         this._appendBuilding(
           candidate.ring,
-          candidate.flatRoof ? { ...candidate.properties, flatRoof: true } : candidate.properties,
+          // Adossée à une autre emprise (`footprintOverlap`) : ni maison isolée ni jardin.
+          candidate.carved || candidate.flatRoof
+            ? { ...candidate.properties, abutted: true, ...(candidate.flatRoof && { flatRoof: true }) }
+            : candidate.properties,
           walls,
           openings,
           houses,
@@ -2569,7 +2572,7 @@ export class BuildingLayer {
     // l'empreinte, l'assise et le rectangle orienté existent en même temps.
     // Rien n'est branché : `worldComposer` passe la liste, comme il passe les
     // cheminées du mobilier à `lifeLayer`.
-    if (houses && box && style.house && !barn && properties.infill !== 'annex' && !(look?.wall || look?.spire || look?.dome || look?.minaret)) {
+    if (houses && box && style.house && !barn && properties.infill !== 'annex' && !properties.abutted && !(look?.wall || look?.spire || look?.dome || look?.minaret)) {
       houses.push({ x: box.cx, z: box.cz, box });
     }
 
