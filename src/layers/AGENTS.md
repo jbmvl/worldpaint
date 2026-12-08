@@ -25,6 +25,7 @@ son état.
 | `roadMarkings.js`, `roadBundles.js` | marquage au sol, voies qui se longent |
 | `railwayLayer.js` | la voie ferrée et sa caténaire ; publie sa propre emprise et les voies que parcourent les trains |
 | `buildingLayer.js`, `buildingInterpretation.js`, `roofGeometry.js`, `buildingCharacterGeometry.js` | le bâti, la reconnaissance des murailles, les toitures, les baies religieuses et les tours de château |
+| `footprintOverlap.js` | les emprises au sol qui se chevauchent, réglées avant `buildingLayer` : enveloppe creusée par sa partie, la plus basse qui cède, mur mitoyen épargné ; différence de polygones simples (Greiner–Hormann) |
 | `ruinGeometry.js` | les ruines antiques sur leur emprise, ou sur un gabarit dans leur enclos historique (centré sur le point, sans enclos) quand elles n'en ont pas : temple, théâtre, amphithéâtre ou murs arasés, choisis par le nom puis la forme |
 | `farLandmarkGeometry.js` | la silhouette lointaine d'une église, d'un château, d'une mosquée ou d'une ruine (masse seule, gabarit `personalities.<kind>.far` du thème sans emprise, clocher aux proportions du bâti proche), versée dans un tampon à facettes ; aucune couche ne la pose encore — banc `demo/lab/far-landmarks.html` |
 | `windowFamilies.js` | la famille de baies d'un bâtiment (maison, bourg, immeuble de ville, barre, tour, atelier) et ses cotes tirées par bâtiment ; `buildingLayer` pose la grille (`appendOpenings`) ou le vitrage continu (`appendGlazing`) |

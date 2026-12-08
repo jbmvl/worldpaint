@@ -402,6 +402,17 @@ Une emprise de moins de 20 m², qui n'en touche aucune autre, n'est pas
 construite (`buildingInterpretation.isolatedTinyFootprintsSteps`) : sauf si un
 point d'intérêt l'habille ou si sa hauteur relevée dépasse 8 m.
 
+Deux emprises posées au sol qui se disputent le même terrain sont réglées
+avant d'être bâties (`layers/footprintOverlap.js`) : une enveloppe qui en
+contient une autre (à 15 % près de la surface) est creusée par elle ; une
+partie entièrement intérieure, qui y laisserait un trou, est écartée si elle
+n'est pas plus haute que l'enveloppe, gardée sinon (tour sur socle). En
+chevauchement partiel, la plus basse cède (la plus petite à hauteur égale),
+sauf une bande de moins de 5 % de sa surface : le mur mitoyen relevé de deux
+maisons en bande reste tel quel. Les parties surélevées (`min_height`) ne sont
+pas touchées. Une emprise creusée garde son tout pour le style de l'édifice :
+le clocher d'une église en reste une partie.
+
 **Inventées**, sous conditions, dans un pays dont le dossier de région porte
 `sparse: ['buildings']` (liste et mesures dans `docs/regions.md`) : une maison, parfois
 une annexe d'un niveau au fond de la cour, dans une parcelle vide d'une rue
@@ -581,6 +592,13 @@ une chaussée** (la plus proche, à moins de 20 m de son axe) ; un commerce sans
 rue en face garde ses couleurs mais ne porte ni enseigne ni terrasse, sauf
 une grande surface qui peut ouvrir sur son parking. Son nom est porté par
 une large enseigne en façade, sans drapeau de boutique.
+
+Un hôtel, un motel ou un restaurant (`subclass` du point) porte aussi son mot
+(« HOTEL », « RESTAURANT ») peint en capitales sous l'avant-toit du pan sur
+rue, au-dessus de la devanture ; quand son nom contient déjà le mot, c'est le
+nom qui est peint. Encre sombre sur mur clair, claire sur mur sombre ; les
+fenêtres de ce pan s'arrêtent sous la bande. Pas de mot si la façade n'a pas
+la hauteur ou la largeur de le porter (`theme.shopfront.facadeWords`).
 
 L'enseigne est double : le nom peint sur le bandeau, et un drapeau planté en
 travers du mur près d'un bout du pan, qui porte une icône Tabler (une par
