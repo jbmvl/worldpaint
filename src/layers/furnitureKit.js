@@ -461,32 +461,12 @@ export const FURNITURE_BUILDERS = {
    * ne suffirait pas à trancher.
    */
   lighthouse(C = DEFAULT_COLORS) {
-    const k = new Kit(C);
-    const height = LIGHTHOUSE_TOWER_M;
-    k.cylinder({ radiusBottom: 2.3, radiusTop: 1.7, height, radial: 10, color: C.white });
-    k.cylinder({
-      radiusBottom: 2.06,
-      radiusTop: 1.86,
-      height: height * 0.16,
-      radial: 10,
-      y: height * 0.42,
-      color: C.signRed,
-    });
-    // Galerie : le rebord qui porte la chambre de la lanterne.
-    k.cylinder({ radiusBottom: 2, radiusTop: 2, height: 0.35, radial: 10, y: height, color: C.steelDark });
-    // Chambre de la lanterne : verrière sombre, dôme, épi de faîtage.
-    k.cylinder({
-      radiusBottom: 1.3,
-      radiusTop: 1.3,
-      height: 2.4,
-      radial: 8,
-      y: height + 0.35,
-      color: C.black,
-      colorTop: C.slate,
-      cap: false,
-    });
-    k.cylinder({ radiusBottom: 1.3, radiusTop: 0.05, height: 1.1, radial: 8, y: height + 2.75, color: C.steelDark });
-    return k;
+    return lighthouseKit(C, C.white, C.signRed);
+  },
+
+  /** Phare rouge à bande blanche (col de l'Oberalp) : même tour, couleurs inversées. */
+  lighthouseRed(C = DEFAULT_COLORS) {
+    return lighthouseKit(C, C.signRed, C.white);
   },
 
   /** Glissière de sécurité : le poteau seul, la lisse est un profil balayé. */
@@ -2510,4 +2490,34 @@ export function createLightPoolMaterial(THREE, { color = [1, 0.84, 0.56] } = {})
   });
   material.name = 'furniture-light-pool';
   return material;
+}
+
+/** Tour du phare, aux couleurs données (fût, bande de repère diurne). */
+function lighthouseKit(C, tower, band) {
+  const k = new Kit(C);
+  const height = LIGHTHOUSE_TOWER_M;
+  k.cylinder({ radiusBottom: 2.3, radiusTop: 1.7, height, radial: 10, color: tower });
+  k.cylinder({
+    radiusBottom: 2.06,
+    radiusTop: 1.86,
+    height: height * 0.16,
+    radial: 10,
+    y: height * 0.42,
+    color: band,
+  });
+  // Galerie : le rebord qui porte la chambre de la lanterne.
+  k.cylinder({ radiusBottom: 2, radiusTop: 2, height: 0.35, radial: 10, y: height, color: C.steelDark });
+  // Chambre de la lanterne : verrière sombre, dôme, épi de faîtage.
+  k.cylinder({
+    radiusBottom: 1.3,
+    radiusTop: 1.3,
+    height: 2.4,
+    radial: 8,
+    y: height + 0.35,
+    color: C.black,
+    colorTop: C.slate,
+    cap: false,
+  });
+  k.cylinder({ radiusBottom: 1.3, radiusTop: 0.05, height: 1.1, radial: 8, y: height + 2.75, color: C.steelDark });
+  return k;
 }

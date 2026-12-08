@@ -23,6 +23,8 @@ import { plantedSpeciesShares } from '../plantedTrees.js';
 import { reachedRadius } from '../../core/decorReach.js';
 import { randomAt, worldCellsAround, worldCellsIn } from '../../core/groundSeed.js';
 import { activeVolcanoNear } from '../../core/volcanoes.js';
+import { NAMED_LIGHTHOUSES } from '../../core/namedLighthouses.js';
+import { pushPointOutsideCorridor, CORRIDOR_MARGIN_M } from '../roadCorridor.js';
 
 /**
  * Seuils de taille d'un bourg, en bâtiments comptés autour de son centroïde
@@ -545,6 +547,27 @@ export function buildPeakLandmarks(layer, context, builtUp, reserves = null) {
   uniques.sort((a, b) => Math.hypot(a.x - here.x, a.z - here.z) - Math.hypot(b.x - here.x, b.z - here.z) || a.x - b.x || a.z - b.z);
   for (const { x, z } of uniques.slice(0, FURNITURE_LIMITS.peakLandmarks)) {
     layer._place(placements, 'radioMast', { x, z, yaw: randomAt(frame, x, z, 133) * Math.PI * 2 });
+  }
+}
+
+/** Rayon de la base du phare (`furnitureKit.lighthouse`), dégagé de l'emprise routière, en mètres. */
+export const LIGHTHOUSE_BASE_M = 2.3;
+
+/**
+ * Phares tenus à la main (`core/namedLighthouses`) : à leur place exacte, sur
+ * le relief de la scène. Seule la chaussée les déplace, de quoi dégager leur
+ * base. Avant les phares de côte, qui n'en posent pas un second à côté.
+ */
+export function buildNamedLighthouses(layer, context, lighthouses = NAMED_LIGHTHOUSES) {
+  const { here, placements } = context;
+  const { frame } = layer.bubble;
+  for (const l of lighthouses) {
+    const p = frame.toLocal(l.lng, l.lat);
+    if (Math.hypot(p.x - here.x, p.z - here.z) > LANDMARK_RADIUS_M) continue;
+    const scale = l.scale ?? 1;
+    const at = pushPointOutsideCorridor(p.x, p.z, layer._infraIndex ?? null, CORRIDOR_MARGIN_M + LIGHTHOUSE_BASE_M * scale);
+    const entry = layer._place(placements, l.kind ?? 'lighthouse', { x: at.x, z: at.z, yaw: randomAt(frame, at.x, at.z, 143) * Math.PI * 2, scale });
+    if (entry) layer._lighthouses.push(entry);
   }
 }
 

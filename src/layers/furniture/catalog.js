@@ -185,6 +185,7 @@ export const POINT_ITEMS = [
   'radioMast',
   'windTurbine',
   'lighthouse',
+  'lighthouseRed',
   'guardrailPost',
   'snowPole',
   'fencePostWood',

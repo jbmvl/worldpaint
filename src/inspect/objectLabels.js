@@ -94,6 +94,7 @@ export const LABEL_FURNITURE = {
   radioMast: 'antenne relais',
   windTurbine: 'éolienne',
   lighthouse: 'phare',
+  lighthouseRed: 'phare rouge',
   guardrailPost: 'poteau de glissière',
   signWarning: 'panneau danger',
   signStop: 'panneau stop',

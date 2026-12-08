@@ -1041,7 +1041,7 @@ qui la rend habitée — du linge qui sèche, des poules.
 | **éolienne** | inventé | maille de 320 m, 8 % — hors bâti, hors route, hors espace sauvage protégé, sur un point haut |
 | **pylône** | inventé | mêmes conditions, 6 % |
 | **antenne de sommet** | relevé | sur un `mountain_peak` de classe `peak`, un sur trois ; recalée sur le maximum du relief naturel à moins de 100 m, contrôlé tout autour jusqu'à 140 m ; ni col, ni route, ni eau, ni bâti, ni espace sauvage protégé |
-| **phare** | relevé | sur le trait de côte d'une nappe `ocean`, un point sur quarante (~2,5 km), monté au point le plus haut dans un rayon de 500 m, à moins de 120 m du rivage, hors bourg et hors enclos historique (`park` `class=historic`) ; la nuit, un halo à la lanterne et deux faisceaux qui tournent (`lighthouseLight`) |
+| **phare** | relevé | phares tenus à la main (`core/namedLighthouses.js`, coordonnées OSM : col de l'Oberalp, petite tour rouge à bande blanche `lighthouseRed` à l'échelle 0,45) à leur place exacte, base dégagée de la chaussée ; sinon sur le trait de côte d'une nappe `ocean`, un point sur quarante (~2,5 km), monté au point le plus haut dans un rayon de 500 m, à moins de 120 m du rivage, hors bourg et hors enclos historique (`park` `class=historic`) ; la nuit, un halo à la lanterne et deux faisceaux qui tournent (`lighthouseLight`) |
 | **arbre de crête** | inventé | maille de 140 m, 3,5 %, sur un point haut dégagé — une essence du pays |
 | **moulin à vent** | inventé | hameau (moins de 20 bâtiments), 10 % |
 | **moulin à eau** | inventé | hameau, 6 % |

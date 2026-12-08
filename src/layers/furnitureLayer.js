@@ -118,6 +118,7 @@ import {
   buildPeakLandmarks,
   collectProtectedAreas,
   buildCoastalLandmarks,
+  buildNamedLighthouses,
   buildRidgeTrees,
 } from './furniture/landmarks.js';
 import { buildBiomeDebrisSteps } from './furniture/biomeDebris.js';
@@ -661,6 +662,7 @@ export class FurnitureLayer {
         yield;
         buildPeakLandmarks(this, context, builtUp, reserves);
         yield;
+        buildNamedLighthouses(this, context);
         buildCoastalLandmarks(this, context, builtUp, historic);
         yield;
         buildRidgeTrees(this, context, builtUp);
