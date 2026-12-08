@@ -36,13 +36,14 @@ import { snowOrigin, snowSettledAt } from '../terrain/snowCover.js';
 import { orientedBox, roofTriangles, roofRise, roofSnowColor, ringArea, roofClutterFor, ridgeStacksFor } from './roofGeometry.js';
 import { windowFamilyFor, windowLookFor } from './windowFamilies.js';
 import { pointInRing } from './furniturePlacement.js';
+import { resolveFootprintOverlapsSteps } from './footprintOverlap.js';
 import { randomAt } from '../core/groundSeed.js';
 import { pointInAreas, nearestNamedPlace } from './settlement.js';
 import { clipPolygonOutsideCorridor } from './roadCorridor.js';
 import { roadStyleFor, hiddenInTown } from './roadNetwork.js';
 import { Kit } from './furnitureKit.js';
 import { FLOODLIT_KINDS, createFloodlights, installFloodlight, aimFloodlights, setFloodlightNight, markFloodlit } from '../materials/landmarkFloodlight.js';
-import { appendBellGable, appendChurchWindows, castleTowers, appendBattlements, appendRetailSign, stiltsKit, appendTimberFrame } from './buildingCharacterGeometry.js';
+import { appendBellGable, appendChurchWindows, castleTowers, appendBattlements, appendRetailSign, stiltsKit, appendTimberFrame, facadeWordBand, facadeWordText, appendFacadeWord } from './buildingCharacterGeometry.js';
 import { isAncientName, loneRuinGabarit, ruinFormByName, ruinFormFor, ruinGabaritIn, ruinKit } from './ruinGeometry.js';
 import { defaultTheme } from '../themes/default.js';
 import { LabelAtlas, pushLabelQuad, labelFontPxForCellHeight, LABEL_PX_PER_M } from '../materials/labelAtlas.js';
@@ -240,14 +241,19 @@ export function* assignPersonalitiesSteps(candidates, personalities, outlines = 
     yield;
     let best = null;
     for (const c of available) {
-      if (!c.footprint || p.x < c.minX || p.x > c.maxX || p.z < c.minZ || p.z > c.maxZ) continue;
-      if (!pointInRing(c.footprint, p.x, p.z)) continue;
-      if (!best || c.area > best.area || (c.area === best.area && (c.x - best.x || c.z - best.z) < 0)) best = c;
+      // Une emprise creusée par une partie garde son tout : l'édifice reste le
+      // plus grand qui contient le point, et ses parties restent les siennes.
+      const w = c.whole || c;
+      if (!w.footprint || p.x < w.minX || p.x > w.maxX || p.z < w.minZ || p.z > w.maxZ) continue;
+      if (!pointInRing(w.footprint, p.x, p.z)) continue;
+      const bw = best && (best.whole || best);
+      if (!best || w.area > bw.area || (w.area === bw.area && (c.area > best.area || c.area === best.area && (c.x - best.x || c.z - best.z) < 0))) best = c;
     }
     if (best && !taken.has(best)) {
       taken.add(best);
       const structural = ['church', 'mosque', 'castle', 'rampart'].includes(p.kind);
-      const within = (q, margin) => pointInRing(best.footprint, q.x, q.z) || best.footprint.some((a, i, ring) => {
+      const whole = (best.whole || best).footprint;
+      const within = (q, margin) => pointInRing(whole, q.x, q.z) || whole.some((a, i, ring) => {
         const b = ring[(i + 1) % ring.length];
         const dx = b.x - a.x, dz = b.z - a.z;
         const t = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
@@ -2205,7 +2211,7 @@ export class BuildingLayer {
       if (!kind) return;
       const distance = Math.hypot(x - here.x, z - here.z);
       if (distance > radius) return;
-      collected.push({ x, z, kind, distance, name: properties.name || null, class: properties.class || null });
+      collected.push({ x, z, kind, distance, name: properties.name || null, class: properties.class || null, subclass: properties.subclass || null });
     }, (properties) => isTransitStop(properties) || !!buildingPersonalityFor(properties));
     yield;
     const personalities = sortPersonalities(mergeTwinPersonalities(collected));
@@ -2270,7 +2276,16 @@ export class BuildingLayer {
       candidate.minZ = Math.min(...footprint.map((q) => q.z));
       candidate.maxZ = Math.max(...footprint.map((q) => q.z));
     }
-    const kept = (yield* dropTwinFootprintsSteps(candidates)).filter((candidate) => !isTransitShelter(candidate, stops));
+    const twinless = (yield* dropTwinFootprintsSteps(candidates)).filter((candidate) => !isTransitShelter(candidate, stops));
+    // Les empreintes qui se disputent le sol sont réglées avant d'être bâties.
+    const kept = yield* resolveFootprintOverlapsSteps(twinless, {
+      heightOf: (c) => buildingHeight(c.properties),
+      minHeightOf: (c) => buildingMinHeight(c.properties),
+    });
+    for (const candidate of kept) {
+      if (!candidate.carved) continue;
+      candidate.ring = candidate.footprint.map((p) => [tileXToLng(origin.x + p.x / scale, zoom), tileYToLat(origin.y + p.z / scale, zoom)]);
+    }
     candidates.length = 0;
     candidates.push(...kept);
     // Écartées du dessin seulement : elles tiennent toujours leur place face au semis.
@@ -2614,6 +2629,15 @@ export class BuildingLayer {
     // `plinthTopFor` et `shopfrontTopFor` : il n'y en a ni sous un surplomb ni
     // sur un mur trop bas. Le soubassement suit le sol le long de chaque pan.
     const shopfrontTop = look?.front ? shopfrontTopFor(frontFloor, minHeight, eaves) : null;
+    // Mot de façade (« HOTEL ») sous l'égout du pan sur rue : la classe du
+    // point d'intérêt suffit, sans modèle exprès. Les baies s'arrêtent dessous.
+    const wordTheme = this.theme.shopfront.facadeWords;
+    const wordText = look?.front && shopIndex >= 0 ? facadeWordText(assigned?.subclass || properties.subclass || personalityClass, personalityName, wordTheme?.words) : null;
+    const wordBand = wordText
+      ? facadeWordBand(
+        Math.hypot(ordered[(shopIndex + 1) % ordered.length].x - ordered[shopIndex].x, ordered[(shopIndex + 1) % ordered.length].y - ordered[shopIndex].y),
+        eaves, shopfrontTop, wordTheme)
+      : null;
     // Le fenil domine l'étable : sur une grange basse, la pierre cède au bois.
     const plinthM = barn?.baseM ? Math.min(barn.baseM, (eaves - base) * BARN_BASE_SHARE) : PLINTH_HEIGHT_M;
     const plinth = shopfrontTop === null && !barn?.stiltM && plinthTopFor(base, minHeight, eaves, plinthM) !== null;
@@ -2686,16 +2710,17 @@ export class BuildingLayer {
             profile
           );
         const shopWindows = [];
+        const glazedTop = i === shopIndex && wordBand ? wordBand.bottom - wordTheme.windowGapM : eaves;
         if (personality === 'church' && look?.windows) {
           appendChurchWindows(openings, walls, a, b, nx, nz, base, eaves, profile, look.windows);
         } else if (look?.windows !== false && windowLook.kind) {
-          appendGlazing(openings, walls, a, b, nx, nz, base, eaves - base, minHeight, windowLook, {
+          appendGlazing(openings, walls, a, b, nx, nz, base, glazedTop - base, minHeight, windowLook, {
             frame: this.bubble.frame, skipGroundLevel: devanture, ground: profile,
             clearAbove: devanture ? shopfrontTop : -Infinity,
             door: i === frontIndex && !devanture ? this.theme.furniture.colors.galvanised : null,
           });
         } else if (look?.windows !== false) {
-          appendOpenings(openings, walls, a, b, nx, nz, base, eaves - base, minHeight,
+          appendOpenings(openings, walls, a, b, nx, nz, base, glazedTop - base, minHeight,
             windowStyle,
             windowLook, {
               frame: this.bubble.frame, skipGroundLevel: devanture, ground: profile,
@@ -2723,6 +2748,7 @@ export class BuildingLayer {
             kind: personalityClass,
             windows: shopWindows,
           });
+          appendFacadeWord(labels, this.labelAtlas, a, b, nx, nz, wordBand, wordText, wallColor, wordTheme);
           if (personality === 'retail') {
             appendRetailSign(walls, labels, this.labelAtlas, a, b, nx, nz, frontFloor, personalityName, look);
           } else appendShopSignBlade(

@@ -1347,6 +1347,35 @@ export const SHOPFRONT_FASCIA_HEIGHT_M = 0.6;
 export const SHOPFRONT_FASCIA_GAP_M = 0.14;
 
 /**
+ * Mot peint sous l'égout de la façade sur rue (`buildingCharacterGeometry.appendFacadeWord`),
+ * par sous-classe de point d'intérêt : ce que dit la façade d'un hôtel sans
+ * qu'il faille un modèle exprès. La sous-classe, pas la classe : `lodging`
+ * couvre aussi chambres d'hôtes, refuges et dortoirs, qui ne s'affichent pas
+ * ainsi. Un nom qui contient déjà le mot (« Hôtel du Glacier ») est peint à
+ * sa place.
+ */
+export const FACADE_WORDS = {
+  hotel: 'HOTEL',
+  motel: 'MOTEL',
+  restaurant: 'RESTAURANT',
+};
+/** Hauteur des lettres : cette part de la longueur du pan, bornée. */
+export const FACADE_WORD_HEIGHT_SHARE = 0.06;
+export const FACADE_WORD_MIN_HEIGHT_M = 0.7;
+export const FACADE_WORD_MAX_HEIGHT_M = 1.6;
+/** Écart sous l'égout, et marge à chaque bout du pan. */
+export const FACADE_WORD_EAVES_GAP_M = 0.35;
+export const FACADE_WORD_MARGIN_M = 0.8;
+/** Mur à laisser entre la devanture et les lettres, sans quoi la façade est trop basse pour en porter. */
+export const FACADE_WORD_CLEARANCE_M = 1;
+/** Écart entre le haut des baies du pan et le bas des lettres. */
+export const FACADE_WORD_WINDOW_GAP_M = 0.2;
+/** Encre sombre sur un mur clair, claire sur un mur sombre (luminance linéaire du mur, seuil). */
+export const FACADE_WORD_INK_DARK = '#2a2420';
+export const FACADE_WORD_INK_LIGHT = '#efe6d2';
+export const FACADE_WORD_LIGHT_WALL = 0.16;
+
+/**
  * Pictogramme de l'enseigne perpendiculaire (`buildingLayer.appendShopSignBlade`),
  * par classe brute de point d'intérêt (`properties.class`, pas le `kind` déjà
  * agrégé de `buildingPersonalityFor`) : un nom d'icône Tabler (contour). Seules
@@ -2253,6 +2282,19 @@ export const defaultTheme = Object.freeze({
     fasciaHeightM: SHOPFRONT_FASCIA_HEIGHT_M,
     fasciaGapM: SHOPFRONT_FASCIA_GAP_M,
     icons: SHOPFRONT_ICONS,
+    facadeWords: {
+      words: FACADE_WORDS,
+      heightShare: FACADE_WORD_HEIGHT_SHARE,
+      minHeightM: FACADE_WORD_MIN_HEIGHT_M,
+      maxHeightM: FACADE_WORD_MAX_HEIGHT_M,
+      eavesGapM: FACADE_WORD_EAVES_GAP_M,
+      marginM: FACADE_WORD_MARGIN_M,
+      clearanceM: FACADE_WORD_CLEARANCE_M,
+      windowGapM: FACADE_WORD_WINDOW_GAP_M,
+      inkDark: FACADE_WORD_INK_DARK,
+      inkLight: FACADE_WORD_INK_LIGHT,
+      lightWall: FACADE_WORD_LIGHT_WALL,
+    },
     iconDefault: SHOPFRONT_ICON_DEFAULT,
     awningDepthM: AWNING_DEPTH_M,
     awningDropM: AWNING_DROP_M,

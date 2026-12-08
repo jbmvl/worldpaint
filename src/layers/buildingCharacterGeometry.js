@@ -160,6 +160,61 @@ export function appendRetailSign(walls, labels, atlas, a, b, nx, nz, floor, name
 }
 
 /**
+ * Bandeau du mot de façade sous l'égout d'un pan de `length` mètres, ou
+ * `null` quand le mur au-dessus de la devanture est trop bas pour en porter.
+ * Pure.
+ *
+ * @returns {{bottom:number, top:number, width:number}|null}
+ */
+export function facadeWordBand(length, eaves, shopfrontTop, theme) {
+  if (shopfrontTop === null || !theme) return null;
+  const height = Math.min(theme.maxHeightM, Math.max(theme.minHeightM, length * theme.heightShare));
+  const top = eaves - theme.eavesGapM;
+  const bottom = top - height;
+  const width = length - 2 * theme.marginM;
+  if (bottom - shopfrontTop < theme.clearanceM || width < 2 * height) return null;
+  return { bottom, top, width };
+}
+
+const folded = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+
+/**
+ * Ce que dit la façade d'un point d'intérêt de classe `klass`, ou `null` :
+ * le mot du thème, ou le nom quand il le contient déjà. Pure.
+ */
+export function facadeWordText(klass, name, words) {
+  const word = words?.[klass];
+  if (!word) return null;
+  return name && folded(name).includes(folded(word)) ? name.toUpperCase() : word;
+}
+
+/**
+ * Lettres peintes à même le mur, dans le bandeau `band` (`facadeWordBand`).
+ * L'encre tranche sur la couleur du mur (`wallColor`, linéaire).
+ */
+export function appendFacadeWord(labels, atlas, a, b, nx, nz, band, text, wallColor, theme) {
+  if (!band || !text || !atlas) return;
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  const height = band.top - band.bottom;
+  const luminance = 0.2126 * wallColor[0] + 0.7152 * wallColor[1] + 0.0722 * wallColor[2];
+  const uv = atlas.place(text, {
+    maxWidthPx: band.width * LABEL_PX_PER_M,
+    maxFontPx: labelFontPxForCellHeight(height * LABEL_PX_PER_M),
+    color: luminance > theme.lightWall ? theme.inkDark : theme.inkLight,
+  });
+  if (!uv) return;
+  const ux = (b.x - a.x) / length, uz = (b.y - a.y) / length;
+  const cx = (a.x + b.x) / 2 + nx * 0.03, cz = (a.y + b.y) / 2 + nz * 0.03;
+  const halfWidth = Math.min(band.width, uv.widthPx / LABEL_PX_PER_M) / 2;
+  const textHeight = Math.min(height, uv.heightPx / LABEL_PX_PER_M);
+  const middle = (band.bottom + band.top) / 2;
+  pushLabelQuad(labels,
+    { x: cx - ux * halfWidth, y: cz - uz * halfWidth },
+    { x: cx + ux * halfWidth, y: cz + uz * halfWidth },
+    middle - textHeight / 2, middle + textHeight / 2, uv);
+}
+
+/**
  * Pilotis d'un raccard : un pied de pierre à chaque angle du rectangle
  * orienté (et au milieu des grands côtés passé six mètres), du sol à
  * `floor`.
