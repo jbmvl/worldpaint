@@ -1301,7 +1301,15 @@ const COUNTRY_MATERIALS = {
  * alors que baser (`keepRoofFor` : les clés de bâti dont la couverture ne
  * monte ni sur une église ni sur un château).
  * `frontWithoutStreet` permet une entrée au-delà d'un parking ; `sign`
- * dimensionne l’enseigne de grande surface.
+ * dimensionne l’enseigne de grande surface ; `heightM` impose la hauteur, comble compris ;
+ * `mansard` (brisis, hauteurs) va avec `shape: 'mansard'` ; `word` (texte,
+ * encre, hauteur, `font` facultative) se peint dans le trumeau des deux
+ * derniers rangs de baies des pans de bout ; `shutter` teint les volets que `windows.shutters` impose ; `base` et
+ * `baseM` font le soubassement ; `stripes` raye le mur de bandeaux tous les
+ * `everyM`, plus un sous l'égout ; `door` ouvre une porte au milieu du pan qui
+ * tourne le dos au plus long ; `dormers` pose des lucarnes sur les longs pans. Les clés
+ * propres à un seul édifice (`belvedere…`) ne s'attribuent que par
+ * `core/namedBuildings.js`.
  */
 export const BUILDING_PERSONALITIES = {
   rampart: { wall: '#d3ccba', roof: '#d3ccba', shape: 'flat', windows: false },
@@ -1330,6 +1338,27 @@ export const BUILDING_PERSONALITIES = {
   bakery: { front: '#7d4a2a' }, // bois verni foncé
   shop: { front: '#3f5560' }, // se lit à sa valeur, pas sa teinte
   fuel: { front: '#b3352f' }, // rouge d'enseigne, jamais confondu avec un commerce quelconque
+  // Hôtel Belvédère de la Furka : corps de pierre grise à volets verts, deux
+  // rangs de baies au-dessus de la rotonde et « HOTEL » rouge à empattements
+  // dans leur trumeau, sous un haut comble à la Mansart de tôle pâle et ses
+  // lucarnes ; devant, la rotonde basse du restaurant, blanche et vitrée entre
+  // deux bandeaux brun-rouge.
+  belvedere: {
+    wall: '#b9b2a5', roof: '#d3d6d5', shape: 'mansard', heightM: 19,
+    mansard: { breakM: 1.4, lowerM: 4.5, capM: 2 },
+    windows: { widthM: 0.8, heightM: 1.6, sillM: 0.85, levelM: 3, spacingM: 2.1, shutters: true, mullion: true },
+    shutter: '#2f5a3a',
+    word: { text: 'HOTEL', ink: '#b8452c', heightM: 1.1, font: "Georgia, 'Times New Roman', serif" },
+    dormers: { widthM: 1.2, heightM: 1.5, spacingM: 3.2, setbackM: 0.25, marginM: 0.6 },
+  },
+  belvedereRestaurant: {
+    // Bardage rouge sur un rez-de-chaussée de pierre arasé de niveau malgré la
+    // pente ; de grandes baies à cadre blanc entre piliers, et une bande rouge
+    // sous le toit. Vitrage par étage : ses pans courts ne tiennent pas une grille.
+    wall: '#7a3427', base: '#9b978f', baseM: 3.1, levelBase: true, roof: '#8d8a82', shape: 'flat', heightM: 7,
+    windows: { kind: 'ribbon', heightM: 1.6, sillM: 1.4, levelM: 2.8, mullionM: 1.7, pierM: 0.3, marginM: 0.25 },
+    door: { color: '#3a2a22', widthM: 1.6, heightM: 2.3 },
+  },
 };
 
 /**
@@ -1374,6 +1403,8 @@ export const FACADE_WORD_WINDOW_GAP_M = 0.2;
 export const FACADE_WORD_INK_DARK = '#2a2420';
 export const FACADE_WORD_INK_LIGHT = '#efe6d2';
 export const FACADE_WORD_LIGHT_WALL = 0.16;
+/** Part de sa teinte de jour que garde une lettre peinte en pleine nuit : elle n'est pas une source. */
+export const FACADE_WORD_NIGHT_SHADE = 0.12;
 
 /**
  * Pictogramme de l'enseigne perpendiculaire (`buildingLayer.appendShopSignBlade`),
@@ -2305,6 +2336,7 @@ export const defaultTheme = Object.freeze({
       inkDark: FACADE_WORD_INK_DARK,
       inkLight: FACADE_WORD_INK_LIGHT,
       lightWall: FACADE_WORD_LIGHT_WALL,
+      nightShade: FACADE_WORD_NIGHT_SHADE,
     },
     iconDefault: SHOPFRONT_ICON_DEFAULT,
     awningDepthM: AWNING_DEPTH_M,

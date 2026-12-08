@@ -414,6 +414,16 @@ maisons en bande reste tel quel. Les parties surélevées (`min_height`) ne sont
 pas touchées. Une emprise creusée garde son tout pour le style de l'édifice :
 le clocher d'une église en reste une partie.
 
+Quelques édifices sont **tenus à la main** (`core/namedBuildings.js`) :
+l'hôtel Belvédère de la Furka, son corps de pierre et la rotonde de son
+restaurant. Chaque point OSM désigne la plus petite emprise qui le contient ;
+elle prend la personnalité nommée du thème (`personalities.belvedere`,
+`belvedereRestaurant` : hauteur, murs, comble à la Mansart et ses lucarnes,
+soubassement, baies, volets, bandeaux, porte, et `word` peint entre les deux derniers rangs
+de baies des pans de bout), et ses parties contenues ou qui la
+touchent aussi, sauf celles qu'un autre point désigne. Elle passe avant tout
+point d'intérêt de la couche `poi`.
+
 **Inventées**, sous conditions, dans un pays dont le dossier de région porte
 `sparse: ['buildings']` (liste et mesures dans `docs/regions.md`) : une maison, parfois
 une annexe d'un niveau au fond de la cour, dans une parcelle vide d'une rue

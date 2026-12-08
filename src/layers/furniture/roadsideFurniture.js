@@ -83,7 +83,7 @@ export function isSettlementEdgeRun(previous, minGapM = SIGN_PLACE_NAME_MIN_GAP_
   const gap = previous.rows[previous.rows.length - 1].distance - previous.rows[0].distance;
   return gap >= minGapM;
 }
-/** Arbres de rue : écart à la rive, dégagement minimal d'une façade, décalage du pas sur celui des lampadaires, en mètres. */
+/** Arbres de rue : écart à la rive, dégagement minimal d'une façade (aussi pour l'alignement), décalage du pas sur celui des lampadaires, en mètres. */
 const STREET_TREE_SETBACK_M = 2.2;
 const STREET_TREE_CLEARANCE_M = 2.5;
 const STREET_TREE_PHASE_M = 5;
@@ -509,6 +509,7 @@ export function applyRoadsidePlan(layer, {
         // au bois et reprend après, au lieu d'exister ou non selon un point
         // pris au milieu du tronçon rendu.
         openGround: true,
+        clearOfBuildings: STREET_TREE_CLEARANCE_M,
         own: segment,
       });
       if (tree) tree.species = species;

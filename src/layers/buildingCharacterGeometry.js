@@ -189,6 +189,24 @@ export function facadeWordText(klass, name, words) {
 }
 
 /**
+ * Tranches d'un mur rayé (`look.stripes`) au-dessus de `floor` : un liseré de
+ * `heightM` tous les `everyM`, et un dernier sous l'égout. Rend
+ * `[{bottom, top, stripe}]` de bas en haut, sans trou, la première ouverte
+ * vers le bas (le soubassement la borne). Pure.
+ */
+export function wallStripeSpans(stripes, floor, eaves) {
+  const { everyM, heightM } = stripes;
+  const spans = [];
+  let bottom = -Infinity;
+  for (let cut = floor + everyM; cut + 2 * heightM < eaves; cut += everyM) {
+    spans.push({ bottom, top: cut, stripe: false }, { bottom: cut, top: cut + heightM, stripe: true });
+    bottom = cut + heightM;
+  }
+  spans.push({ bottom, top: eaves - heightM, stripe: false }, { bottom: eaves - heightM, top: eaves, stripe: true });
+  return spans;
+}
+
+/**
  * Lettres peintes à même le mur, dans le bandeau `band` (`facadeWordBand`).
  * L'encre tranche sur la couleur du mur (`wallColor`, linéaire).
  */
@@ -201,6 +219,7 @@ export function appendFacadeWord(labels, atlas, a, b, nx, nz, band, text, wallCo
     maxWidthPx: band.width * LABEL_PX_PER_M,
     maxFontPx: labelFontPxForCellHeight(height * LABEL_PX_PER_M),
     color: luminance > theme.lightWall ? theme.inkDark : theme.inkLight,
+    ...(theme.font && { font: theme.font }),
   });
   if (!uv) return;
   const ux = (b.x - a.x) / length, uz = (b.y - a.y) / length;
@@ -211,7 +230,7 @@ export function appendFacadeWord(labels, atlas, a, b, nx, nz, band, text, wallCo
   pushLabelQuad(labels,
     { x: cx - ux * halfWidth, y: cz - uz * halfWidth },
     { x: cx + ux * halfWidth, y: cz + uz * halfWidth },
-    middle - textHeight / 2, middle + textHeight / 2, uv);
+    middle - textHeight / 2, middle + textHeight / 2, uv, 1);
 }
 
 /**

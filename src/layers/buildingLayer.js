@@ -33,7 +33,7 @@ import { buildingStyleAt, roofsFor, townHeightFor, townPaletteFor } from './town
 import { isWallFootprint, facadeThickness, isTransitStop, isTransitShelter, isolatedTinyFootprintsSteps, barnFor, passageMiddle } from './buildingInterpretation.js';
 import { stoneTintFor } from '../core/regionInterpretation.js';
 import { snowOrigin, snowSettledAt } from '../terrain/snowCover.js';
-import { orientedBox, roofTriangles, roofRise, roofSnowColor, ringArea, roofClutterFor, ridgeStacksFor } from './roofGeometry.js';
+import { orientedBox, roofTriangles, roofRise, roofSnowColor, dormerSeats, ringArea, roofClutterFor, ridgeStacksFor } from './roofGeometry.js';
 import { windowFamilyFor, windowLookFor } from './windowFamilies.js';
 import { pointInRing } from './furniturePlacement.js';
 import { resolveFootprintOverlapsSteps } from './footprintOverlap.js';
@@ -43,11 +43,12 @@ import { clipPolygonOutsideCorridor } from './roadCorridor.js';
 import { roadStyleFor, hiddenInTown } from './roadNetwork.js';
 import { Kit } from './furnitureKit.js';
 import { FLOODLIT_KINDS, createFloodlights, installFloodlight, aimFloodlights, setFloodlightNight, markFloodlit } from '../materials/landmarkFloodlight.js';
-import { appendBellGable, appendChurchWindows, castleTowers, appendBattlements, appendRetailSign, stiltsKit, appendTimberFrame, facadeWordBand, facadeWordText, appendFacadeWord } from './buildingCharacterGeometry.js';
+import { appendBellGable, appendChurchWindows, castleTowers, appendBattlements, appendRetailSign, stiltsKit, appendTimberFrame, facadeWordBand, facadeWordText, appendFacadeWord, wallStripeSpans } from './buildingCharacterGeometry.js';
 import { isAncientName, loneRuinGabarit, ruinFormByName, ruinFormFor, ruinGabaritIn, ruinKit } from './ruinGeometry.js';
 import { defaultTheme } from '../themes/default.js';
 import { LabelAtlas, pushLabelQuad, labelFontPxForCellHeight, LABEL_PX_PER_M } from '../materials/labelAtlas.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
+import { NAMED_BUILDINGS } from '../core/namedBuildings.js';
 import { createFacetBuffer, facetGeometry, pushValues } from './facetBuffers.js';
 import { CellMeshes } from './cellMeshes.js';
 import { ChimneySmoke } from './chimneySmoke.js';
@@ -223,8 +224,10 @@ export const RUIN_PART_MARGIN_M = 2;
  * le contiennent. Deux empreintes superposées (contour et partie, fragments)
  * porteraient sinon chacune la devanture. Un bâtiment n'a qu'une
  * personnalité : la première de `personalities` qui le choisit. Un édifice
- * religieux ou un château transmet son style à ses parties contenues ;
- * seul son volume principal porte le clocher. Pure.
+ * religieux, un château ou un bâtiment tenu à la main (`named`) transmet
+ * son style à ses parties contenues ;
+ * seul son volume principal porte le clocher. Un point tenu à la main désigne
+ * la plus petite emprise qui le contient, que ses voisins ne prennent pas. Pure.
  *
  * @param {Array<{footprint:Array<{x:number,z:number}>|null,area:number,x:number,z:number,
  *        minX:number,maxX:number,minZ:number,maxZ:number}>} candidates
@@ -237,10 +240,22 @@ export function* assignPersonalitiesSteps(candidates, personalities, outlines = 
   const owners = new Map();
   const taken = new Set();
   const available = [...candidates, ...outlines];
+  // Chaque partie d'un édifice tenu à la main peut avoir son point, et son allure.
+  const homes = new Map();
+  for (const p of personalities) {
+    if (!p.named) continue;
+    let home = null;
+    for (const c of available) {
+      if (!c.footprint || p.x < c.minX || p.x > c.maxX || p.z < c.minZ || p.z > c.maxZ) continue;
+      if (pointInRing(c.footprint, p.x, p.z) && (!home || c.area < home.area)) home = c;
+    }
+    if (home) homes.set(p, home);
+  }
+  const claimed = new Set(homes.values());
   for (const p of personalities) {
     yield;
-    let best = null;
-    for (const c of available) {
+    let best = p.named ? homes.get(p) ?? null : null;
+    for (const c of p.named ? [] : available) {
       // Une emprise creusée par une partie garde son tout : l'édifice reste le
       // plus grand qui contient le point, et ses parties restent les siennes.
       const w = c.whole || c;
@@ -251,7 +266,7 @@ export function* assignPersonalitiesSteps(candidates, personalities, outlines = 
     }
     if (best && !taken.has(best)) {
       taken.add(best);
-      const structural = ['church', 'mosque', 'castle', 'rampart'].includes(p.kind);
+      const structural = p.named || ['church', 'mosque', 'castle', 'rampart'].includes(p.kind);
       const whole = (best.whole || best).footprint;
       const within = (q, margin) => pointInRing(whole, q.x, q.z) || whole.some((a, i, ring) => {
         const b = ring[(i + 1) % ring.length];
@@ -262,11 +277,12 @@ export function* assignPersonalitiesSteps(candidates, personalities, outlines = 
       const contains = (q) => within(q, 0.05);
       // Une ruine absorbe les parties qui la touchent : son kit dessine l'édifice
       // entier, et les marches d'un monument modélisé en volumes sont des
-      // jumelles dont une seule est gardée, pas forcément la plus large.
-      const absorbs = p.kind === 'ruin';
+      // jumelles dont une seule est gardée, pas forcément la plus large. Un
+      // bâtiment tenu à la main aussi : ses ailes relevées à part débordent.
+      const absorbs = p.kind === 'ruin' || p.named;
       const grouped = structural || outlines.includes(best);
       const touches = (c) => within(c, RUIN_PART_MARGIN_M) || c.footprint.some(contains);
-      const members = candidates.filter(c => c === best || c.footprint && (grouped && c.footprint.every(contains) || absorbs && touches(c)));
+      const members = candidates.filter(c => c === best || c.footprint && !claimed.has(c) && (grouped && c.footprint.every(contains) || absorbs && touches(c)));
       members.sort((a, b) => (b === best) - (a === best) || b.area - a.area || a.x - b.x || a.z - b.z);
       if (!structural && !absorbs) members.length = Math.min(1, members.length);
       for (const [i, c] of members.entries()) {
@@ -454,6 +470,8 @@ function linearLook(look) {
     roof: look.roof ? srgb(look.roof) : null,
     shape: look.shape || null,
     minHeightM: look.minHeightM || 0,
+    heightM: look.heightM || 0,
+    mansard: look.mansard || null,
     windows: look.windows ?? null,
     sign: look.sign || null,
     towers: look.towers || null,
@@ -473,6 +491,14 @@ function linearLook(look) {
       ? { color: srgb(look.crossingDome.color), drum: srgb(look.crossingDome.drum), minLengthM: look.crossingDome.minLengthM ?? 0 }
       : null,
     far: look.far || null,
+    word: look.word || null,
+    shutter: look.shutter ? srgb(look.shutter) : null,
+    base: look.base ? srgb(look.base) : null,
+    baseM: look.baseM || 0,
+    levelBase: look.levelBase || false,
+    stripes: look.stripes ? { ...look.stripes, color: srgb(look.stripes.color) } : null,
+    door: look.door ? { ...look.door, color: srgb(look.door.color) } : null,
+    dormers: look.dormers || null,
   };
 }
 
@@ -534,8 +560,8 @@ export const SHOPFRONT_LABEL_INK = WINDOW_FRAME_HEX;
  */
 export const SHUTTER_WIDTH_RATIO = 0.5;
 export const SHUTTER_CLOSED_SHARE = 0.14;
-/** Décollement du mur (encadrement, vitrage, volets), en mètres — assez pour ne pas disputer le pixel du tampon de profondeur à 300 m. */
-export const WINDOW_LIFT_M = { frame: 0.04, glass: 0.075, shutter: 0.11 };
+/** Décollement du mur (encadrement, vitrage, lumière de nuit, volets), en mètres — assez pour ne pas disputer le pixel du tampon de profondeur à 300 m. */
+export const WINDOW_LIFT_M = { frame: 0.04, glass: 0.075, lamp: 0.092, shutter: 0.11 };
 
 /** Soubassement : hauteur de la plinthe, et sa part de la couleur du mur (arête nette, posée en deux quadrilatères, pas interpolée). */
 export const PLINTH_HEIGHT_M = 0.62;
@@ -571,6 +597,22 @@ export function windowGrid(length, height, windows = defaultTheme.windows) {
 const gridAlong = (grid, column) => grid.first + column * grid.spacing;
 /** Cote d'un niveau au-dessus de l'allège du rez-de-chaussée. */
 const gridLevelOffset = (grid, level) => (level === 0 ? 0 : grid.ground + (level - 1) * grid.levelM);
+
+/**
+ * Bande du mot propre d'un bâtiment (`look.word`) sur un pan : dans le
+ * trumeau qui sépare ses deux derniers rangs de baies. `null` si le pan n'a
+ * pas deux rangs ou si le mot n'y tient pas.
+ */
+export function wordRowBand(length, floor, storeys, windows, word, marginM) {
+  const grid = windowGrid(length, storeys, windows);
+  const width = length - 2 * marginM;
+  if (grid.levels < 2 || width < 2 * word.heightM) return null;
+  const below = floor + windows.sillM + gridLevelOffset(grid, grid.levels - 2) + windows.heightM;
+  const above = floor + windows.sillM + gridLevelOffset(grid, grid.levels - 1);
+  if (above - below < word.heightM) return null;
+  const middle = (below + above) / 2;
+  return { bottom: middle - word.heightM / 2, top: middle + word.heightM / 2, width };
+}
 
 /**
  * Pousse un panneau vertical entre deux points au sol, dans un accumulateur.
@@ -1333,10 +1375,11 @@ export function appendOpenings(
       // fenêtre. Toutes de la même couleur, un village ressemble à un écran.
       const warmth = randomAt(frame, glow.x, glow.z, level + 41);
       const color = [0.95, 0.78 + warmth * 0.16, 0.42 + warmth * 0.3];
+      const lamp = at(along, WINDOW_LIFT_M.lamp);
       pushPanel(
         lit,
-        { x: glow.x - ux * half, y: glow.z - uz * half },
-        { x: glow.x + ux * half, y: glow.z + uz * half },
+        { x: lamp.x - ux * half, y: lamp.z - uz * half },
+        { x: lamp.x + ux * half, y: lamp.z + uz * half },
         sill,
         head,
         nx,
@@ -1354,7 +1397,8 @@ export function appendOpenings(
  * (`curtain`, la bande occupe l'étage), ou une seule bande haute sous la
  * toiture et une porte de quai (`clerestory`). Chaque bande est un
  * encadrement, un vitrage et des meneaux ; la nuit, elle s'allume par
- * travée de meneaux.
+ * travée de meneaux. Avec `pierM`, la bande se découpe en baies encadrées
+ * chacune, séparées par un pilier de mur.
  */
 export function appendGlazing(
   openings,
@@ -1403,24 +1447,35 @@ export function appendGlazing(
   for (const { sill, head, level } of bands) {
     if (openings.panes >= openings.budget) return;
     if (sill - WINDOW_FRAME_M < clearAbove || sill - WINDOW_FRAME_M < footing) continue;
-    panel(WINDOW_LIFT_M.frame, from - WINDOW_FRAME_M, to + WINDOW_FRAME_M, sill - WINDOW_FRAME_M, head + WINDOW_FRAME_M, frameTint);
-    panel(WINDOW_LIFT_M.glass, from, to, sill, head, GLASS_DEEP, GLASS_SKY);
-    for (let k = 1; k < bays; k++) {
-      const along = from + k * step;
-      panel(WINDOW_LIFT_M.shutter, along - WINDOW_FRAME_M * 0.5, along + WINDOW_FRAME_M * 0.5, sill, head, frameTint);
+    const pier = look.pierM ?? 0;
+    if (pier > 0) {
+      for (let k = 0; k < bays; k++) {
+        const left = from + k * step + pier / 2;
+        const right = from + (k + 1) * step - pier / 2;
+        panel(WINDOW_LIFT_M.frame, left - WINDOW_FRAME_M, right + WINDOW_FRAME_M, sill - WINDOW_FRAME_M, head + WINDOW_FRAME_M, frameTint);
+        panel(WINDOW_LIFT_M.glass, left, right, sill, head, GLASS_DEEP, GLASS_SKY);
+      }
+    } else {
+      panel(WINDOW_LIFT_M.frame, from - WINDOW_FRAME_M, to + WINDOW_FRAME_M, sill - WINDOW_FRAME_M, head + WINDOW_FRAME_M, frameTint);
+      panel(WINDOW_LIFT_M.glass, from, to, sill, head, GLASS_DEEP, GLASS_SKY);
+      for (let k = 1; k < bays; k++) {
+        const along = from + k * step;
+        panel(WINDOW_LIFT_M.shutter, along - WINDOW_FRAME_M * 0.5, along + WINDOW_FRAME_M * 0.5, sill, head, frameTint);
+      }
     }
     openings.panes++;
 
     const lit = openings.lit;
     if (!lit) continue;
     for (let k = 0; k < bays; k++) {
-      const left = from + k * step;
-      const glow = at(left + step / 2, WINDOW_LIFT_M.glass);
+      const left = from + k * step + pier / 2;
+      const right = from + (k + 1) * step - pier / 2;
+      const glow = at((left + right) / 2, WINDOW_LIFT_M.glass);
       if (randomAt(frame, glow.x, glow.z, level + 1) > look.litShare) continue;
       const warmth = randomAt(frame, glow.x, glow.z, level + 41);
       const color = [0.95, 0.78 + warmth * 0.16, 0.42 + warmth * 0.3];
-      const p = at(0, WINDOW_LIFT_M.glass);
-      pushPanel(lit, { x: p.x + ux * left, y: p.z + uz * left }, { x: p.x + ux * (left + step), y: p.z + uz * (left + step) }, sill, head, nx, nz, color, color);
+      const p = at(0, WINDOW_LIFT_M.lamp);
+      pushPanel(lit, { x: p.x + ux * left, y: p.z + uz * left }, { x: p.x + ux * right, y: p.z + uz * right }, sill, head, nx, nz, color, color);
     }
   }
 
@@ -1487,6 +1542,51 @@ function appendDoor(walls, at, along, ux, uz, nx, nz, threshold, look, color) {
     color,
     color
   );
+}
+
+/** Mur rayé de `wallStripeSpans`, au-dessus d'un bas qui peut suivre la pente. */
+function pushStripedWall(walls, a, b, low0, low1, nx, nz, spans, wallColor, stripeColor) {
+  for (const span of spans) {
+    const b0 = Math.min(Math.max(span.bottom, low0), span.top);
+    const b1 = Math.min(Math.max(span.bottom, low1), span.top);
+    if (b0 === span.top && b1 === span.top) continue;
+    pushBand(walls, a, b, b0, b1, span.top, span.top, nx, nz, span.stripe ? stripeColor : wallColor);
+  }
+}
+
+/**
+ * Pan qui reçoit la porte d'une personnalité (`look.door`) : celui qui
+ * regarde le plus à l'opposé du plus long, souvent adossé, parmi ceux d'au
+ * moins `minLength`. `-1` s'il n'y en a pas.
+ */
+export function doorFacadeIndex(ring, longest, minLength) {
+  if (longest < 0) return -1;
+  const normal = (i) => {
+    const a = ring[i], b = ring[(i + 1) % ring.length];
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    return { x: (b.y - a.y) / length, z: -(b.x - a.x) / length, length };
+  };
+  const back = normal(longest);
+  let best = -1, facing = Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const n = normal(i);
+    const dot = n.x * back.x + n.z * back.z;
+    if (i !== longest && n.length >= minLength && dot < facing) {
+      facing = dot;
+      best = i;
+    }
+  }
+  return best;
+}
+
+/** Porte d'une personnalité au milieu de son pan, posée sur le sol relevé. */
+function appendFacadeDoor(walls, a, b, nx, nz, profile, door) {
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  const ux = (b.x - a.x) / length, uz = (b.y - a.y) / length;
+  const at = (along, lift) => ({ x: a.x + ux * along + nx * lift, z: a.y + uz * along + nz * lift });
+  const along = length / 2;
+  const threshold = profileHighest(profile, along - door.widthM / 2, along + door.widthM / 2);
+  appendDoor(walls, at, along, ux, uz, nx, nz, threshold, { doorWidthM: door.widthM, doorHeightM: door.heightM }, door.color);
 }
 
 /**
@@ -2072,11 +2172,10 @@ export class BuildingLayer {
     this.windowGeometry = null;
 
     // Enseignes : un nom peint est une texture, pas une couleur de sommet —
-    // voir l'en-tête de `materials/labelAtlas.js`. Éclairé comme le mur qui
-    // le porte serait plus juste au crépuscule, mais une enseigne réelle est
-    // presque toujours elle-même une source (vitrine éclairée, lettres
-    // rétroéclairées) : rester non éclairé, comme les fenêtres allumées,
-    // reste le plus honnête des deux raccourcis.
+    // voir l'en-tête de `materials/labelAtlas.js`. Une enseigne est presque
+    // toujours elle-même une source (vitrine, lettres rétroéclairées) : non
+    // éclairée, comme les fenêtres allumées. Seules les lettres peintes à
+    // même le mur (attribut `painted`) s'assombrissent la nuit avec lui.
     this.labelAtlas = new LabelAtlas({ THREE, width: 2048, height: 1024 });
     this.labelMaterial = new THREE.MeshBasicMaterial({
       map: this.labelAtlas.texture,
@@ -2086,6 +2185,16 @@ export class BuildingLayer {
       fog: true,
     });
     this.labelMaterial.name = 'building-labels';
+    this.paintedShade = { value: 1 };
+    this.labelMaterial.onBeforeCompile = (shader) => {
+      shader.uniforms.paintedShade = this.paintedShade;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float painted;\nvarying float vPainted;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPainted = painted;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float paintedShade;\nvarying float vPainted;')
+        .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= mix(1.0, paintedShade, vPainted);');
+    };
     this.labelMesh = null;
     this.labelGeometry = null;
   }
@@ -2151,7 +2260,7 @@ export class BuildingLayer {
 
     const walls = createFacetBuffer(this._wallValues);
     const lamps = createFacetBuffer(this._lampValues);
-    const labels = { positions: [], uvs: [] };
+    const labels = { positions: [], uvs: [], painted: [] };
     const houses = [];
     const garlandFacades = [];
     const garlands = this.theme.furniture?.christmas?.garlands;
@@ -2219,7 +2328,16 @@ export class BuildingLayer {
       collected.push({ x, z, kind, distance, name: properties.name || null, class: properties.class || null, subclass: properties.subclass || null });
     }, (properties) => isTransitStop(properties) || !!buildingPersonalityFor(properties));
     yield;
-    const personalities = sortPersonalities(mergeTwinPersonalities(collected));
+    // Les bâtiments tenus à la main passent avant tout point d'intérêt : leur
+    // allure est celle qu'on veut reconnaître, pas celle du café qu'ils abritent.
+    const named = [];
+    for (const b of NAMED_BUILDINGS) {
+      const x = (lngToTileX(b.lng, zoom) - origin.x) * scale;
+      const z = (latToTileY(b.lat, zoom) - origin.y) * scale;
+      const distance = Math.hypot(x - here.x, z - here.z);
+      if (distance <= radius) named.push({ x, z, kind: b.kind, distance, name: b.name, class: null, subclass: null, named: true });
+    }
+    const personalities = [...named, ...sortPersonalities(mergeTwinPersonalities(collected))];
 
     // Les morceaux d'un même enclos, coupé par les tuiles, se retrouvent par leur nom.
     const enclosureByKey = new Map();
@@ -2521,7 +2639,7 @@ export class BuildingLayer {
     const regional = (inTown || townHouse) && !look && buildingHeightUnknown(properties)
       ? townHeightFor(bubble.frame, box?.cx ?? footprint[0].x, box?.cz ?? footprint[0].z, this.region, BUILDING_LEVEL_HEIGHT)
       : null;
-    const height = Math.max(regional ?? buildingHeight(properties), look?.minHeightM || 0);
+    const height = look?.heightM || Math.max(regional ?? buildingHeight(properties), look?.minHeightM || 0);
     const minHeight = buildingMinHeight(properties);
     const bottom = base + minHeight - 0.6; // un peu enterré : pas de jour sous les murs
     const top = crest + height;
@@ -2550,7 +2668,8 @@ export class BuildingLayer {
       this.theme.facadeTints
     );
     // Pente de la palette ou du thème, corrigée par le pays (`roofsFor`).
-    const roofs = roofsFor(style.pitch, this.region, this.theme.roofs);
+    const regionalRoofs = roofsFor(style.pitch, this.region, this.theme.roofs);
+    const roofs = look?.mansard ? { ...regionalRoofs, mansard: look.mansard } : regionalRoofs;
 
     // Grange ou raccard : bois sans baies, sur étable de pierre ou sur pilotis.
     const barn = !look && !inTown && box
@@ -2599,9 +2718,9 @@ export class BuildingLayer {
           }),
           this.theme
         );
-    const windowStyle = look?.wall || (windowLook.shutters === false)
-      ? { ...style, shutters: false }
-      : windowLook.shutters === true ? { ...style, shutters: true } : style;
+    const windowStyle = windowLook.shutters === true
+      ? { ...style, shutters: true, ...(look?.shutter && { shutter: look.shutter }) }
+      : look?.wall || windowLook.shutters === false ? { ...style, shutters: false } : style;
     const roofEaves = Math.max(wallBottom + 2.4, top - rise);
 
     const timbered = hasTimberFrame(style, shape, look, windowLook, {
@@ -2667,10 +2786,27 @@ export class BuildingLayer {
         Math.hypot(ordered[(shopIndex + 1) % ordered.length].x - ordered[shopIndex].x, ordered[(shopIndex + 1) % ordered.length].y - ordered[shopIndex].y),
         eaves, shopfrontTop, wordTheme)
       : null;
+    // Mot propre au bâtiment (`look.word`), à son encre, sa hauteur et sa
+    // police : peint entre deux rangs de baies de ses pans de bout, ceux qui
+    // coupent son grand axe.
+    const ownWordTheme = look?.word && !assigned?.secondary && box && !windowLook.kind
+      ? { ...wordTheme, inkDark: look.word.ink, inkLight: look.word.ink, font: look.word.font }
+      : null;
+    const ownWordBands = ownWordTheme
+      ? ordered.map((a, i) => {
+        const b = ordered[(i + 1) % ordered.length];
+        const length = Math.hypot(b.x - a.x, b.y - a.y);
+        const along = Math.abs((b.x - a.x) * Math.cos(box.angle) + (b.y - a.y) * Math.sin(box.angle)) / length;
+        return along < 0.5 ? wordRowBand(length, base + minHeight, eaves - base - minHeight, windowLook, look.word, wordTheme.marginM) : null;
+      })
+      : null;
     // Le fenil domine l'étable : sur une grange basse, la pierre cède au bois.
-    const plinthM = barn?.baseM ? Math.min(barn.baseM, (eaves - base) * BARN_BASE_SHARE) : PLINTH_HEIGHT_M;
+    const based = barn || look;
+    const plinthM = based?.baseM ? Math.min(based.baseM, (eaves - base) * BARN_BASE_SHARE) : PLINTH_HEIGHT_M;
     const plinth = shopfrontTop === null && !barn?.stiltM && plinthTopFor(base, minHeight, eaves, plinthM) !== null;
-    const bandColor = shopfrontTop === null ? barn?.base || wallColor.map((c) => c * PLINTH_SHADE) : look.front;
+    const bandColor = shopfrontTop === null ? based?.base || wallColor.map((c) => c * PLINTH_SHADE) : look.front;
+    const stripeSpans = look?.stripes ? wallStripeSpans(look.stripes, base + minHeight, eaves) : null;
+    const doorIndex = look?.door && !assigned?.secondary ? doorFacadeIndex(ordered, frontIndex, look.door.widthM + 1) : -1;
 
     // Balcon : une maison de ville assez haute pour un étage — jamais une
     // grange, une église ou un commerce (voir `_appendBalcony`).
@@ -2705,14 +2841,18 @@ export class BuildingLayer {
         for (let k = 0; k < count; k++) {
           const p0 = { x: a.x + (b.x - a.x) * (k / count), y: a.y + (b.y - a.y) * (k / count) };
           const p1 = { x: a.x + (b.x - a.x) * ((k + 1) / count), y: a.y + (b.y - a.y) * ((k + 1) / count) };
-          const top0 = Math.min(eaves, profile.y[k] + plinthM);
-          const top1 = Math.min(eaves, profile.y[k + 1] + plinthM);
+          const top0 = Math.min(eaves, (look?.levelBase ? base : profile.y[k]) + plinthM);
+          const top1 = Math.min(eaves, (look?.levelBase ? base : profile.y[k + 1]) + plinthM);
           pushBand(walls, p0, p1, bottom, bottom, top0, top1, nx, nz, bandColor);
-          pushBand(walls, p0, p1, top0, top1, eaves, eaves, nx, nz, wallColor);
+          if (stripeSpans) pushStripedWall(walls, p0, p1, top0, top1, nx, nz, stripeSpans, wallColor, look.stripes.color);
+          else pushBand(walls, p0, p1, top0, top1, eaves, eaves, nx, nz, wallColor);
         }
+      } else if (stripeSpans) {
+        pushStripedWall(walls, a, b, wallBottom, wallBottom, nx, nz, stripeSpans, wallColor, look.stripes.color);
       } else {
         pushPanel(walls, a, b, wallBottom, eaves, nx, nz, wallColor, wallColor);
       }
+      if (i === doorIndex) appendFacadeDoor(walls, a, b, nx, nz, profile, look.door);
 
       if (openings && !barn) {
         // Sur la façade : baies, large baie d'entrée et enseigne plutôt que la
@@ -2739,7 +2879,8 @@ export class BuildingLayer {
             profile
           );
         const shopWindows = [];
-        const glazedTop = i === shopIndex && wordBand ? wordBand.bottom - wordTheme.windowGapM : eaves;
+        const band = i === shopIndex ? wordBand : null;
+        const glazedTop = band ? band.bottom - wordTheme.windowGapM : eaves;
         if (personality === 'church' && look?.windows) {
           appendChurchWindows(openings, walls, a, b, nx, nz, base, eaves, profile, look.windows);
         } else if (look?.windows !== false && windowLook.kind) {
@@ -2759,6 +2900,8 @@ export class BuildingLayer {
               sink: i === shopIndex && shopfrontTop !== null ? shopWindows : null,
             });
         }
+
+        if (ownWordBands?.[i]) appendFacadeWord(labels, this.labelAtlas, a, b, nx, nz, ownWordBands[i], look.word.text, wallColor, ownWordTheme);
 
         // Colombage, au même rayon que les baies.
         if (timbered) {
@@ -2883,6 +3026,10 @@ export class BuildingLayer {
         this._pushKitAt(walls, kit, 0, 0, 0);
       }
       const dome = look.crossingDome && box.long * 2 >= look.crossingDome.minLengthM ? look.crossingDome : null;
+      if (look.dormers) {
+        const dormerRoof = roofSnowColor(roofColor, snowShare, 0.7, roofSnow);
+        this._appendDormers(walls, footprint, box, eaves, rise, shape, roofs, look.dormers, look.wall, dormerRoof);
+      }
       if (look.spire) this._appendSteeple(walls, look.spire, box, base, top, dome);
       if (look.dome || look.minaret) this._appendDomeAndMinaret(walls, look, box, base, eaves);
     }
@@ -2918,6 +3065,21 @@ export class BuildingLayer {
   }
 
   /** Tour orientée sur le grand axe, dimensionnée sur l’empreinte et décalée vers son extrémité. */
+  /** Lucarnes dont la façade tombe dans l'emprise (voir `dormerSeats`). */
+  _appendDormers(walls, footprint, box, eaves, rise, shape, roofs, dormers, wallColor, roofColor) {
+    const kit = new Kit();
+    for (const seat of dormerSeats(box, eaves, rise, shape, dormers, roofs, footprint)) {
+      if (!seat.corners.every((c) => pointInRing(footprint, c.x, c.z))) continue;
+      const { widthM, heightM } = dormers;
+      const out = { x: Math.sin(seat.yaw), z: Math.cos(seat.yaw) };
+      const front = { x: seat.x + out.x * (seat.depth / 2 + 0.02), z: seat.z + out.z * (seat.depth / 2 + 0.02) };
+      kit.box({ width: widthM, height: heightM, depth: seat.depth, color: wallColor, yaw: seat.yaw, x: seat.x, y: seat.floor, z: seat.z });
+      kit.box({ width: widthM * 0.6, height: heightM * 0.65, depth: 0.04, color: GLASS_DEEP, yaw: seat.yaw, x: front.x, y: seat.floor + heightM * 0.15, z: front.z });
+      kit.gableRoof({ width: seat.depth, depth: widthM, height: seat.roofM, overhang: 0.12, color: roofColor, gableColor: wallColor, yaw: seat.yaw + Math.PI / 2, x: seat.x, y: seat.floor + heightM, z: seat.z });
+    }
+    this._pushKitAt(walls, kit, 0, 0, 0);
+  }
+
   _appendSteeple(walls, spire, box, base, top, dome = null) {
     const height = Math.max(6, top - base) + towerRise(box);
     if (spire.form === 'bellgable') {
@@ -3268,6 +3430,7 @@ export class BuildingLayer {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(labels.positions, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(labels.uvs, 2));
+    geometry.setAttribute('painted', new THREE.Float32BufferAttribute(labels.painted, 1));
     geometry.computeBoundingSphere();
 
     if (this.labelMesh) {
@@ -3294,6 +3457,7 @@ export class BuildingLayer {
   setNight(mix) {
     const value = Math.min(1, Math.max(0, Number(mix) || 0));
     this.windowMaterial.opacity = value;
+    this.paintedShade.value = 1 - value * (1 - this.theme.shopfront.facadeWords.nightShade);
     setFloodlightNight(this.floodlights, value);
     if (this.windowMesh) this.windowMesh.visible = value > 0.01;
     this.smoke.setNight(value);

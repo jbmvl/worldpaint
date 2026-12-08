@@ -147,8 +147,11 @@ export function signCardLayout(widthPx, heightPx, hasName) {
  * @param {number} bottom Cote basse, dans le monde.
  * @param {number} top    Cote haute, dans le monde.
  * @param {{u0:number,v0:number,u1:number,v1:number}} uv Case d'atlas.
+ * @param {number} [painted] 1 pour une lettre peinte sur le mur, qui
+ *   s'éteint la nuit avec lui ; 0 pour une enseigne qui luit. Retenu
+ *   seulement si l'accumulateur porte un tableau `painted`.
  */
-export function pushLabelQuad(buffer, a, b, bottom, top, uv) {
+export function pushLabelQuad(buffer, a, b, bottom, top, uv, painted = 0) {
   const { u0, v0, u1, v1 } = uv;
   // u1 (fin du texte) sur `a` (droite), u0 (début) sur `b` (gauche).
   const verts = [
@@ -162,6 +165,7 @@ export function pushLabelQuad(buffer, a, b, bottom, top, uv) {
   for (const [x, y, z, u, v] of verts) {
     buffer.positions.push(x, y, z);
     buffer.uvs.push(u, v);
+    buffer.painted?.push(painted);
   }
 }
 
@@ -224,17 +228,18 @@ export class LabelAtlas {
    * @param {number} options.maxFontPx
    * @param {number} [options.minFontPx]
    * @param {string} [options.color] Couleur CSS de l'encre.
+   * @param {string} [options.font] Famille CSS, sinon `LABEL_FONT_FAMILY`.
    * @returns {{u0:number,v0:number,u1:number,v1:number,widthPx:number,heightPx:number}|null}
    *          `null` si `text` est vide ou si l'atlas est plein.
    */
-  place(text, { maxWidthPx, maxFontPx, minFontPx = 10, color = '#1c1c1c' } = {}) {
+  place(text, { maxWidthPx, maxFontPx, minFontPx = 10, color = '#1c1c1c', font = LABEL_FONT_FAMILY } = {}) {
     if (!text) return null;
-    const key = `${text} ${maxWidthPx} ${maxFontPx} ${minFontPx} ${color}`;
+    const key = `${text} ${maxWidthPx} ${maxFontPx} ${minFontPx} ${color} ${font}`;
     const cached = this._cache.get(key);
     if (cached) return cached;
 
     const measure = (t, fontPx) => {
-      this.ctx.font = `${LABEL_FONT_WEIGHT} ${fontPx}px ${LABEL_FONT_FAMILY}`;
+      this.ctx.font = `${LABEL_FONT_WEIGHT} ${fontPx}px ${font}`;
       return this.ctx.measureText(t).width;
     };
     const fit = fitLabelText({ text, maxWidthPx, maxFontPx, minFontPx, measure });
@@ -247,7 +252,7 @@ export class LabelAtlas {
     if (!cell) return null;
     const { x0, y0 } = cell;
 
-    this.ctx.font = `${LABEL_FONT_WEIGHT} ${fit.fontPx}px ${LABEL_FONT_FAMILY}`;
+    this.ctx.font = `${LABEL_FONT_WEIGHT} ${fit.fontPx}px ${font}`;
     this.ctx.fillStyle = color;
     this.ctx.textBaseline = 'alphabetic';
     this.ctx.textAlign = 'left';

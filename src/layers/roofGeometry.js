@@ -13,6 +13,10 @@
  * pignon. Les empreintes trop mal remplies (`fill < 0.62`) retombent sur le
  * toit plat.
  *
+ * Un toit à la Mansart est le minimum de huit plans : brisis raides le long
+ * des murs, terrasson en croupe au-dessus. Les lucarnes (`dormerSeats`)
+ * suivent le même repère, rangées le long des pans.
+ *
  * La neige des toits (`roofSnowColor`) se mêle à la couleur de sommet des pans
  * selon leur pente ; la part vient du sol, à l'altitude du bâtiment.
  *
@@ -123,6 +127,7 @@ export function roofSnowColor(color, share, normalY, snow) {
 
 /** Hauteur du comble d'un toit posé sur une demi-largeur donnée. */
 export function roofRise(short, roofs = defaultTheme.roofs) {
+  if (roofs.mansard) return roofs.mansard.lowerM + roofs.mansard.capM;
   return Math.min(roofs.maxRiseM, short * roofs.pitch);
 }
 
@@ -131,7 +136,7 @@ export function roofRise(short, roofs = defaultTheme.roofs) {
  * du comble qu'il y atteint — 1 sur le faîtage, 0 sur le bord de la boîte. Le
  * toit est leur minimum.
  */
-function roofPlanes(box, shape) {
+function roofPlanes(box, shape, roofs) {
   const cos = Math.cos(box.angle);
   const sin = Math.sin(box.angle);
   const short = box.short || 0.01;
@@ -143,6 +148,20 @@ function roofPlanes(box, shape) {
     const c = ku * sin + kv * cos;
     return { a: k0 - b * box.cx - c * box.cz, b, c };
   };
+
+  if (shape === 'mansard') {
+    // Brisis raide sur `breakM` depuis chaque mur, puis terrasson en croupe :
+    // le minimum des huit plans casse le pan de lui-même.
+    const { breakM, lowerM, capM } = roofs.mansard;
+    const low = lowerM / (lowerM + capM);
+    const cap = (1 - low) / Math.max(0.01, short - breakM);
+    return [
+      plane((low * short) / breakM, 0, -low / breakM), plane((low * short) / breakM, 0, low / breakM),
+      plane((low * long) / breakM, -low / breakM, 0), plane((low * long) / breakM, low / breakM, 0),
+      plane(1, 0, -cap), plane(1, 0, cap),
+      plane(low + cap * (long - breakM), -cap, 0), plane(low + cap * (long - breakM), cap, 0),
+    ];
+  }
 
   const planes = [plane(1, 0, -1 / short), plane(1, 0, 1 / short)];
   // Croupe à la pente des longs pans : le faîtage s'arrête à `long - short`.
@@ -177,7 +196,7 @@ function clipHalfPlane(polygon, side) {
  * @param {Array<number[]>} faces Triangulation de l'anneau, indices par trois.
  * @param {Object} box    Résultat d'`orientedBox` sur ce même anneau.
  * @param {number} eaves  Altitude de l'égout (le haut des murs).
- * @param {string} shape  `gable`, `hip`, `pyramid` ou `flat`.
+ * @param {string} shape  `gable`, `hip`, `pyramid`, `mansard` (avec `roofs.mansard`) ou `flat`.
  * @returns {{positions:number[], normals:number[]}}
  */
 export function roofTriangles(ring, faces, box, eaves, shape, roofs = defaultTheme.roofs) {
@@ -187,7 +206,7 @@ export function roofTriangles(ring, faces, box, eaves, shape, roofs = defaultThe
   const rise = roofRise(box.short, roofs);
   if (rise <= 0.05) return out;
 
-  const planes = roofPlanes(box, shape);
+  const planes = roofPlanes(box, shape, roofs);
   const share = (plane, p) => plane.a + plane.b * p.x + plane.c * p.z;
   // L'empreinte est dans la boîte : le minimum n'y est négatif qu'à l'arrondi près.
   const heightAt = (p) => {
@@ -335,4 +354,100 @@ function boxPoint(box) {
     z: box.cz + sin * along * box.long * 0.5 + cos * across * box.short * 0.5,
     yaw: Math.PI / 2 - box.angle,
   });
+}
+
+/**
+ * Lucarnes d'un comble, régulièrement espacées le long de chaque pan qui en
+ * porte, façade en retrait `setbackM` de l'égout : les deux longs pans d'une
+ * faîtière ou d'une croupe, les quatre brisis d'un toit à la Mansart. Une
+ * lucarne monte assez loin dans le pan pour que son faîtage le rejoigne, et
+ * reste à l'écart des arêtiers. Avec l'anneau, chaque rangée recule
+ * d'un bloc jusqu'au mur réel quand l'empreinte est un peu de biais dans sa
+ * boîte : toute la rangée reste à une hauteur.
+ *
+ * @param {Object} box    Résultat d'`orientedBox`.
+ * @param {number} eaves  Altitude de l'égout.
+ * @param {number} rise   Hauteur du comble (`roofRise`).
+ * @param {string} shape  `gable`, `hip` ou `mansard` ; toute autre forme n'en porte pas.
+ * @param {{widthM:number, heightM:number, spacingM:number, setbackM:number, marginM:number}} dormers
+ * @param {Object} [roofs] Tranche du thème, `mansard` compris pour ce toit.
+ * @param {Array<{x:number, z:number}>} [ring] Anneau des murs.
+ * @returns {Array<{x:number, z:number, yaw:number, floor:number, depth:number, roofM:number, corners:Array<{x:number, z:number}>}>}
+ *   `x`, `z` le milieu de la lucarne, `yaw` tourne +z du kit vers l'extérieur
+ *   du pan, `roofM` la hauteur de son pignon, `corners` les coins de sa façade.
+ */
+export function dormerSeats(box, eaves, rise, shape, dormers, roofs = defaultTheme.roofs, ring = null) {
+  const mansard = shape === 'mansard' ? roofs.mansard : null;
+  if ((shape !== 'gable' && shape !== 'hip' && !mansard) || rise <= 0) return [];
+  const { widthM, heightM, spacingM, setbackM, marginM } = dormers;
+  const slope = mansard ? mansard.lowerM / mansard.breakM : rise / box.short;
+  const roofM = widthM * 0.45;
+  const reachUp = (mansard ? mansard.breakM : box.short) - setbackM;
+  const climb = (heightM + roofM) / slope;
+  if (Math.min(reachUp, climb) <= 0) return [];
+  const hipped = shape !== 'gable';
+  const sides = [
+    { axis: 'v', half: box.long, front: box.short - setbackM },
+    ...(mansard ? [{ axis: 'u', half: box.short, front: box.long - setbackM }] : []),
+  ];
+
+  const cos = Math.cos(box.angle);
+  const sin = Math.sin(box.angle);
+  const at = (u, v) => ({ x: box.cx + cos * u - sin * v, z: box.cz + sin * u + cos * v });
+  const local = ring?.map((p) => {
+    const dx = p.x - box.cx;
+    const dz = p.z - box.cz;
+    return { u: cos * dx + sin * dz, v: -sin * dx + cos * dz };
+  });
+  const seats = [];
+  const depth = Math.min(reachUp, climb);
+  for (const { axis, half, front } of sides) {
+    const reach = half - widthM / 2 - marginM - (hipped ? setbackM + depth : 0);
+    if (reach < 0) continue;
+    const count = Math.floor((2 * reach) / spacingM) + 1;
+    const offsets = Array.from({ length: count }, (_, k) => (k - (count - 1) / 2) * spacingM);
+    const eave = front + setbackM;
+    for (const sign of [1, -1]) {
+      let wall = eave;
+      if (local) for (const t of offsets) for (const edge of [t - widthM / 2, t + widthM / 2]) wall = Math.min(wall, wallReach(local, axis, sign, edge));
+      // Un recul qui raccourcirait la lucarne n'est pas un biais mais un
+      // décrochement : la rangée garde sa place, et le mur réel tranche.
+      const inset = reachUp - (eave - wall) >= depth ? eave - wall : 0;
+      const rowFront = front - inset;
+      const floor = eaves + slope * (eave - rowFront);
+      const point = (across, along) => (axis === 'v' ? at(along, sign * across) : at(sign * across, along));
+      const outward = axis === 'v' ? at(0, sign) : at(sign, 0);
+      for (const t of offsets) {
+        seats.push({
+          ...point(rowFront - depth / 2, t),
+          yaw: Math.atan2(outward.x - box.cx, outward.z - box.cz),
+          floor,
+          depth,
+          roofM,
+          corners: [point(rowFront, t - widthM / 2), point(rowFront, t + widthM / 2)],
+        });
+      }
+    }
+  }
+  return seats;
+}
+
+/**
+ * Jusqu'où le mur le plus éloigné s'avance du côté `sign` de l'axe `axis`,
+ * mesuré sur la ligne qui passe à `along` dans l'autre sens ; `-Infinity` si
+ * la ligne manque l'anneau.
+ */
+function wallReach(local, axis, sign, along) {
+  const [lineKey, acrossKey] = axis === 'v' ? ['u', 'v'] : ['v', 'u'];
+  let best = -Infinity;
+  for (let i = 0; i < local.length; i++) {
+    const p = local[i];
+    const q = local[(i + 1) % local.length];
+    const a = p[lineKey] - along;
+    const b = q[lineKey] - along;
+    if ((a < 0 && b < 0) || (a > 0 && b > 0) || a === b) continue;
+    const t = a / (a - b);
+    best = Math.max(best, sign * (p[acrossKey] + (q[acrossKey] - p[acrossKey]) * t));
+  }
+  return best;
 }
