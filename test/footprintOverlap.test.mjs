@@ -113,3 +113,13 @@ test('une église creusée par son clocher le garde parmi ses parties', async ()
   assert.equal(owners.get(carvedNave)?.secondary, undefined, 'la nef porte l’église');
   assert.equal(owners.get(kept.find((c) => c.id === 'clocher'))?.secondary, true, 'le clocher en est une partie');
 });
+
+test('une partie contenue plus basse que son enveloppe prend un toit plat', () => {
+  const big = candidate('hotel', closed(hotel), 11);
+  const low = candidate('annexe', closed(annex), 8);
+  const kept = resolve([big, low]);
+  assert.equal(kept.find((c) => c.id === 'annexe').flatRoof, true);
+  assert.equal(kept.find((c) => c.id === 'hotel').flatRoof, undefined);
+  const tall = resolve([candidate('nef', closed(ring('0,0 30,0 30,12 0,12')), 12), candidate('clocher', closed(square(0, 0, 6)), 30)]);
+  assert.ok(tall.every((c) => !c.flatRoof), 'le clocher plus haut garde son toit');
+});

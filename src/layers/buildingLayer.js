@@ -2365,7 +2365,7 @@ export class BuildingLayer {
       if (
         this._appendBuilding(
           candidate.ring,
-          candidate.properties,
+          candidate.flatRoof ? { ...candidate.properties, flatRoof: true } : candidate.properties,
           walls,
           openings,
           houses,
@@ -2577,7 +2577,8 @@ export class BuildingLayer {
     // toutes les maisons grandissent d'un étage et le village change d'échelle.
     // L'égout descend donc de la hauteur du comble, dans la limite du
     // raisonnable — un bâtiment d'un seul niveau n'a pas de murs négatifs.
-    const shape = look?.shape || (box && box.fill >= 0.62 ? (barn ? 'gable' : style.shape) : 'flat');
+    // Une partie basse adossée à son enveloppe (`footprintOverlap`) est en terrasse.
+    const shape = properties.flatRoof ? 'flat' : look?.shape || (box && box.fill >= 0.62 ? (barn ? 'gable' : style.shape) : 'flat');
     const rise = shape === 'flat' ? 0 : roofRise(box.short, roofs);
     // Baies : la famille du bâtiment, sauf si sa personnalité dit les siennes.
     const windowLook = look?.windows

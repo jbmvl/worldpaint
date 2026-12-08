@@ -404,7 +404,8 @@ point d'intérêt l'habille ou si sa hauteur relevée dépasse 8 m.
 
 Deux emprises posées au sol qui se disputent le même terrain sont réglées
 avant d'être bâties (`layers/footprintOverlap.js`) : une enveloppe qui en
-contient une autre (à 15 % près de la surface) est creusée par elle ; une
+contient une autre (à 15 % près de la surface) est creusée par elle, et la partie, si elle est plus basse, prend un toit plat
+contre le mur de l'enveloppe ; une
 partie entièrement intérieure, qui y laisserait un trou, est écartée si elle
 n'est pas plus haute que l'enveloppe, gardée sinon (tour sur socle). En
 chevauchement partiel, la plus basse cède (la plus petite à hauteur égale),

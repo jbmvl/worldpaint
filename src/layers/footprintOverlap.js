@@ -11,7 +11,8 @@
  * Deux règles, qui ne lisent que la forme et la hauteur des deux empreintes :
  *
  * - **Contenue** : l'empreinte intérieure est une partie du bâtiment. Elle
- *   garde son volume, et l'enveloppe est creusée de son emprise. Si elle ne
+ *   garde son volume, et l'enveloppe est creusée de son emprise ; plus basse,
+ *   elle prend un toit plat (`flatRoof`), adossée au mur de l'enveloppe. Si elle ne
  *   touche pas le bord (le creux serait un trou), elle disparaît quand elle
  *   est plus basse (elle était invisible) et reste telle quelle quand elle est
  *   plus haute (elle sort du toit, sans mur commun).
@@ -310,8 +311,12 @@ export function* resolveFootprintOverlapsSteps(candidates, { heightOf, minHeight
           // Une partie : elle creuse l'enveloppe. Sans bord commun, le creux
           // serait un trou — la partie basse, invisible, s'en va ; la haute
           // sort du toit sans mur commun et reste.
-          if (carveFootprint(big.ring, small.ring) !== null) big.cutters.push({ ring: small.ring, nested: true });
-          else if (small.height <= big.height) small.dropped = true;
+          if (carveFootprint(big.ring, small.ring) !== null) {
+            big.cutters.push({ ring: small.ring, nested: true });
+            // Plus basse, elle est adossée à un mur plus haut : une terrasse,
+            // pas un comble qui viendrait buter contre lui.
+            if (small.height < big.height - SAME_HEIGHT_M) small.flatRoof = true;
+          } else if (small.height <= big.height) small.dropped = true;
           continue;
         }
         // Chevauchement : la plus basse cède ; à hauteur égale, la plus petite.
@@ -332,7 +337,7 @@ export function* resolveFootprintOverlapsSteps(candidates, { heightOf, minHeight
   for (const item of items) {
     if (item.dropped) continue;
     if (!item.cutters.length) {
-      out.push(item.c);
+      out.push(item.flatRoof ? { ...item.c, flatRoof: true } : item.c);
       continue;
     }
     if (++visited % 16 === 0) yield;
@@ -366,7 +371,7 @@ export function* resolveFootprintOverlapsSteps(candidates, { heightOf, minHeight
       pieces = next;
     }
     if (!changed) {
-      out.push(item.c);
+      out.push(item.flatRoof ? { ...item.c, flatRoof: true } : item.c);
       continue;
     }
     for (const piece of pieces) {
@@ -385,6 +390,7 @@ export function* resolveFootprintOverlapsSteps(candidates, { heightOf, minHeight
         maxZ: Math.max(...zs),
         carved: true,
         whole: item.c,
+        ...(item.flatRoof && { flatRoof: true }),
       });
     }
   }
