@@ -114,7 +114,7 @@ import { defaultTheme } from '../themes/default.js';
 import { sharesFor } from '../core/regionInterpretation.js';
 import { pickShare } from './furniturePlacement.js';
 import { poolShareAt, poolEdgeGain } from '../terrain/groundClassMap.js';
-import { installFoliageSnow, snowBuriesAt, snowOrigin } from '../terrain/snowCover.js';
+import { installFoliageSnow, installFoliageSnowLift, snowBuriesAt, snowOrigin, snowLiftWeights, snowLook, SNOW_LIFT_ATTRIBUTE } from '../terrain/snowCover.js';
 
 // --- Le semis : des candidats, pas une suite ------------------------------------
 /**
@@ -809,8 +809,17 @@ export class VegetationLayer {
     installSightlineClearing(this.material, this.sightline);
     installSightlineClearing(this.understoryMaterial, this.sightline);
     const snow = bubble?.materials?.surfaceUniforms?.snow ?? null;
-    installFoliageSnow(this.material, snow);
-    installFoliageSnow(this.understoryMaterial, snow);
+    const layer = snow ? snowLook(theme.terrain?.snow) : null;
+    if (layer?.layerM > 0) {
+      for (const geometry of new Set(this.detailPrototypes.flat())) {
+        const weights = snowLiftWeights(geometry.attributes.position.array, geometry.attributes.normal.array);
+        geometry.setAttribute(SNOW_LIFT_ATTRIBUTE, new THREE.BufferAttribute(weights, 1));
+      }
+    }
+    installFoliageSnow(this.material, snow, true, layer);
+    installFoliageSnow(this.understoryMaterial, snow, true, layer);
+    installFoliageSnowLift(this.depthMaterial, snow, layer);
+    installFoliageSnowLift(this.thinnedDepthMaterial, snow, layer);
     /** @type {Map<string, Object[]>} maillages du peuplement, par clé de tuile */
     this.meshes = new Map();
     /** Tuiles construites, y compris celles où rien n'a poussé (sinon reclassée à chaque image en rase campagne). @type {Set<string>} */

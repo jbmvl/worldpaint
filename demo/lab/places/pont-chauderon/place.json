@@ -1,0 +1,18 @@
+{
+  "name": "pont-chauderon",
+  "label": "Lausanne-Chauderon",
+  "lng": 6.629,
+  "lat": 46.521,
+  "zoom": 14,
+  "tiles": 9,
+  "elevation": {
+    "zoom": 13,
+    "encoding": "terrarium",
+    "extension": "webp",
+    "source": "tiles.mapterhorn.com"
+  },
+  "vector": {
+    "maxZoom": 14,
+    "source": "tiles.openfreemap.org"
+  }
+}

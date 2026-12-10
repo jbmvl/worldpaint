@@ -11,12 +11,31 @@
  * moins de faces, pour tenir le même budget avec un plateau de plus.
  */
 import { Kit, seededUnit } from './kit.js';
+import { SNOW_GRIP_ATTRIBUTE } from '../terrain/snowCover.js';
 import { defaultTheme } from '../themes/default.js';
 import { bareCrown } from './bareCrown.js';
 
+/** Kit d'arbre : chaque triangle porte la rugosité (`grip`) qui retient la neige. */
+class TreeKit extends Kit {
+  constructor() {
+    super();
+    this.grip = 0;
+    this.grips = [];
+  }
+
+  tri(a, b, c, color, spin = 0) {
+    this.grips.push(this.grip, this.grip, this.grip);
+    return super.tri(a, b, c, color, spin);
+  }
+
+  decorate(THREE, geometry) {
+    geometry.setAttribute(SNOW_GRIP_ATTRIBUTE, new THREE.Float32BufferAttribute(this.grips, 1));
+  }
+}
+
 export function treePrototype(variant, index = 0, look = defaultTheme.trees.volume, detail = 0) {
-  const kit = new Kit();
-  const reduced = detail > 0 ? new Kit() : null;
+  const kit = new TreeKit();
+  const reduced = detail > 0 ? new TreeKit() : null;
   const random = seededUnit(7901 + index * 131);
   const bark = variant.bark || look.bark;
   const profile = variant.volume || {};
@@ -42,7 +61,12 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
   } else if (fronds) {
     groundFronds(kit, reduced, variant.kind, profile, leaf, random, detail);
   } else if (conifer) {
+    // Les aiguilles d'un étage retiennent la neige bien plus raide qu'une houppe lisse.
+    kit.grip = 1;
+    if (reduced) reduced.grip = 1;
     coniferTiers(kit, reduced, profile, leafAt, detail, stem);
+    kit.grip = 0;
+    if (reduced) reduced.grip = 0;
   } else {
     const lobes = profile.lobes ?? (column ? 3 : 5);
     const layout = forked && profile.layout === 'limbs' ? 'limbs' : profile.layout === 'tiers' ? 'tiers' : 'cluster';

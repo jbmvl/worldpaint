@@ -448,17 +448,26 @@ export function levelWorkSpans(
       // pencher vers un appui inventé.
       const low = Math.max(0, run.from - 1);
       const high = Math.min(rows - 1, run.to + 1);
-      const before = run.from > 0 ? platform[low] : null;
-      const after = run.to < rows - 1 ? platform[high] : null;
-      if (before == null && after == null) continue;
-
       const span = path[high].distance - path[low].distance;
       if (!(span > 0) || (code === WORK_BRIDGE && span > maxSpan)) continue;
 
+      // Un pont qui entre dans un tunnel tient de la ligne au sol au-delà du
+      // tunnel : le portail est dans la paroi, et le MNT y lit le fond du ravin.
+      let first = low;
+      let last = high;
+      if (code === WORK_BRIDGE) {
+        while (first > 0 && works[first] !== WORK_NONE) first--;
+        while (last < rows - 1 && works[last] !== WORK_NONE) last++;
+      }
+      const before = run.from > 0 ? platform[first] : null;
+      const after = run.to < rows - 1 ? platform[last] : null;
+      if (before == null && after == null) continue;
+
       const a = before ?? after;
       const b = after ?? before;
+      const chord = path[last].distance - path[first].distance;
       for (let r = run.from; r <= run.to; r++) {
-        const t = (path[r].distance - path[low].distance) / span;
+        const t = (path[r].distance - path[first].distance) / chord;
         platform[r] = a + (b - a) * t;
       }
       levelled++;
@@ -599,7 +608,7 @@ export const APPROACH_WELD_M = 1.5;
  * @param {Array<{path:Array, platform:Float32Array, works?:Uint8Array,
  *        levels?:Int8Array, junction?:Int32Array}>} segments Plate-formes
  *        modifiées sur place.
- * @param {Array<{segment:number, row:number, lift:number, reach?:number, followChain?:boolean}>} abutments
+ * @param {Array<{segment:number, row:number, lift:number, reach?:number, followChain?:boolean, widest?:number, level?:number}>} abutments `level` : cote de l’ouvrage, que l’accès ne dépasse pas
  * @param {Object} [options]
  * @param {Array<{x:number,z:number}>} [options.centres] Centre de chaque aire
  *        de carrefour, dans l'ordre des indices de `junction`.
@@ -697,7 +706,7 @@ export function raiseApproaches(
   const best = new Float32Array(total);
   const distance = new Float64Array(total + (members.size ? Math.max(...members.keys()) + 1 : 0));
 
-  for (const { segment: s0, row: r0, lift, reach: localReach, followChain = false } of abutments) {
+  for (const { segment: s0, row: r0, lift, reach: localReach, followChain = false, widest = Infinity, level = direction * Infinity } of abutments) {
     if (!(lift > 0) || !segments[s0]) continue;
     const reach = localReach ?? rampLengthFor(lift, ramp);
     const start = offsets[s0] + r0;
@@ -728,8 +737,12 @@ export function raiseApproaches(
 
       const s = locate(node);
       const r = node - offsets[s];
+      if (segments[s].halfWidth > widest) continue;
       const f = 1 - d / reach;
-      if (!isWork(s, r)) best[node] = Math.max(best[node], lift * f * f * (3 - 2 * f));
+      if (!isWork(s, r)) {
+        const room = Math.max(0, direction * (level - segments[s].platform[r]));
+        best[node] = Math.max(best[node], Math.min(room, lift * f * f * (3 - 2 * f)));
+      }
 
       const path = segments[s].path;
       for (const r2 of [r - 1, r + 1]) {

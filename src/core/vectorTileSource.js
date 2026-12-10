@@ -21,10 +21,9 @@ import { geometryInTile } from './tileGeometry.js';
 export const VECTOR_ZOOM = 14;
 
 /**
- * Emprise géographique d'une tuile, en longitude/latitude. Sert à reconnaître
- * les bords de découpe des polygones d'occupation du sol (tranchés à la
- * frontière de chaque tuile), pour ne pas dessiner de haie le long d'une
- * limite qui n'existe pas.
+ * Emprise géographique d'une tuile, en longitude/latitude. Sert à couper une
+ * géométrie au bord exact de sa tuile (`core/tileGeometry.js`) et à reconnaître
+ * les bords de découpe de ce qui a été coupé ainsi.
  *
  * @returns {{west:number, east:number, north:number, south:number}}
  */
@@ -157,11 +156,14 @@ export class VectorTileSource {
 
   /**
    * Parcourt les entités d'une couche source, sur les tuiles données.
-   * `callback(geometry, properties, bounds)` reçoit la géométrie en
-   * longitude/latitude et l'emprise de la tuile d'origine.
+   * `callback(geometry, properties, bounds, id)` reçoit la géométrie en
+   * longitude/latitude, l'emprise de la tuile d'origine et l'identifiant de l'entité
+   * (le même d'une tuile à l'autre pour un polygone que le découpage a coupé).
    *
    * Routes et bâtiments sont limités à l’emprise de leur tuile. Les autres
-   * couches conservent leur marge ; `bounds` permet d’écarter les bords de découpe.
+   * couches conservent leur marge : leurs polygones sont coupés à cette marge,
+   * pas sur le bord de la tuile, et `bounds` ne suffit pas à reconnaître la
+   * coupe. `layers/tileEntities.js` recoud les morceaux de même identifiant.
    *
    * `keep(properties)`, s'il est donné, écarte une entité avant que sa
    * géométrie ne soit décodée : une couche `poi` de ville en compte des
@@ -211,12 +213,12 @@ export class VectorTileSource {
           const geometry = geojson?.geometry
             ? (clipped ? geometryInTile(geojson.geometry, bounds) : geojson.geometry)
             : null;
-          record = { tags, properties: geojson?.properties || tags, geometry };
+          record = { tags, properties: geojson?.properties || tags, geometry, id: geojson?.id };
           // Seules les entités décodées sont gardées : celles qu'un filtre
           // écarte sont des milliers en ville, et les retenir coûte plus que les relire.
           if (slots) slots[i] = record;
         } else if (keep && !keep(record.tags)) continue;
-        if (record.geometry) callback(record.geometry, record.properties, bounds);
+        if (record.geometry) callback(record.geometry, record.properties, bounds, record.id);
       }
     }
   }

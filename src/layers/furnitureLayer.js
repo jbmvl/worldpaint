@@ -54,7 +54,7 @@ import { LEVEL_GROUND } from './roadWorks.js';
 import { collectBuiltUpAreas, collectPlaceNames } from './settlement.js';
 import { installSightlineClearing, sightlineCrosses } from '../materials/sightlineClearing.js';
 import { advanceFoliageWind, setFoliageWind } from '../materials/foliageMaterial.js';
-import { installFoliageSnow } from '../terrain/snowCover.js';
+import { installFoliageSnow, snowOnSweptCrest, snowOrigin } from '../terrain/snowCover.js';
 import { LabelAtlas, pushLabelQuad, labelFontPxForCellHeight, LABEL_PX_PER_M } from '../materials/labelAtlas.js';
 import {
   clipOutsideCorridor,
@@ -1026,7 +1026,8 @@ export class FurnitureLayer {
     // murets d'un même chemin auraient les mêmes pierres en vis-à-vis.
     const salt = DRY_STONE_WALL_SEED + Math.sign(offset) + 1;
     const grain = facetJitter(this.bubble.frame, dense, salt, this.specs.dryStoneWallGrain);
-    appendProfile(buffer, {
+    const base = buffer.positions.length / 3;
+    const drawn = appendProfile(buffer, {
       path: dense,
       profile: this.specs.profiles.dryStoneWall,
       sampleElevation,
@@ -1038,6 +1039,7 @@ export class FurnitureLayer {
       lateralJitter: grain.lateral,
       smoothRadius: Math.round(6 / DRY_STONE_WALL_SAMPLE_M),
     });
+    if (drawn) snowOnSweptCrest(buffer, base, this.specs.profiles.dryStoneWall, this.theme?.terrain?.snow, snowOrigin(this.bubble.frame));
   }
 
   /**

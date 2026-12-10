@@ -102,11 +102,11 @@ function render() {
     camera.position.set(x, y + height, z);
     camera.lookAt(x + Math.sin(yaw) * Math.cos(pitch), y + height - Math.sin(pitch), z - Math.cos(yaw) * Math.cos(pitch));
   } else {
-    camera.position.set(
-      x - Math.sin(yaw) * Math.cos(pitch) * distance,
-      y + Math.sin(pitch) * distance,
-      z + Math.cos(yaw) * Math.cos(pitch) * distance
-    );
+    const cx = x - Math.sin(yaw) * Math.cos(pitch) * distance;
+    const cz = z + Math.cos(yaw) * Math.cos(pitch) * distance;
+    // En gorge, l'œil en orbite tomberait dans le versant : il reste au-dessus du sol.
+    const floor = (world.composer.groundElevationAt(cx, cz) ?? -Infinity) + 3;
+    camera.position.set(cx, Math.max(y + Math.sin(pitch) * distance, floor), cz);
     camera.lookAt(x, y, z);
   }
   camera.fov = state.fov;

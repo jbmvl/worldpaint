@@ -160,11 +160,10 @@ export const TERRAIN_LOOK = {
   rockStrength: 0.75,
   /**
    * Le manteau neigeux (`terrain/snowCover.js`) : `{ lineM, fadeM, steep,
-   * strength, albedo, depthM, banks }`. `null` : pas de neige au sol.
-   * `banks` (facultatif) : les bourrelets du déneigement le long des routes
-   * revêtues (`furniture/snowBanks.js`) — `{ minShare, fadeShare, height,
-   * width, taperM }` : part de neige à partir de laquelle ils paraissent,
-   * fondu, fourchettes de hauteur et de largeur (m), effilement des bouts.
+   * strength, albedo, depthM, layerM, layerRiseM }`. `null` : pas de neige au
+   * sol. `layerM` : épaisseur de la couche sur les toits, crêtes de muret et
+   * houppes, nulle où le sol devient tout blanc et atteinte `layerRiseM` plus
+   * haut (`snowLayerAt`).
    */
   snow: null,
   /**
@@ -1403,8 +1402,6 @@ export const FACADE_WORD_WINDOW_GAP_M = 0.2;
 export const FACADE_WORD_INK_DARK = '#2a2420';
 export const FACADE_WORD_INK_LIGHT = '#efe6d2';
 export const FACADE_WORD_LIGHT_WALL = 0.16;
-/** Part de sa teinte de jour que garde une lettre peinte en pleine nuit : elle n'est pas une source. */
-export const FACADE_WORD_NIGHT_SHADE = 0.12;
 
 /**
  * Pictogramme de l'enseigne perpendiculaire (`buildingLayer.appendShopSignBlade`),
@@ -2298,8 +2295,9 @@ export const defaultTheme = Object.freeze({
   fortresses: FORTRESSES,
   /**
    * `snow` : la neige des toits (`layers/roofGeometry.js` `roofSnowColor`),
-   * `{ albedo, steep }` — `steep` est la pente de pan (1 − n.y) où elle glisse.
-   * La limite d'altitude est celle du sol (`terrain.snow`).
+   * `{ albedo, steep }` — `steep` est la pente de pan (1 − n.y) où elle
+   * glisse. La limite d'altitude et l'épaisseur (`roofSnowLift`) sont celles
+   * du sol (`terrain.snow`).
    */
   roofs: { pitch: ROOF_PITCH, maxRiseM: ROOF_MAX_RISE_M, pitchFactors: ROOF_PITCH_FACTORS, snow: null },
   chimneySmoke: CHIMNEY_SMOKE,
@@ -2336,7 +2334,6 @@ export const defaultTheme = Object.freeze({
       inkDark: FACADE_WORD_INK_DARK,
       inkLight: FACADE_WORD_INK_LIGHT,
       lightWall: FACADE_WORD_LIGHT_WALL,
-      nightShade: FACADE_WORD_NIGHT_SHADE,
     },
     iconDefault: SHOPFRONT_ICON_DEFAULT,
     awningDepthM: AWNING_DEPTH_M,

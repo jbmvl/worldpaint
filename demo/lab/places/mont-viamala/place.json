@@ -1,0 +1,18 @@
+{
+  "name": "mont-viamala",
+  "label": "Viamala",
+  "lng": 9.4436,
+  "lat": 46.6575,
+  "zoom": 14,
+  "tiles": 9,
+  "elevation": {
+    "zoom": 13,
+    "encoding": "terrarium",
+    "extension": "webp",
+    "source": "tiles.mapterhorn.com"
+  },
+  "vector": {
+    "maxZoom": 14,
+    "source": "tiles.openfreemap.org"
+  }
+}

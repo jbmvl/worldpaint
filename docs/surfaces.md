@@ -78,6 +78,14 @@ Une parcelle porte donc une part de chaque matière, et *une* culture **ou**
 
 ## Ce qui est lu
 
+Les polygones de `landuse` et de `landcover` qui franchissent une frontière de
+tuile arrivent en un morceau par tuile. La carte du sol et le mobilier les lisent
+**recousus** (`layers/tileEntities.js`, une union plane des morceaux de même
+identifiant, de même classe et sous-classe) : une entité a une culture, un sens
+de rangs, un contour. Les deux lecteurs reçoivent la même géométrie ; un champ
+qui déborde de la dernière tuile voulue n'est recousu qu'avec les morceaux
+chargés, et sa culture peut changer à ce bord, loin de l'observateur.
+
 ### `landcover` — de quoi le sol est fait
 
 | `class` (et `subclass`) | matière | couverture | strate basse |

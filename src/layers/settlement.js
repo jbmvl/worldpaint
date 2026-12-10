@@ -212,19 +212,26 @@ export const URBAN_PLACE_RADIUS_M = { city: 3000, town: 1200 };
  * Trois lecteurs s'en servent et posent la même question : la carte du sol (qui
  * y peint son trottoir), les chaussées (qui y retranchent voies piétonnes, chemins et
  * voies redondantes) et le mobilier (éclairage, haies, panneau d'entrée). La
- * poser une fois est aussi ce qui garantit qu'ils y répondent pareil.
+ * poser une fois est aussi ce qui garantit qu'ils y répondent pareil. La
+ * voirie lit un second masque, `roadUrban`, sans rang de lieu : est habité tout
+ * ce qui est dans une emprise bâtie, ville ou village, et elle y retranche
+ * chemins et voies piétonnes.
  *
  * @param {Object} source Instance `VectorTileSource`.
  * @param {Array} tiles   Tuiles à parcourir.
  * @param {Object} frame  Repère local de la bulle.
- * @returns {{builtUp:Array, builtUpClasses:Array<string>, places:Array, greens:Array, urban:UrbanMask}}
+ * @returns {{builtUp:Array, builtUpClasses:Array<string>, places:Array, greens:Array, urban:UrbanMask, roadUrban:UrbanMask}}
  */
 export function readSettlement(source, tiles, frame) {
   const builtUpClasses = [];
   const builtUp = collectBuiltUpAreas(source, tiles, frame, builtUpClasses);
   const places = collectPlaceNames(source, tiles, frame);
   const greens = collectUrbanGreens(source, tiles, frame);
-  return { builtUp, builtUpClasses, places, greens, urban: new UrbanMask({ builtUp, greens, places }) };
+  return {
+    builtUp, builtUpClasses, places, greens,
+    urban: new UrbanMask({ builtUp, greens, places }),
+    roadUrban: new UrbanMask({ builtUp, greens, anyPlace: true }),
+  };
 }
 
 export class UrbanMask {
@@ -234,10 +241,12 @@ export class UrbanMask {
    * @param {Array<Array<{x:number,z:number}>>} [options.greens]  `collectUrbanGreens`.
    * @param {Array<{x:number,z:number,class:string}>} [options.places] `collectPlaceNames`.
    * @param {Object} [options.radii] Portées par classe (`URBAN_PLACE_RADIUS_M`).
+   * @param {boolean} [options.anyPlace] Sans lieu ni portée : l'emprise bâtie seule décide.
    */
-  constructor({ builtUp = [], greens = [], places = [], radii = URBAN_PLACE_RADIUS_M } = {}) {
+  constructor({ builtUp = [], greens = [], places = [], radii = URBAN_PLACE_RADIUS_M, anyPlace = false } = {}) {
     /** @type {Array<{x:number,z:number,radius:number}>} */
     this.discs = [];
+    this._anyPlace = anyPlace;
     for (const place of places || []) {
       const radius = radii[place?.class];
       if (radius > 0) this.discs.push({ x: place.x, z: place.z, radius });
@@ -251,15 +260,15 @@ export class UrbanMask {
     // bois et toutes les prairies qu'elle porte. Sans ce tri, chaque sommet
     // paierait un lancer de rayon sur des centaines d'anneaux dont aucun n'est
     // en ville. Ce qui reste tient en quelques dizaines.
-    this.builtUp = keepNearDiscs(builtUp, this.discs);
-    this.greens = keepNearDiscs(greens, this.discs);
+    this.builtUp = anyPlace ? builtUp : keepNearDiscs(builtUp, this.discs);
+    this.greens = anyPlace ? keepNearRings(greens, builtUp) : keepNearDiscs(greens, this.discs);
     this._builtUpCells = cellsOfRings(this.builtUp);
     this._greenCells = cellsOfRings(this.greens);
   }
 
-  /** Vrai si la fenêtre porte au moins une agglomération de rang urbain. */
+  /** Vrai si la fenêtre porte au moins une agglomération de rang urbain ; avec `anyPlace`, au moins une emprise bâtie. */
   get any() {
-    return this.discs.length > 0;
+    return this._anyPlace ? this.builtUp.length > 0 : this.discs.length > 0;
   }
 
   /** Vrai si le point est à portée d'une ville ou d'un bourg nommé. */
@@ -271,8 +280,8 @@ export class UrbanMask {
   }
 
   /**
-   * Vrai si le point est en ville : à portée d'une agglomération, dans une
-   * emprise bâtie, et hors du vert urbain.
+   * Vrai si le point est en ville : à portée d'une agglomération (sauf avec
+   * `anyPlace`), dans une emprise bâtie, et hors du vert urbain.
    *
    * Les trois termes sont posés dans l'ordre de leur coût : quelques disques,
    * puis les emprises bâties, puis le vert — et seuls les anneaux de la maille
@@ -280,8 +289,10 @@ export class UrbanMask {
    * rayon.
    */
   covers(x, z) {
-    if (this.discs.length === 0) return false;
-    if (!this.nearCity(x, z)) return false;
+    if (!this._anyPlace) {
+      if (this.discs.length === 0) return false;
+      if (!this.nearCity(x, z)) return false;
+    }
     if (!inCelledRings(this._builtUpCells, x, z)) return false;
     return !inCelledRings(this._greenCells, x, z);
   }
@@ -300,6 +311,17 @@ function ringBox(ring) {
     if (point.z > maxZ) maxZ = point.z;
   }
   return { minX, minZ, maxX, maxZ };
+}
+
+/** Les anneaux dont la boîte touche celle d'un des anneaux de référence. */
+function keepNearRings(rings, references) {
+  if (!Array.isArray(rings) || references.length === 0) return [];
+  const boxes = references.map(ringBox);
+  return rings.filter((ring) => {
+    if (!Array.isArray(ring) || ring.length < 3) return false;
+    const box = ringBox(ring);
+    return boxes.some((b) => b.minX <= box.maxX && b.maxX >= box.minX && b.minZ <= box.maxZ && b.maxZ >= box.minZ);
+  });
 }
 
 /** Les anneaux dont la boîte touche l'un des disques. */

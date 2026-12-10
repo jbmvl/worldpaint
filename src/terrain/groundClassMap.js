@@ -119,7 +119,8 @@ import {
 } from './surfaceClassification.js';
 import { contourSurfaceSteps, CONTOUR_REACH_TEXELS } from './surfaceContours.js';
 import { ScratchArrays } from '../core/scratchArrays.js';
-import { roadStyleFor, roadLines, hiddenInTown, ROAD_RADIUS_M } from '../layers/roadNetwork.js';
+import { roadStyleFor, roadLines, ROAD_RADIUS_M } from '../layers/roadNetwork.js';
+import { filterTownRoads } from '../layers/townRoads.js';
 import { CORRIDOR_MARGIN_M } from '../layers/roadCorridor.js';
 
 /*
@@ -688,7 +689,8 @@ export function paintVergeStrips(data, pixels, strips, { left, top, perMeter }) 
  * rayon autour de l'observateur. Écrits à plat, cinq nombres par tronçon
  * (voir `paintRoadVerges`), sans garder les lignes.
  */
-export function* collectVergeSegmentsSteps(source, tiles, frame, profiles, { urban = null, here, radius, marginM = CORRIDOR_MARGIN_M }) {
+export function* collectVergeSegmentsSteps(rawSource, tiles, frame, profiles, { urban = null, roadUrban = null, here, radius, marginM = CORRIDOR_MARGIN_M }) {
+  const source = filterTownRoads(rawSource, { urban: roadUrban, profiles, frame, tunnelUrban: urban });
   const { origin, scale, zoom } = frame;
   let out = new Float32Array(4096);
   let n = 0;
@@ -696,14 +698,9 @@ export function* collectVergeSegmentsSteps(source, tiles, frame, profiles, { urb
   yield* visitFeatures(source, 'transportation', tiles, (geometry, properties) => {
     const style = roadStyleFor(properties, profiles);
     if (!style) return;
-    const notInTown = urban?.any && hiddenInTown(properties, style);
     const reach = style.halfWidth + marginM;
     for (const line of roadLines(geometry)) {
       if (!Array.isArray(line) || line.length < 2) continue;
-      if (notInTown) {
-        const [lng, lat] = line[Math.floor(line.length / 2)];
-        if (urban.covers((lngToTileX(lng, zoom) - origin.x) * scale, (latToTileY(lat, zoom) - origin.y) * scale)) continue;
-      }
       let px = NaN;
       let pz = NaN;
       for (const [lng, lat] of line) {
@@ -1242,6 +1239,8 @@ export class GroundClassMap {
    * @param {Object|null} [options.urban] `UrbanMask` : le sol revêtu de la
    *        ville. Absent, aucune passe de revêtement — c'est le comportement de
    *        campagne, et celui d'avant ce lot.
+   * @param {Object|null} [options.roadUrban] `UrbanMask` de la voirie (villages
+   *        compris) : où les chemins ne comptent pas dans l'emprise routière.
    * @param {Array} [options.roadTiles] Tuiles des chaussées dessinées.
    * @param {number} [options.roadRadius] Rayon des chaussées dessinées
    *        (`roadNetwork`) : l'emprise rendue à l'herbe n'en sort pas.
@@ -1253,7 +1252,7 @@ export class GroundClassMap {
    * `rebuild` en étapes : une par tuile et par couche source. Carte relue,
    * origine et texture ne changent qu'à la dernière.
    */
-  *rebuildSteps(source, tiles, here, frame, { urban = null, builtUp = null, elevationAt = null, demElevationAt = null, roadTiles = null, roadRadius = ROAD_RADIUS_M } = {}) {
+  *rebuildSteps(source, tiles, here, frame, { urban = null, roadUrban = null, builtUp = null, elevationAt = null, demElevationAt = null, roadTiles = null, roadRadius = ROAD_RADIUS_M } = {}) {
     if (this.disposed || !source || !frame) return false;
 
     const { ctx } = this;
@@ -1308,71 +1307,69 @@ export class GroundClassMap {
 
     yield;
     for (const sourceLayer of CLASS_SOURCE_LAYERS) {
-      for (const tile of tiles) {
-        yield* visitFeatures(source, sourceLayer, [tile], (geometry, properties) => {
-          const kind = surfaceFor(sourceLayer, properties);
-          if (!kind) return;
-          const green = sourceLayer === 'landuse' && URBAN_GREEN_LANDUSE.has(properties.class);
+      yield* visitFeatures(source, sourceLayer, tiles, (geometry, properties) => {
+        const kind = surfaceFor(sourceLayer, properties);
+        if (!kind) return;
+        const green = sourceLayer === 'landuse' && URBAN_GREEN_LANDUSE.has(properties.class);
 
-          for (const rings of classPolygons(geometry)) {
-            if (!Array.isArray(rings) || rings.length === 0) continue;
+        for (const rings of classPolygons(geometry)) {
+          if (!Array.isArray(rings) || rings.length === 0) continue;
 
-            // Tracé construit une fois, rempli deux fois (matière + culture).
-            const path = new Path2D();
-            let sumX = 0;
-            let sumZ = 0;
-            let counted = 0;
+          // Tracé construit une fois, rempli deux fois (matière + culture).
+          const path = new Path2D();
+          let sumX = 0;
+          let sumZ = 0;
+          let counted = 0;
 
-            for (const ring of rings) {
-              if (!Array.isArray(ring) || ring.length < 3) continue;
-              for (let i = 0; i < ring.length; i++) {
-                const [lng, lat] = ring[i];
-                if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
-                const localX = (lngToTileX(lng, zoom) - origin.x) * scale;
-                const localZ = (latToTileY(lat, zoom) - origin.y) * scale;
-                if (i === 0) path.moveTo((localX - originX) * perMeter, (localZ - originZ) * perMeter);
-                else path.lineTo((localX - originX) * perMeter, (localZ - originZ) * perMeter);
-                // Centre = graine de la culture ; seul l'anneau extérieur compte.
-                if (ring === rings[0]) {
-                  sumX += localX;
-                  sumZ += localZ;
-                  counted++;
-                }
+          for (const ring of rings) {
+            if (!Array.isArray(ring) || ring.length < 3) continue;
+            for (let i = 0; i < ring.length; i++) {
+              const [lng, lat] = ring[i];
+              if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
+              const localX = (lngToTileX(lng, zoom) - origin.x) * scale;
+              const localZ = (latToTileY(lat, zoom) - origin.y) * scale;
+              if (i === 0) path.moveTo((localX - originX) * perMeter, (localZ - originZ) * perMeter);
+              else path.lineTo((localX - originX) * perMeter, (localZ - originZ) * perMeter);
+              // Centre = graine de la culture ; seul l'anneau extérieur compte.
+              if (ring === rings[0]) {
+                sumX += localX;
+                sumZ += localZ;
+                counted++;
               }
-              path.closePath();
             }
-
-            // La culture, tirée ici et nulle part ailleurs, ancrée au sol
-            // (centre de la parcelle) pour que la bulle qui repasse la retrouve.
-            const crop =
-              kind === 'farmland' && counted > 0
-                ? cropId(
-                    parcelCropLook(
-                      frame,
-                      properties,
-                      { x: sumX / counted, z: sumZ / counted },
-                      this.region?.farming,
-                      this.theme.cropStages
-                    )
-                  )
-                : 0;
-
-            if (green) {
-              // Rejoué après le revêtement : voir plus haut.
-              deferred.push({ path, fill: surfaceFill(kind, crop) });
-              painted++;
-              continue;
-            }
-
-            // Un seul remplissage pour la matière **et** sa culture : c'était
-            // deux tracés dans deux canevas, qui pouvaient diverger.
-            ctx.fillStyle = surfaceFill(kind, crop);
-            ctx.fill(path, 'evenodd'); // anneaux intérieurs = trous
-            painted++;
+            path.closePath();
           }
-        }, (properties) => !!surfaceFor(sourceLayer, properties));
-        yield;
-      }
+
+          // La culture, tirée ici et nulle part ailleurs, ancrée au sol
+          // (centre de la parcelle) pour que la bulle qui repasse la retrouve.
+          const crop =
+            kind === 'farmland' && counted > 0
+              ? cropId(
+                  parcelCropLook(
+                    frame,
+                    properties,
+                    { x: sumX / counted, z: sumZ / counted },
+                    this.region?.farming,
+                    this.theme.cropStages
+                  )
+                )
+              : 0;
+
+          if (green) {
+            // Rejoué après le revêtement : voir plus haut.
+            deferred.push({ path, fill: surfaceFill(kind, crop) });
+            painted++;
+            continue;
+          }
+
+          // Un seul remplissage pour la matière **et** sa culture : c'était
+          // deux tracés dans deux canevas, qui pouvaient diverger.
+          ctx.fillStyle = surfaceFill(kind, crop);
+          ctx.fill(path, 'evenodd'); // anneaux intérieurs = trous
+          painted++;
+        }
+      }, (properties) => !!surfaceFor(sourceLayer, properties));
+      yield;
 
       // Le revêtement de ville et le vert qu'il ne recouvre pas, entre les
       // deux couches source : `landuse` vient de poser l'occupation, et
@@ -1526,6 +1523,7 @@ export class GroundClassMap {
     // serait une bande d'herbe en plein champ.
     const roads = yield* collectVergeSegmentsSteps(source, roadTiles ?? tiles, frame, this.theme.roads.profiles, {
       urban,
+      roadUrban,
       here,
       radius: roadRadius,
     });

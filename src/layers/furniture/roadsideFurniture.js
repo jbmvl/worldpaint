@@ -45,7 +45,6 @@ import {
   measureRoom,
   boundOverhang,
 } from './roadsideRelief.js';
-import { buildSnowBanks } from './snowBanks.js';
 import { randomAt } from '../../core/groundSeed.js';
 import { decorateStreetLamp } from './winterFurniture.js';
 
@@ -196,7 +195,6 @@ export function* buildRoadsideSteps(layer, context, roadSegments, builtUp) {
       measureRoom(layer, segment, near);
       boundOverhang(context, segment, near);
       buildRoadsideRelief(layer, context, segment, near);
-      buildSnowBanks(layer, context, segment, near);
       buildRoadsideContext(layer, context, segment, near, builtUp);
     }
   }

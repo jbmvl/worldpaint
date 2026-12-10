@@ -28,8 +28,7 @@ Bancs sans réseau, pilotables depuis la console ou par script. Règles d'emploi
   `roadsLab.set({ scene, yawDeg, pitchDeg, distance, stone })` et `roadsLab.info()`
   (cotes des bouches), ou `node scripts/roads-shot.mjs <dossier> '<réglages
   JSON>' ['?saison=hiver']`. `?saison=hiver` donne le thème d'hiver, limite des
-  neiges ramenée à -600 m (`&neige=<m>` pour une autre) : bourrelets de
-  déneigement et chemins enneigés. Le mobilier de rase campagne y est posé (murs, glissières,
+  neiges ramenée à -600 m (`&neige=<m>` pour une autre) : chemins enneigés. Le mobilier de rase campagne y est posé (murs, glissières,
   alignements), pas le bâti ni les parcelles.
 - `demo/lab/place.html?lieu=<lieu>` — un lieu réel rejoué par `createWorld`
   depuis ses tuiles enregistrées dans `demo/lab/places/<lieu>/` ;
@@ -46,7 +45,9 @@ Bancs sans réseau, pilotables depuis la console ou par script. Règles d'emploi
   terrassement, bouches, chaussées superposées, empreinte.
   Un lieu
   s'enregistre, réseau ouvert, par `node scripts/capture-place.mjs <lieu> <lng>
-  <lat>` ; sans ses tuiles vectorielles, il se rejoue en relief nu.
+  <lat>` ; sans ses tuiles vectorielles, il se rejoue en relief nu. Seul son
+  `place.json` est versionné, pas ses tuiles : après un clone,
+  `node scripts/capture-place.mjs <lieu>` les retélécharge.
   `height`, `date` et `fov` posent l'œil d'une voiture de Street View ;
   `node scripts/roadside-views.mjs <dossier>` tire des routes par région,
   les enregistre et les photographie ainsi (à lancer depuis une copie : les

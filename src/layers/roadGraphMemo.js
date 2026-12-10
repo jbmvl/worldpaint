@@ -30,6 +30,7 @@ export class RoadGraphMemo {
     this._frame = null;
     this._theme = null;
     this._urban = false;
+    this._roadUrban = false;
     this._kept = new Map();
   }
 
@@ -37,7 +38,7 @@ export class RoadGraphMemo {
    * Oublie ce qui est gardé si les tuiles, le repère, le thème ou la présence
    * d'une ville ont changé. Rend faux quand la source ne se laisse pas reconnaître.
    */
-  _recognise(source, tiles, frame, roads, urban) {
+  _recognise(source, tiles, frame, roads, urban, roadUrban) {
     const entries = source?.entriesOf?.(tiles);
     if (!entries) return false;
     const same =
@@ -45,6 +46,7 @@ export class RoadGraphMemo {
       this._frame === frame &&
       this._theme === roads &&
       this._urban === !!urban?.any &&
+      this._roadUrban === !!roadUrban?.any &&
       this._entries.length === entries.length &&
       entries.every((entry, i) => entry === this._entries[i]);
     if (!same) {
@@ -52,6 +54,7 @@ export class RoadGraphMemo {
       this._frame = frame;
       this._theme = roads;
       this._urban = !!urban?.any;
+      this._roadUrban = !!roadUrban?.any;
       this._kept.clear();
     }
     return true;

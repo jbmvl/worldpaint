@@ -32,8 +32,8 @@ const alreadyMet = (hits, i) => {
  * Elle s'arrête au plan des portails : devant, le masque d'entrée la
  * découperait en tranchée.
  *
- * Près d'un portail (`PORTAL_COVER_ZONE_M`), elle sert aussi de plancher au déblai
- * des chaussées (`floor`) : le bout arrondi d'un accès, tronçon distinct du
+ * Près d'un portail (`PORTAL_COVER_ZONE_M`), son plateau sert aussi de plancher au
+ * déblai des chaussées (`floorAt`) : le bout arrondi d'un accès, tronçon distinct du
  * tunnel, creuserait sinon le dessus de la voûte derrière la tête.
  */
 const CELL_M = 32;
@@ -73,14 +73,12 @@ class VaultCovers {
     }
   }
 
-  /** Cote du sol relevé au point, ou `raw` hors de toute butte ; `zoneOnly` : à l'aplomb des voûtes près d'un portail. */
-  fill(x, z, raw, zoneOnly = false) {
+  /** Cote du sol relevé au point, ou `raw` hors de toute butte. */
+  fill(x, z, raw) {
     const pieces = this.cells.get(Math.floor(x / CELL_M) * 65536 + Math.floor(z / CELL_M));
     let fill = raw;
-    this.touched = false;
     if (!pieces) return fill;
     for (const piece of pieces) {
-      if (zoneOnly && !piece.zone) continue;
       const { a, b } = piece, dx = b.x - a.x, dz = b.z - a.z;
       const length2 = dx * dx + dz * dz;
       if (!length2) continue;
@@ -91,13 +89,33 @@ class VaultCovers {
       t = t < 0 ? 0 : t > 1 ? 1 : t;
       const distance = Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
       if (distance > piece.reach) continue;
-      this.touched = true;
       const top = lerp(piece.top0, piece.top1, t);
       if (top <= raw) continue;
       const weight = 1 - smooth((distance - piece.plateau) / (2 * (top - raw) + 4));
       fill = Math.max(fill, lerp(raw, top, weight));
     }
     return fill;
+  }
+
+  /** Dessus de la butte sur le plateau d'une voûte près d'un portail, `-Infinity` ailleurs. */
+  topAt(x, z) {
+    const pieces = this.cells.get(Math.floor(x / CELL_M) * 65536 + Math.floor(z / CELL_M));
+    let top = -Infinity;
+    if (!pieces) return top;
+    for (const piece of pieces) {
+      if (!piece.zone) continue;
+      const { a, b } = piece, dx = b.x - a.x, dz = b.z - a.z;
+      const length2 = dx * dx + dz * dz;
+      if (!length2) continue;
+      let t = ((x - a.x) * dx + (z - a.z) * dz) / length2;
+      if ((t < 0 && piece.first) || (t > 1 && piece.last)) continue;
+      const [e0, e1] = piece.ends;
+      if ((x - e0.x) * e0.dx + (z - e0.z) * e0.dz > 0 || (x - e1.x) * e1.dx + (z - e1.z) * e1.dz > 0) continue;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      if (Math.hypot(x - a.x - dx * t, z - a.z - dz * t) > piece.plateau) continue;
+      top = Math.max(top, lerp(piece.top0, piece.top1, t));
+    }
+    return top;
   }
 }
 
@@ -122,15 +140,20 @@ export class TransportEarthworks {
     this.supports = new RoadIndex(segments.filter((s) => s.paved || s.profile === 'rail'), { margin: bench + ROAD_CUT_BLEND_M });
   }
 
+  /** Dessus de la butte à l'aplomb d'une voûte près de ses portails, `-Infinity` ailleurs. */
+  vaultTopAt(x, z) {
+    return this.covers ? this.covers.topAt(x, z) : -Infinity;
+  }
+
   /**
-   * Plancher que le déblai des chaussées laisse au-dessus d'une voûte, près de
-   * ses portails : le terrain naturel, relevé de sa butte s'il en a une.
-   * `-Infinity` hors de ces voûtes.
+   * Plancher que le déblai des chaussées laisse à l'aplomb d'une voûte, près de
+   * ses portails : le terrain naturel, jamais sous la butte. Seul le déblai qui
+   * descendrait sous la butte est retenu — celui de l'accès ; une chaussée qui
+   * passe au-dessus de la voûte creuse jusqu'à sa cote (`over`, son entaille).
+   * `natural` est le relief avant tout terrassement. `-Infinity` hors de ces voûtes.
    */
-  floorAt(x, z, natural) {
-    if (!this.covers) return -Infinity;
-    const floor = this.covers.fill(x, z, natural, true);
-    return this.covers.touched ? floor : -Infinity;
+  floorAt(x, z, natural, over = Infinity, top = this.vaultTopAt(x, z)) {
+    return top === -Infinity ? top : Math.max(top, Math.min(natural, over));
   }
 
   /** `out`, s'il est fourni, reçoit le résultat : un appelant par sommet de terrain y passe sa réserve. */

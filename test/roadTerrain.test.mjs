@@ -21,7 +21,7 @@ test('le déblai tient compte du profil en long à portée de la maille',()=>{
 });
 
 test('un remblai voisin ne relève pas la maille qui traverse une route abaissée',()=>{
-  const ctx={...context([road(0,4)]),_earthworks:{sample:()=>({elevation:12,mask:1,supported:true})}};
+  const ctx={...context([road(0,4)]),_earthworks:{sample:()=>({elevation:12,mask:1,supported:true}),vaultTopAt:()=>-Infinity}};
   assert.equal(cut(ctx,0,0),4);
 });
 

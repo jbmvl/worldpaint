@@ -4,3 +4,5 @@ dist/
 .DS_Store
 demo/lab/places/pente-*/
 reports/pentes-*.jsonl
+demo/lab/places/*/dem/
+demo/lab/places/*/vector/

@@ -147,9 +147,10 @@ export function signCardLayout(widthPx, heightPx, hasName) {
  * @param {number} bottom Cote basse, dans le monde.
  * @param {number} top    Cote haute, dans le monde.
  * @param {{u0:number,v0:number,u1:number,v1:number}} uv Case d'atlas.
- * @param {number} [painted] 1 pour une lettre peinte sur le mur, qui
- *   s'éteint la nuit avec lui ; 0 pour une enseigne qui luit. Retenu
- *   seulement si l'accumulateur porte un tableau `painted`.
+ * @param {number} [painted] 1 pour une lettre peinte sur le mur, éclairée
+ *   comme lui ; 0 pour une enseigne qui luit. Retenu seulement si
+ *   l'accumulateur porte un tableau `painted` ; la normale, tournée vers qui
+ *   lit le texte, seulement s'il porte un tableau `normals`.
  */
 export function pushLabelQuad(buffer, a, b, bottom, top, uv, painted = 0) {
   const { u0, v0, u1, v1 } = uv;
@@ -162,9 +163,13 @@ export function pushLabelQuad(buffer, a, b, bottom, top, uv, painted = 0) {
     [a.x, top, a.y, u1, v0],
     [b.x, top, b.y, u0, v0],
   ];
+  const rx = a.x - b.x;
+  const rz = a.y - b.y;
+  const len = Math.hypot(rx, rz) || 1;
   for (const [x, y, z, u, v] of verts) {
     buffer.positions.push(x, y, z);
     buffer.uvs.push(u, v);
+    buffer.normals?.push(-rz / len, 0, rx / len);
     buffer.painted?.push(painted);
   }
 }

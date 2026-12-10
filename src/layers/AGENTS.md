@@ -21,6 +21,8 @@ son état.
 | `transportCrossings.js` | profils routiers et ferroviaires aux franchissements ; préserve les accès et les passages à niveau |
 | `tunnelSeams.js` | fermeture des dégagements des portails par intersection avec les triangles du terrain publié |
 | `transportTunnels.js`, `tunnelGeometry.js` | interprétation des passages, regroupement des galeries voisines et section de voûte partagée |
+| `tileEntities.js` | une vue de la source de tuiles où les polygones `landuse`/`landcover` coupés par une frontière de tuile sont recousus en une entité, rendue une fois et partagée par la carte du sol et le mobilier |
+| `townRoads.js` | le filtre unique des voies que l'habitat ne dessine pas : une vue de la source de tuiles sans chemins, voies piétonnes ni dessertes secondaires dans les emprises bâties (`roadUrban`) ; chaussées et emprise routière du sol la lisent |
 | `roadWorks.js`, `bridgeLayer.js` | ponts et tunnels : un état de la chaussée, pas une classe de route ; la voie et la travée ne choisissent que l'habillage (passerelle, petit pont, ouvrage) |
 | `roadMarkings.js`, `roadBundles.js` | marquage au sol, voies qui se longent |
 | `railwayLayer.js` | la voie ferrée et sa caténaire ; publie sa propre emprise et les voies que parcourent les trains |
@@ -63,7 +65,6 @@ identifie d'abord sa famille :
 | --- | --- |
 | `furniture/roadsideRelief.js` | ce que le **relief** impose à une chaussée : falaise de déblai, mur de soutènement, glissière et garde-corps |
 | `furniture/roadsideFurniture.js` | ce qui accompagne une chaussée sur sa **longueur** : éclairage, poteaux et ligne aérienne, bornes, panneaux, balises, entrée d'agglomération, alignements, haies et murets de bas-côté |
-| `furniture/snowBanks.js` | les **bourrelets** du déneigement le long des routes revêtues, là où la neige du sol tient : section balayée sur chaque rive, interrompue où la place manque |
 | `furniture/junctionFurniture.js` | ce qu'un **carrefour** porte : feu tricolore, panneau de priorité |
 | `furniture/parcels.js` | ce qui se lit sur une **parcelle** : contour (haie, muret, clôture), semis, rangs de vigne, cour de ferme, repères d'emprise urbaine |
 | `furniture/townTrees.js` | ce qui **pousse** dans l'habitat : arbres clairsemés d'un parc, d'une place piétonne (avec ses bancs) et d'un bourg sur son sol d'habitat (`settled`), sur une maille mondiale, triés par distance |

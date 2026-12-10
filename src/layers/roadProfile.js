@@ -17,7 +17,7 @@ import { finishGeneration } from '../core/generationSteps.js';
  * où un mur, un tablier ou un profil lissé la porte déjà.
  */
 import { pathFrames } from './ribbonGeometry.js';
-import { WORK_BRIDGE } from './roadWorks.js';
+import { WORK_BRIDGE, WORK_TUNNEL } from './roadWorks.js';
 import {
   contiguousRuns,
   crossSlope,
@@ -116,6 +116,8 @@ export function gradeRoadNetwork(segments, bands, { facing = null, iterations = 
   const ground = [];
   // Point d'un pont : le comblement le traverse sans lire sa cote.
   const span = [];
+  // Point d'un tunnel : un pont qui y entre n'a pas de rive en face.
+  const bore = [];
   const px = [];
   const pz = [];
   // Voisines le long du tracé, puis en travers : rang et poids, à plat.
@@ -140,6 +142,7 @@ export function gradeRoadNetwork(segments, bands, { facing = null, iterations = 
         most.push(platform[r]);
         ground.push(true);
         span.push(false);
+        bore.push(false);
         px.push(p.x);
         pz.push(p.z);
         along.push([]);
@@ -152,6 +155,7 @@ export function gradeRoadNetwork(segments, bands, { facing = null, iterations = 
       }
       if (!bands[si] || segment.works?.[r] || levels?.[r]) ground[id] = false;
       if (bands[si] && segment.works?.[r] === WORK_BRIDGE) span[id] = true;
+      if (segment.works?.[r] === WORK_TUNNEL) bore[id] = true;
       rows[r] = id;
       if (r && rows[r - 1] !== id) {
         along[id].push(rows[r - 1]);
@@ -190,7 +194,7 @@ export function gradeRoadNetwork(segments, bands, { facing = null, iterations = 
     if (low[id] > high[id]) low[id] = high[id] = (low[id] + high[id]) / 2;
     heights[id] = Math.min(high[id], Math.max(low[id], (least[id] + most[id]) / 2));
   }
-  if (waveStepM > 0) levelWaves(heights, low, high, along, ground, span, waveStepM);
+  if (waveStepM > 0) levelWaves(heights, low, high, along, ground, span, bore, waveStepM);
   if (waveStepM > 0) openToTrend(heights, low, high, along, ground, span, px, pz);
 
   for (let k = 0; k < iterations; k++) {
@@ -202,7 +206,12 @@ export function gradeRoadNetwork(segments, bands, { facing = null, iterations = 
       }
       let sum = 0;
       let weight = around.length;
-      for (let n = 0; n < around.length; n++) sum += heights[around[n]];
+      // La cote d'un pont est celle du lit sous lui jusqu'à `levelWorkSpans` : le tablier
+      // passe au-dessus, il peut retenir son accès mais ne le tire jamais vers le fond.
+      for (let n = 0; n < around.length; n++) {
+        const h = heights[around[n]];
+        sum += span[around[n]] && !span[id] ? Math.max(h, heights[id]) : h;
+      }
       const beside = across[id];
       if (beside) {
         for (let n = 0; n < beside.length; n += 2) {
@@ -229,7 +238,7 @@ export function gradeRoadNetwork(segments, bands, { facing = null, iterations = 
  * Un pont n'est pas un bout : le graphe le traverse, mais sa cote, qui est
  * celle du sol sous le tablier, ne compte pas.
  */
-function levelWaves(heights, low, high, along, ground, span, stepM) {
+function levelWaves(heights, low, high, along, ground, span, bore, stepM) {
   const hops = Math.round(ROAD_WAVE_RADIUS_M / stepM);
   if (hops < 1) return;
   const count = heights.length;
@@ -252,6 +261,30 @@ function levelWaves(heights, low, high, along, ground, span, stepM) {
       previous = v;
     }
   }
+  // Un pont qui entre dans un tunnel sans retrouver le sol en face n'a de cote
+  // que celle de sa rive : il la porte, mais ne la rend pas en érodant, sans
+  // quoi son bout, que la dilatation n'atteint qu'à peine, ramènerait la rive
+  // au fond du ravin.
+  const dangling = new Uint8Array(count);
+  const seenSpan = new Uint8Array(count);
+  for (let start = 0; start < count; start++) {
+    if (!span[start] || seenSpan[start]) continue;
+    const chain = [start];
+    const shores = new Set();
+    let portal = false;
+    seenSpan[start] = 1;
+    for (let m = 0; m < chain.length; m++) {
+      for (const n of along[chain[m]]) portal ||= bore[n];
+      for (const n of links[chain[m]]) {
+        if (ground[n]) shores.add(n);
+        else if (span[n] && !seenSpan[n]) {
+          seenSpan[n] = 1;
+          chain.push(n);
+        }
+      }
+    }
+    if (portal && shores.size < 2) for (const id of chain) dangling[id] = 1;
+  }
   // NaN : point sans cote, qui prend celle de ses voisins sans leur imposer la sienne.
   const spread = (values, pick) => {
     let current = values;
@@ -260,6 +293,7 @@ function levelWaves(heights, low, high, along, ground, span, stepM) {
       for (let id = 0; id < next.length; id++) {
         const around = links[id];
         for (let n = 0; n < around.length; n++) {
+          if (pick === Math.min && dangling[around[n]]) continue;
           const v = current[around[n]];
           if (v === v) next[id] = next[id] === next[id] ? pick(next[id], v) : v;
         }

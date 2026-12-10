@@ -162,7 +162,7 @@ export function lobeCentres(path, spacing, lengthM, start) {
     const a = path[r - 1], b = path[r];
     const span = lengths[r] - lengths[r - 1] || 1;
     const t = (at - lengths[r - 1]) / span;
-    out.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, tx: (b.x - a.x) / span, tz: (b.z - a.z) / span, index: first + n });
+    out.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, tx: (b.x - a.x) / span, tz: (b.z - a.z) / span, index: first + n, edge: Math.min(at, total - at) });
   }
   return out;
 }
@@ -230,11 +230,20 @@ export function foliageView(buffer) {
  * @param {number} [options.lift] Hauteur ajoutée au sol.
  * @param {Array<[number[], number]>|null} [options.tints] Palette de `hedgeTints`.
  * @param {number|null} [options.start] Abscisse ancrée de `path[0]` (`lobeCentres`).
+ * @param {((x:number, z:number) => number)|null} [options.stride] Un lobe sur
+ *        `stride` (1, 2 ou 4) à cet endroit, chacun allongé d'autant : un
+ *        rang lointain garde sa silhouette pour moins de triangles. Les lobes
+ *        retenus sont ceux dont l'indice ancré est multiple de `stride`.
  * @returns {Array<{x:number,z:number}>} centres des lobes posés, d'un bout à l'autre.
  */
-export function appendFoliageRow(buffer, { frame, path, profile, foliage, salt, sampleElevation, offset = 0, lift = 0, tints = null, start = null }) {
+export function appendFoliageRow(buffer, { frame, path, profile, foliage, salt, sampleElevation, offset = 0, lift = 0, tints = null, start = null, stride = null }) {
   const { spacingM, lengthM, segments, rings, shade, stagger, heightM } = foliage;
-  const centres = lobeCentres(path, spacingM, lengthM, start);
+  let centres = lobeCentres(path, spacingM, lengthM, start);
+  if (stride && start !== null) {
+    // Un lobe allongé ne dépasse pas le bout du tracé : près d'un bout, tous les lobes restent.
+    for (const c of centres) c.stride = c.edge < lengthM * 1.4 * stride(c.x, c.z) ? 1 : stride(c.x, c.z);
+    centres = centres.filter((c) => c.index % c.stride === 0);
+  }
   if (!centres.length) return centres;
   // Même convention que `pathFrames` : perpendiculaire gauche `(tz, -tx)`.
   for (const c of centres) { c.x += c.tz * offset; c.z -= c.tx * offset; }
@@ -253,7 +262,8 @@ export function appendFoliageRow(buffer, { frame, path, profile, foliage, salt, 
 
   for (let n = 0; n < centres.length; n++) {
     const { x, z, tx, tz, index } = centres[n];
-    const odd = index % 2 !== 0;
+    const grain = centres[n].stride ?? 1;
+    const odd = (index / grain) % 2 !== 0;
     const draw = randomStream(positionSeed(frame, x, z, salt + LOBE_SALT_OFFSET));
     // Houppes en quinconce, hautes et basses : un amas, pas un chapelet.
     const lean = (odd ? 1 : -1) * half * stagger * (0.4 + draw() * 0.6);
@@ -262,7 +272,7 @@ export function appendFoliageRow(buffer, { frame, path, profile, foliage, salt, 
       ? heightM[0] + (heightM[1] - heightM[0]) * (relative - TALL_RANGE[0]) / (TALL_RANGE[1] - TALL_RANGE[0]) - lift - foot
       : (top - foot) * relative;
     const wide = half * swell.across[n] * (0.85 + draw() * 0.3) - Math.abs(lean) * 0.5;
-    const long = lengthM * (0.85 + draw() * 0.3);
+    const long = lengthM * grain * (0.85 + draw() * 0.3);
     const tone = 1 + (draw() - 0.5) * 2 * shade;
     // Une teinte par houppe, comme un arbre : des bandes de couleur suivant la
     // hauteur dessinent un couvercle sur un bloc.

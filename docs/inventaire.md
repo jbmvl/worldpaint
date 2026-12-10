@@ -454,6 +454,10 @@ un panneau vertical ferme le comble. Une empreinte trop mal remplie (moins de
 Quand le thème porte `roofs.snow` (hiver), les pans de toit et les toits plats
 se couvrent de neige là où le sol est tout blanc à l'égout, au centre de
 l'emprise (`snowSettledAt`), sans neige à demi dans la transition du sol ; un pan trop raide la laisse glisser.
+La couche a une épaisseur (`roofSnowLift`) qui croît avec l'altitude
+(`terrain.snow.layerM`, `snowLayerAt`) : nulle où le sol devient tout blanc,
+une simple peinture, 0,5 m en hiver 600 m plus haut. Le toit entier monte d'autant et une bande blanche ferme son pourtour, au-dessus
+de l'égout et des pignons ; pas sur un toit à la Mansart.
 Flèches, clochers, coupoles et pignons verticaux gardent leur couleur.
 
 L'assise est le point le plus bas du sol relevé le long des murs (tous les 2 m,
@@ -719,7 +723,9 @@ espacées de 18 m, chacune avec le halo des lampadaires et aucune vraie lumière
 Les entrées publiées par `bridgeLayer` découpent le matériau du relief sous la
 voûte (24 entrées simultanées au maximum). Une limite de tuile ne crée pas de portail.
 Seuls les portails situent une galerie, jamais la cote du relief à la limite de
-la scène : sans portail visible, ni voûte ni chaussée ; avec un seul, la galerie
+la scène : sans portail visible, la galerie est aveugle — elle garde la forme
+de sa plate-forme, s'enfonce d'un bloc sous le relief et n'a ni bouche, ni butte,
+ni accès, mais coureur et caméra y passent (`tunnelAt`) ; avec un seul, la galerie
 file de niveau depuis lui et s'arrête où le relief cesse de la couvrir
 (`tunnelHidden`, les lignes non dessinées). Une voûte ne se voit pas de
 l'extérieur : là où le relief naturel la laisse à nu, le terrain la couvre d'une
@@ -777,8 +783,10 @@ les profils qui en portent un (`roadProfile.findEarthFills`). Dans une rampe,
 le sol retient la cote la plus basse à 5 m le long du tracé
 (`EARTH_ROAD_WINDOW_M`) : la chaussée y domine encore son sol de sa pente fois
 cette portée, ce que la maille du terrain impose pour ne pas la percer.
-Sous un pont routier, les rails reçoivent une tranchée locale ; un passage à
-niveau reste un croisement au sol. Sur autoroute, le dégagement combine un
+La voie ferrée au sol est entaillée et remblayée de la même façon, sur son
+profil naturel non lissé (`roadNetwork.cutIndexFor`), dans le même index que
+les chaussées. Sous un pont routier, les rails reçoivent une tranchée locale ;
+un passage à niveau reste un croisement au sol. Sur autoroute, le dégagement combine un
 léger déblai et un remblai supérieur, sauf lorsque les carrefours du réseau
 supérieur imposent de conserver ses accès. L'eau ne relève pas les ponts.
 
@@ -920,19 +928,6 @@ leur géométrie n'est construite qu'au premier pied posé (`ON_DEMAND_ITEMS`).
 
 ---
 
-
-### Les bourrelets de déneigement (`furniture/snowBanks.js`)
-
-Là où la part de neige au bord de la plate-forme dépasse `terrain.snow.banks.minShare`
-(0,5 en hiver), un bourrelet longe chaque rive des routes revêtues (express,
-major, minor, lane ; ni piste cyclable, ni chemin de terre) : une section
-arrondie à facettes, haute de 0,5 à 0,9 m et large de 1 à 1,5 m selon la part de
-neige, grainée au sol (`facetJitter`), au blanc du manteau. Il s'arrête où la
-place libre manque (carrefour, bouche d'une branche ou d'un accès, même mesure
-que la glissière), n'existe pas sur un pont ni dans un tunnel, s'abaisse jusqu'à
-rien quand la part retombe vers `minShare` et s'effile aux bouts. Sans
-`terrain.snow.banks`, rien : été et automne n'en portent pas. Les chemins de
-terre, eux, ne sont pas déneigés : leur ruban se mêle à la neige du sol.
 
 ## Le paysage agraire
 
@@ -1508,8 +1503,9 @@ elle explique la plupart de ses limites.
 **Tuile vectorielle** — un carré de carte livré en formes géométriques (et non
 en image), à un niveau de zoom donné. Nous lisons le **zoom 14**, soit des
 carrés de 2,45 km de côté à l'équateur, 1,7 km à la latitude de la France. Une
-entité qui traverse une frontière de tuile est livrée en morceaux, qu'il faut
-recoudre.
+entité qui traverse une frontière de tuile est livrée en morceaux ; `landuse` et
+`landcover` sont recousus à la lecture (`layers/tileEntities.js`) : un champ n'a
+qu'une culture, qu'un sens de rangs, qu'un contour.
 
 **Vert urbain / masque urbain** — le vert urbain, ce sont les cimetières,
 stades et terrains de jeu, qu'on retire du revêtement d'une ville pour qu'un
@@ -1528,7 +1524,10 @@ L'hiver, les feuillus gardent leur houppe aux teintes passées de la fin
 d'automne, et la neige se pose sur leurs faces tournées vers le ciel
 (`installFoliageSnow`, `terrain/snowCover.js`), comme sur les haies et les
 rangs de vigne : d'abord les dessus les plus plats là où le sol commence à
-blanchir, puis la houppe entière à mesure que le sol l'est. Un feuillu sur
+blanchir, puis la houppe entière à mesure que le sol l'est. Sur les arbres et
+le sous-bois, la neige a aussi l'épaisseur de la couche à sa cote
+(`snowLayer`, comme les toits) : le dessus de chaque lobe monte d'autant, selon la normale moyenne de
+ses sommets (`snowLiftWeights`), sans fendre la maille. Un feuillu sur
 `trees.bareShare` prend la variante nue que sa variante désigne (`bareTwin`,
 tirage ancré au sol) : une variante `bare` n'a pas de houppe,
 `models/bareCrown.js` y dessine le fût, 4 à 6 charpentières courbes, leurs

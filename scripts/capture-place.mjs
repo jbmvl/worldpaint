@@ -11,6 +11,7 @@
  * Open Data s'il refuse. Ce qui n'a pu être lu est dit, et le lieu reste
  * utilisable avec ce qu'on a : un relief nu vaut mieux que rien.
  *
+ *   node scripts/capture-place.mjs lyon                  // recapture un lieu depuis son place.json
  *   node scripts/capture-place.mjs lyon --mnt-seul        // refait le seul MNT d'un lieu enregistré
  *   node scripts/capture-place.mjs lyon --lointain-seul   // ajoute les seules tuiles vectorielles du lointain
  *
@@ -35,7 +36,8 @@ const demOnly = args.includes('--mnt-seul');
 if (demOnly) args.splice(args.indexOf('--mnt-seul'), 1);
 const farOnly = args.includes('--lointain-seul');
 if (farOnly) args.splice(args.indexOf('--lointain-seul'), 1);
-const saved = demOnly || farOnly ? JSON.parse(readFileSync(join('demo', 'lab', 'places', args[0], 'place.json'), 'utf8')) : null;
+// Le nom seul recapture un lieu déjà décrit : ses tuiles ne sont pas versionnées, son `place.json` si.
+const saved = demOnly || farOnly || args.length === 1 ? JSON.parse(readFileSync(join('demo', 'lab', 'places', args[0], 'place.json'), 'utf8')) : null;
 if (saved) args.splice(1, 0, String(saved.lng), String(saved.lat), saved.label);
 const ring = Number(flag('tuiles', saved ? (Math.sqrt(saved.tiles) - 1) / 2 : 1));
 const [name, lngText, latText, label = name] = args;

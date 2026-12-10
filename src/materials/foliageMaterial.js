@@ -240,7 +240,12 @@ export function installFoliageWind(shader, windUniforms, { weightAttribute = nul
                float slim = 1.0;
              #endif
              float phase = anchor.x * 0.42 + anchor.y * 0.31;
-             float gust = sin(dot(anchor, normalize(uWindDirection)) * 0.07 - uWindTime * 1.7);
+             // Trois ondes de fréquences sans rapport simple : la rafale ne se
+             // répète pas, et la lente enveloppe creuse des accalmies.
+             float along = dot(anchor, normalize(uWindDirection));
+             float fast = sin(along * 0.07 - uWindTime * 1.7);
+             float front = sin(along * 0.031 - uWindTime * 0.63 + 1.3) * 0.6 + sin(along * 0.013 - uWindTime * 0.23 + 2.1) * 0.4;
+             float gust = clamp((fast * 0.55 + front * 0.45) * (0.75 + 0.45 * front), -1.0, 1.0);
              float sway = 0.55 + gust * 0.3 + sin(uWindTime * 3.1 + phase * 1.9) * 0.15;
              // En carré de la hauteur : le pied ne bouge pas, la pointe fouette.
              float bend = transformed.y * transformed.y * uWindStrength * slim${weightAttribute ? ` * ${weightAttribute}` : ''};

@@ -71,6 +71,16 @@ const LAVENDER_HEIGHT_M = 0.52;
 const LAVENDER_ROW_FACET_SALT = 829;
 /** Pieds dessinés à chaque bout d'un rang de vigne : plus loin, le feuillage les cache. */
 const VINE_STAKES_PER_END = 3;
+/**
+ * Rangs de vigne : lobes de feuillage gardés selon la distance à l'observateur
+ * (tous les lobes, un sur deux, un sur quatre). Tous les rangs restent posés :
+ * seul le pas le long du rang s'allonge, les lobes grandissant d'autant.
+ */
+const VINE_LOD = [[160, 1], [360, 2], [Infinity, 4]];
+const vineStrideAt = (here) => (x, z) => {
+  const d = Math.hypot(x - here.x, z - here.z);
+  return VINE_LOD.find(([until]) => d <= until)[1];
+};
 const ORCHARD_SPECIES_SALT = 769;
 
 /**
@@ -578,6 +588,7 @@ export function* buildRowsSteps(layer, context, ring, centre, crop, here) {
               lift: -FURNITURE_SINK_M,
               tints: layer.theme.furniture.vineTints,
               start,
+              stride: vineStrideAt(here),
             });
             // Sous les lobes eux-mêmes : un pied posé ailleurs ne toucherait pas le feuillage.
             for (const [n, { x, z }] of lobes.entries()) {

@@ -684,6 +684,7 @@ export class TerrainBubble {
     const disc = this._reachDisc;
     if (disc && (x - disc.x) ** 2 + (z - disc.z) ** 2 > disc.radius2) return out;
     let supported = false;
+    const ground = raw;
     if (this._earthworks) {
       const earth = this._earthworks.sample(x, z, raw, EARTH_AT);
       raw = out.elevation = earth.elevation;
@@ -794,6 +795,8 @@ export class TerrainBubble {
     let mask = out.mask;
     let elevation = raw;
     let propped = raw;
+    const vaultTop = this._earthworks ? this._earthworks.vaultTopAt(x, z) : -Infinity;
+    let over = Infinity;
     for (let i = 0; i < count; i++) {
       const segment = segments[i];
       const distance = distances[i];
@@ -804,17 +807,19 @@ export class TerrainBubble {
       let cut = cutElevationAt(raw, (own[i] === own[i] ? own[i] : decks[i]) / scale, distance, segment.halfWidth, bench);
       if (segment.paved === false && distance > segment.halfWidth + bench) cut = Math.max(cut, natural - PATH_EARTHWORK_MAX_M / scale);
       elevation = Math.min(elevation, cut);
+      if (decks[i] / scale >= vaultTop) over = Math.min(over, cut);
       if (!lowered) propped = Math.min(propped, cut);
       mask = Math.max(mask, roadCutMaskAt(distance, segment.halfWidth, bench));
     }
     if (slab && (!under || inSlab)) {
       const low = cutElevationAt(raw, slab.deck / scale, slab.distance, 0, bench);
       elevation = Math.min(elevation, low);
+      if (slab.deck / scale >= vaultTop) over = Math.min(over, low);
       propped = Math.min(propped, low);
       mask = Math.max(mask, roadCutMaskAt(slab.distance, 0, bench));
     }
     if (supported) elevation = Math.max(elevation, propped);
-    const floor = this._earthworks?.floorAt?.(x, z, natural);
+    const floor = vaultTop === -Infinity ? -Infinity : this._earthworks.floorAt(x, z, ground, over, vaultTop);
     if (floor > elevation) elevation = floor;
     out.elevation = elevation;
     out.mask = mask;

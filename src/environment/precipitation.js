@@ -114,6 +114,8 @@ function sharedUniforms(THREE) {
     uWind: { value: new THREE.Vector2(0, 0) },
     uTint: { value: new THREE.Color(1, 1, 1) },
     uOpacity: { value: 0.5 },
+    /** 1 à ciel ouvert, 0 sous une voûte. */
+    uOpen: { value: 1 },
     /** Taille en pixels de la cible en cours de rendu, et `pixelRatio` du renderer. */
     uViewport: { value: new THREE.Vector2(1, 1) },
     uPixelRatio: { value: 1 },
@@ -181,13 +183,14 @@ function rainMaterial(THREE, uniforms) {
     fragmentShader: `
       uniform vec3 uTint;
       uniform float uOpacity;
+      uniform float uOpen;
       varying float vAcross;
       varying float vAlpha;
       void main() {
         // Profil arrondi en travers : un bord net crénèlerait un ruban d'un pixel.
         float a2 = vAcross * vAcross;
         float profile = 1.0 - a2 * a2;
-        gl_FragColor = vec4(uTint, uOpacity * vAlpha * profile);
+        gl_FragColor = vec4(uTint, uOpacity * uOpen * vAlpha * profile);
       }
     `,
   });
@@ -224,12 +227,13 @@ function snowMaterial(THREE, uniforms) {
     fragmentShader: `
       uniform vec3 uTint;
       uniform float uOpacity;
+      uniform float uOpen;
       void main() {
         // Disque adouci calculé dans le fragment : pas de texture à charger.
         float d = length(gl_PointCoord - vec2(0.5));
         float alpha = smoothstep(0.5, 0.18, d);
         if (alpha <= 0.01) discard;
-        gl_FragColor = vec4(uTint, uOpacity * alpha);
+        gl_FragColor = vec4(uTint, uOpacity * uOpen * alpha);
       }
     `,
   });
@@ -322,6 +326,12 @@ export class Precipitation {
   /** Fait tomber. À appeler une fois par image, avec le delta en secondes. */
   advance(delta) {
     if (!Number.isFinite(delta)) return;
+    // Fondu court : le passage du portail ne coupe pas la chute net.
+    const open = this.uniforms.uOpen.value;
+    const goal = this.sheltered ? 0 : 1;
+    this.uniforms.uOpen.value = open + (goal - open) * Math.min(1, delta * 6);
+    const hidden = this.uniforms.uOpen.value < 0.01;
+    this.group.visible = !hidden;
     // Remis dans une plage courte (float32) pour éviter que la chute saccade.
     this.uniforms.uTime.value = (this.uniforms.uTime.value + delta) % 3600;
   }
@@ -331,7 +341,8 @@ export class Precipitation {
    * exactement dessus (recentrage sur une maille du monde, pour que la
    * traversée donne de la parallaxe plutôt qu'un rideau plaqué à l'écran).
    */
-  follow(position) {
+  follow(position, sheltered = false) {
+    this.sheltered = sheltered;
     const step = SPREAD_M / 3;
     const x = Math.round(position.x / step) * step;
     const z = Math.round(position.z / step) * step;

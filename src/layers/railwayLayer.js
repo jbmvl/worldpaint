@@ -21,8 +21,10 @@
  * Les tuiles ne disent pas si une ligne est électrifiée : toute voie hors
  * service en porte une.
  *
- * Les rails lisent le terrain final : les ponts routiers peuvent y imposer
- * une tranchée locale, calculée sur les tracés naturels avant les maillages.
+ * Les rails lisent le terrain final, entaillé et remblayé sous leur
+ * plate-forme comme sous une chaussée (`roadNetwork.cutIndexFor`) : les ponts
+ * routiers peuvent y imposer une tranchée locale, calculée sur les tracés
+ * naturels avant les maillages.
  * Les passages à niveau ne déclenchent aucun déblai. Les ouvrages propres
  * aux voies ferrées restent hors de cette couche.
  */

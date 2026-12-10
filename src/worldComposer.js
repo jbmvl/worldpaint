@@ -71,6 +71,8 @@ import { TerrainBubble } from './terrain/terrainBubble.js';
 import { WaterRelief } from './terrain/waterRelief.js';
 import { findWaterLips, readLipHints } from './terrain/waterLips.js';
 import { WaterSteps } from './layers/waterSteps.js';
+import { splitEntityView } from './layers/tileEntities.js';
+import { CLASS_SOURCE_LAYERS } from './terrain/surfaceClassification.js';
 import { RoofCut } from './terrain/roofCut.js';
 import { GroundClassMap, SURFACE_KINDS } from './terrain/groundClassMap.js';
 import { FarRelief, FAR_DEM_ZOOM_DROP } from './terrain/farRelief.js';
@@ -672,6 +674,7 @@ export class WorldComposer {
       this._incompleteRefresh = true;
       this._building = true;
       this.vectorTiles.beginPass?.();
+      const cover = splitEntityView(this.vectorTiles, wanted, CLASS_SOURCE_LAYERS);
       const budgetOptions = {
         gate: this.generation,
         ...(budgetMs ? { milliseconds: budgetMs } : {}),
@@ -721,7 +724,7 @@ export class WorldComposer {
       //    piétonnes jetées, voies redondantes absorbées). Lu une seule fois
       //    ici, puis passé à la voirie et au mobilier, qui posaient la même
       //    question chacun de leur côté.
-      const { builtUp, builtUpClasses, places, greens, urban } = readSettlement(this.vectorTiles, wanted, this.bubble.frame);
+      const { builtUp, builtUpClasses, places, greens, urban, roadUrban } = readSettlement(this.vectorTiles, wanted, this.bubble.frame);
       // Et « sommes-nous au bord de la mer ? » : la mouette y remplace tout autre oiseau.
       this.life.setSeaDistance(seaDistanceAt(this.vectorTiles, wanted, this.bubble.frame, here));
       this.metrics?.record('preparationLieu', performance.now() - placeStart);
@@ -758,8 +761,9 @@ export class WorldComposer {
 
       // 1. Occupation du sol — tout le reste la lit.
       const wasReady = this.groundClass.ready;
-      if (!await rebuild(this.groundClass, 'carteSol', this.vectorTiles, wanted, here, this.bubble.frame, {
+      if (!await rebuild(this.groundClass, 'carteSol', cover, wanted, here, this.bubble.frame, {
         urban,
+        roadUrban,
         builtUp,
         elevationAt: (x, z) => this.bubble.surfaceElevationAtLocal(x, z, NaN),
         demElevationAt: (x, z) => this.bubble._sample(frame.origin.x + x / frame.scale, frame.origin.y + z / frame.scale, NaN),
@@ -776,6 +780,7 @@ export class WorldComposer {
       //    le terrain corrigé est publié avant toute pose du décor.
       if (!await rebuild(this.roads, 'routes', this.vectorTiles, near, here, {
         urban,
+        roadUrban,
         groundKindAt: (x, z) => {
           const surface = this.groundClass.coverAt(x, z);
           return surface ? SURFACE_KINDS.indexOf(surface) + 1 : 0;
@@ -847,7 +852,7 @@ export class WorldComposer {
       // 5. Mobilier — tronçons et index des chaussées, compte de bâtiments
       //    (`fabric`), emprise ferroviaire, lieux nommés (`places`).
       if (!await rebuild(this.furniture, 'mobilier',
-        this.vectorTiles,
+        cover,
         near,
         here,
         this.roads.roadSegments,

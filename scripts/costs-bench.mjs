@@ -5,7 +5,7 @@
  *
  *   node scripts/costs-bench.mjs [--root <dépôt>] [--lieu station-montreuil-bellay]
  *        [--runs 3] [--out reports/costs.json] [--lng … --lat …] [--move 0]
- *        [--latence 100 --debit 20] [--cpu 3] [--near 0] [--detail 375] [--saison automne]
+ *        [--latence 100 --debit 20] [--cpu 3] [--near 0] [--detail 375] [--saison automne|hiver]
  *        [--court] [--avant <dépôt>]
  *
  * `--court` : une passe, un quart de tour et 400 m de trajet, une vingtaine de

@@ -12908,12 +12908,15 @@ test('pushLabelQuad regarde dans le même sens que pushPanel, pour les mêmes po
   const walls = { positions: [], normals: [], colors: [] };
   pushPanel(walls, wallA, wallB, 1, 2, nx, nz, [1, 1, 1], [1, 1, 1]);
 
-  const labels = { positions: [], uvs: [] };
+  const labels = { positions: [], uvs: [], normals: [] };
   pushLabelQuad(labels, wallA, wallB, 1, 2, { u0: 0, v0: 0, u1: 1, v1: 1 });
 
   // Même triangle de tête (mêmes trois premiers sommets côté position) :
   // même enroulement, donc même face visible.
   assert.deepEqual(labels.positions.slice(0, 9), walls.positions.slice(0, 9));
+  // Même normale sortante : la lettre peinte reçoit la lumière du mur.
+  const len = Math.hypot(nx, nz);
+  assert.deepEqual(labels.normals.slice(0, 3).map((v) => v + 0), [nx / len, 0, nz / len]);
 });
 
 test('labelFontPxForCellHeight retrouve la fonte qui a produit une case de cette hauteur', () => {
@@ -14447,6 +14450,8 @@ test('isPedestrianWay reconnaît le trottoir relevé et laisse le sentier tranqu
   assert.equal(isPedestrianWay({}), false);
 });
 
+const mask = (covers) => ({ any: true, covers: () => covers });
+
 test('collectRoadLines : en ville, ni desserte secondaire ni tunnel', () => {
   const frame = createLocalFrame(2.35, 48.85, 15);
   const ways = [
@@ -14465,7 +14470,7 @@ test('collectRoadLines : en ville, ni desserte secondaire ni tunnel', () => {
     },
   };
   const count = (covers) =>
-    collectRoadLines(source, [{ x: 0, y: 0 }], frame, undefined, { urban: { any: true, covers: () => covers } }).length;
+    collectRoadLines(source, [{ x: 0, y: 0 }], frame, undefined, { urban: mask(covers), roadUrban: mask(covers) }).length;
 
   assert.equal(count(true), 2, 'la desserte nue et le pont');
   assert.equal(count(false), 6, 'hors ville, tout reste');
@@ -14489,7 +14494,7 @@ test('collectRoadLines : en ville, ni sentier ni chemin de terre, sauf dans le p
     },
   };
   const profiles = (covers) =>
-    collectRoadLines(source, [{ x: 0, y: 0 }], frame, undefined, { urban: { any: true, covers: () => covers } })
+    collectRoadLines(source, [{ x: 0, y: 0 }], frame, undefined, { roadUrban: mask(covers) })
       .map((line) => line.profile)
       .sort();
 

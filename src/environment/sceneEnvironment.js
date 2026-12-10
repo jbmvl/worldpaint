@@ -603,12 +603,12 @@ export class SceneEnvironment {
    * @param {number} delta Secondes écoulées.
    * @param {{x:number,y:number,z:number}} at Position de l'observateur.
    */
-  advance(delta, at, sampleGround) {
+  advance(delta, at, sampleGround, sheltered = false) {
     if (Number.isFinite(delta) && delta > 0) this._trafficTime += delta;
     updateNightTraffic(this.uniforms, this._trafficTime);
     this.driftClouds(delta);
     this.precipitation.advance(delta);
-    if (at) this.precipitation.follow(at);
+    if (at) this.precipitation.follow(at, sheltered);
     this.debris.advance(delta);
     if (at) this.debris.follow(at, sampleGround);
   }

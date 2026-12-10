@@ -121,8 +121,10 @@ export function resolveTransportCrossings(segments, rails = [], { centres = [], 
           const near = (p) => Math.hypot(hit.x - p.x, hit.z - p.z) <= APPROACH_WELD_M;
           const atAbutment = near(upper.path[run.from]) || near(upper.path[run.to]);
           const atEnd = near(under.path[0]) || near(under.path[under.path.length - 1]);
-          // Une branche qui rejoint la culée est un accès, pas un passage inférieur.
-          if (li < segments.length && atAbutment && atEnd) return;
+          // Une branche qui rejoint la culée est un accès, pas un passage inférieur ;
+          // une voie qui y passe par un de ses nœuds forme avec le pont un carrefour.
+          const joined = near(under.path[row]) || near(under.path[row + 1]);
+          if (li < segments.length && atAbutment && (atEnd || joined)) return;
           const key = `${si}:${run.from}:${li}:${Math.round(hit.x * 100)}:${Math.round(hit.z * 100)}`;
           if (seen.has(key)) return;
           seen.add(key);

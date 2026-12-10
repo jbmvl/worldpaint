@@ -32,8 +32,8 @@ import { srgb } from '../core/color.js';
 import { buildingStyleAt, roofsFor, townHeightFor, townPaletteFor } from './townStyle.js';
 import { isWallFootprint, facadeThickness, isTransitStop, isTransitShelter, isolatedTinyFootprintsSteps, barnFor, passageMiddle } from './buildingInterpretation.js';
 import { stoneTintFor } from '../core/regionInterpretation.js';
-import { snowOrigin, snowSettledAt } from '../terrain/snowCover.js';
-import { orientedBox, roofTriangles, roofRise, roofSnowColor, dormerSeats, ringArea, roofClutterFor, ridgeStacksFor } from './roofGeometry.js';
+import { snowLayerAt, snowOrigin, snowSettledAt } from '../terrain/snowCover.js';
+import { orientedBox, roofTriangles, roofRise, roofSnowColor, roofSnowLift, flatRoofSnowBand, dormerSeats, ringArea, roofClutterFor, ridgeStacksFor } from './roofGeometry.js';
 import { windowFamilyFor, windowLookFor } from './windowFamilies.js';
 import { pointInRing } from './furniturePlacement.js';
 import { resolveFootprintOverlapsSteps } from './footprintOverlap.js';
@@ -2173,11 +2173,13 @@ export class BuildingLayer {
 
     // Enseignes : un nom peint est une texture, pas une couleur de sommet —
     // voir l'en-tête de `materials/labelAtlas.js`. Une enseigne est presque
-    // toujours elle-même une source (vitrine, lettres rétroéclairées) : non
-    // éclairée, comme les fenêtres allumées. Seules les lettres peintes à
-    // même le mur (attribut `painted`) s'assombrissent la nuit avec lui.
+    // toujours elle-même une source (vitrine, lettres rétroéclairées) : son
+    // encre passe en émission, hors de la lumière. Une lettre peinte à même le
+    // mur (attribut `painted`) reçoit au contraire soleil, ciel et ombre
+    // portée comme lui : sans cela elle garde sa teinte pure et luit en
+    // plein jour sur un mur que la lumière assombrit.
     this.labelAtlas = new LabelAtlas({ THREE, width: 2048, height: 1024 });
-    this.labelMaterial = new THREE.MeshBasicMaterial({
+    this.labelMaterial = new THREE.MeshLambertMaterial({
       map: this.labelAtlas.texture,
       transparent: true,
       depthWrite: false,
@@ -2185,15 +2187,14 @@ export class BuildingLayer {
       fog: true,
     });
     this.labelMaterial.name = 'building-labels';
-    this.paintedShade = { value: 1 };
     this.labelMaterial.onBeforeCompile = (shader) => {
-      shader.uniforms.paintedShade = this.paintedShade;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute float painted;\nvarying float vPainted;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPainted = painted;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float paintedShade;\nvarying float vPainted;')
-        .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= mix(1.0, paintedShade, vPainted);');
+        .replace('#include <common>', '#include <common>\nvarying float vPainted;')
+        .replace('#include <map_fragment>', '#include <map_fragment>\nvec3 signGlow = diffuseColor.rgb * (1.0 - vPainted);\ndiffuseColor.rgb *= vPainted;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += signGlow;');
     };
     this.labelMesh = null;
     this.labelGeometry = null;
@@ -2260,7 +2261,7 @@ export class BuildingLayer {
 
     const walls = createFacetBuffer(this._wallValues);
     const lamps = createFacetBuffer(this._lampValues);
-    const labels = { positions: [], uvs: [], painted: [] };
+    const labels = { positions: [], uvs: [], normals: [], painted: [] };
     const houses = [];
     const garlandFacades = [];
     const garlands = this.theme.furniture?.christmas?.garlands;
@@ -2361,7 +2362,7 @@ export class BuildingLayer {
     const passages = [];
     yield* visitFeatures(source, 'transportation', tiles, (geometry, properties) => {
       const style = roadStyleFor(properties, this.theme.roads.profiles);
-      if (!style || hiddenInTown(properties, { ...style, works: undefined })) return;
+      if (!style || hiddenInTown(properties, style)) return;
       for (const line of geometry.type === 'MultiLineString' ? geometry.coordinates : [geometry.coordinates]) {
         const middle = passageMiddle(line.map(([lng, lat]) => ({ x: (lngToTileX(lng, zoom) - origin.x) * scale, z: (latToTileY(lat, zoom) - origin.y) * scale })));
         if (middle) passages.push(middle);
@@ -2987,10 +2988,11 @@ export class BuildingLayer {
 
     // Neige des toits : la part du sol tout blanc à l'égout, au centre de l'emprise.
     const roofSnow = this.theme.roofs.snow;
-    const snowShare = roofSnow
-      ? snowSettledAt(this.theme.terrain.snow, snowOrigin(this.bubble.frame), box?.cx ?? footprint[0].x, eaves, box?.cz ?? footprint[0].z)
-      : 0;
+    const snowAt = [snowOrigin(this.bubble.frame), box?.cx ?? footprint[0].x, eaves, box?.cz ?? footprint[0].z];
+    const snowShare = roofSnow ? snowSettledAt(this.theme.terrain.snow, ...snowAt) : 0;
     const flatRoofColor = roofSnowColor(roofColor, snowShare, 1, roofSnow);
+    // Ce qui est posé sur le toit (lucarnes, souches, équipements) monte avec sa couche de neige.
+    const snowLift = roofSnowLift(box, shape, snowShare, snowShare > 0 ? snowLayerAt(this.theme.terrain.snow, ...snowAt) : 0, roofSnow, roofs);
 
     if (shape === 'flat') {
       // Ordre inversé pour la même raison que les murs : la toiture doit
@@ -2998,19 +3000,23 @@ export class BuildingLayer {
       for (const [i0, i1, i2] of faces) {
         for (const index of [i0, i2, i1]) {
           const p = ordered[index];
-          walls.positions.push(p.x, eaves, p.y);
+          walls.positions.push(p.x, eaves + snowLift, p.y);
           walls.normals.push(0, 1, 0);
           walls.colors.push(...flatRoofColor);
         }
       }
+      const band = flatRoofSnowBand(footprint, eaves, snowLift);
+      walls.positions.push(...band.positions);
+      walls.normals.push(...band.normals);
+      for (let i = 0; i < band.positions.length; i += 3) walls.colors.push(...flatRoofColor);
     } else {
       // Comble : faîtière, croupe ou pyramide, posé sur l'empreinte elle-même
       // (voir `roofGeometry`).
-      const roof = roofTriangles(footprint, faces, box, eaves, shape, roofs);
+      const roof = roofTriangles(footprint, faces, box, eaves, shape, roofs, snowLift);
       for (let i = 0; i < roof.positions.length; i += 3) {
         walls.positions.push(roof.positions[i], roof.positions[i + 1], roof.positions[i + 2]);
         walls.normals.push(roof.normals[i], roof.normals[i + 1], roof.normals[i + 2]);
-        walls.colors.push(...roofSnowColor(roofColor, snowShare, roof.normals[i + 1], roofSnow));
+        walls.colors.push(...(i / 3 >= roof.snowFrom ? flatRoofColor : roofSnowColor(roofColor, snowShare, roof.normals[i + 1], roofSnow)));
       }
     }
 
@@ -3028,7 +3034,7 @@ export class BuildingLayer {
       const dome = look.crossingDome && box.long * 2 >= look.crossingDome.minLengthM ? look.crossingDome : null;
       if (look.dormers) {
         const dormerRoof = roofSnowColor(roofColor, snowShare, 0.7, roofSnow);
-        this._appendDormers(walls, footprint, box, eaves, rise, shape, roofs, look.dormers, look.wall, dormerRoof);
+        this._appendDormers(walls, footprint, box, eaves + snowLift, rise, shape, roofs, look.dormers, look.wall, dormerRoof);
       }
       if (look.spire) this._appendSteeple(walls, look.spire, box, base, top, dome);
       if (look.dome || look.minaret) this._appendDomeAndMinaret(walls, look, box, base, eaves);
@@ -3044,17 +3050,17 @@ export class BuildingLayer {
       !barn &&
       randomAt(this.bubble.frame, box.cx, box.cz, 421) < CHIMNEY_SHARE
     ) {
-      const flue = this._appendChimney(walls, box, top);
+      const flue = this._appendChimney(walls, box, top + snowLift);
       const { frame } = this.bubble;
       if (this._smokeSink && randomAt(frame, box.cx, box.cz, 443) < this.smoke.look.share) {
         this._smokeSink.push({ ...flue, phase: randomAt(frame, box.cx, box.cz, 449) });
       }
     }
 
-    if (box && shape === 'flat' && !look) this._appendRoofClutter(walls, box, footprint, eaves, wallColor);
+    if (box && shape === 'flat' && !look) this._appendRoofClutter(walls, box, footprint, eaves + snowLift, wallColor);
     // Un immeuble à toit pentu, ou tout bâtiment de ville, porte ses souches
     // sur le faîtage ; une maison hors ville, sa seule cheminée (ci-dessus).
-    if (box && shape !== 'flat' && (!style.house || inTown) && !look && !barn) this._appendRidgeStacks(walls, box, shape, top, wallColor);
+    if (box && shape !== 'flat' && (!style.house || inTown) && !look && !barn) this._appendRidgeStacks(walls, box, shape, top + snowLift, wallColor);
 
     if (!assigned?.secondary && this._landmarkSink) {
       const landmark = buildingLandmark({ personality, name: personalityName, box, base, top });
@@ -3430,6 +3436,7 @@ export class BuildingLayer {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(labels.positions, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(labels.uvs, 2));
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(labels.normals, 3));
     geometry.setAttribute('painted', new THREE.Float32BufferAttribute(labels.painted, 1));
     geometry.computeBoundingSphere();
 
@@ -3444,6 +3451,7 @@ export class BuildingLayer {
       // Après les murs, comme les fenêtres : un panneau sans écriture de
       // profondeur doit être dessiné une fois le mur qui le porte en place.
       mesh.renderOrder = 6;
+      mesh.receiveShadow = true;
       this.scene.add(mesh);
       this.labelMesh = mesh;
     }
@@ -3457,7 +3465,6 @@ export class BuildingLayer {
   setNight(mix) {
     const value = Math.min(1, Math.max(0, Number(mix) || 0));
     this.windowMaterial.opacity = value;
-    this.paintedShade.value = 1 - value * (1 - this.theme.shopfront.facadeWords.nightShade);
     setFloodlightNight(this.floodlights, value);
     if (this.windowMesh) this.windowMesh.visible = value > 0.01;
     this.smoke.setNight(value);

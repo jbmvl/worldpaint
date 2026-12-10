@@ -1,7 +1,7 @@
 /* Gabarit ouvert et chaussée continue, y compris sur un ouvrage long. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { levelWorkSpans, WORK_NONE, WORK_TUNNEL } from '../src/layers/roadWorks.js';
+import { levelWorkSpans, WORK_BRIDGE, WORK_NONE, WORK_TUNNEL } from '../src/layers/roadWorks.js';
 import { appendProfile, createProfileBuffer } from '../src/layers/ribbonGeometry.js';
 import { vaultProfile } from '../src/layers/bridgeLayer.js';
 import { appendTunnelSeams } from '../src/layers/tunnelSeams.js';
@@ -11,6 +11,18 @@ test('un tunnel de deux kilomètres suit ses entrées plutôt que la montagne', 
  const works=Array(21).fill(WORK_TUNNEL);works[0]=works[20]=WORK_NONE;
  levelWorkSpans(path,heights,works);
  assert.equal(heights[10],110);
+});
+test('un pont qui entre dans un tunnel ne descend pas vers le fond lu au portail', () => {
+ // Rive à 850, pont de 40 m, portail lu au fond du ravin (835), sortie à 870.
+ const path=Array.from({length:21},(_,i)=>({x:i*10,z:0,distance:i*10}));
+ const heights=new Float32Array(21).fill(850);
+ const works=Array(21).fill(WORK_NONE);
+ for(let r=1;r<=4;r++) works[r]=WORK_BRIDGE;
+ for(let r=5;r<=19;r++){works[r]=WORK_TUNNEL;heights[r]=835;}
+ heights[20]=870;
+ levelWorkSpans(path,heights,works);
+ for(let r=1;r<20;r++) assert.ok(heights[r]>=heights[r-1],`ligne ${r} : ${heights[r]} < ${heights[r-1]}`);
+ assert.equal(heights[10],860);
 });
 test('la voûte ne possède aucune face bouchant une entrée', () => {
  const buffer=createProfileBuffer();

@@ -82,8 +82,10 @@ import { DECOR_STEP_M, reachedRadius } from '../core/decorReach.js';
  * Les chaînes revêtues conservées partagent ensuite leur largeur disponible
  * (`roadWidths`), en ville comme en campagne, avant les surfaces de carrefour.
  *
- * Hors ville, aucune suppression ne se produit : un sentier reste un sentier, et
- * une contre-allée de campagne est un objet du paysage.
+ * Les deux premières retranchent aussi dans les villages (`roadUrban`, toute
+ * emprise bâtie : `townRoads`) ; l'absorption et le tunnel suivent la ville
+ * seule. Hors habitat, aucune suppression ne se produit : un sentier reste un
+ * sentier, et une contre-allée de campagne est un objet du paysage.
  */
 
 import { gradeRoadNetwork, smoothRoadProfilesSteps, findRoadSupportsSteps, findEarthFillsSteps, ROAD_MAX_GRADE, ROAD_SUPPORT_DROP_M, ROAD_SUPPORT_LENGTH_M } from './roadProfile.js';
@@ -91,12 +93,14 @@ import { resolveTransportCrossings } from './transportCrossings.js';
 import { TransportEarthworks } from '../terrain/transportEarthworks.js';
 import { cutElevationAt, fillElevationAt } from '../terrain/roadCut.js';
 import { RoadContinuity } from './roadContinuity.js';
+import { filterTownRoads } from './townRoads.js';
 import { lngToTileX, latToTileY } from '../core/tileMath.js';
 import { absorbParallelLinesSteps, facingRows } from './roadBundles.js';
 import { fitParallelRoadWidthsSteps } from './roadWidths.js';
 import {
   mergeRoadLinesSteps,
   RoadIndex,
+  CombinedIndex,
   ROAD_INDEX_MARGIN_M,
   knownCoverage,
   stitchPlatforms,
@@ -575,6 +579,27 @@ export function gradeUnpavedNetwork(segments, onPaved) {
 }
 
 /**
+ * L'index que le terrain entaille : les chaussées, et la plate-forme des voies
+ * ferrées au sol. Une voie y porte son remblai partout où aucun franchissement
+ * n'a déplacé sa cote (`crossingBase`) : là, `transportEarthworks` la tient.
+ *
+ * @param {Array<Object>} roads Tronçons routiers à entailler (vide : aucun).
+ * @param {RoadIndex} roadIndex Leur index déjà construit, repris tel quel : la voie ferrée a son propre index, combiné à lui.
+ * @param {Array<Object>} rails Profils de `collectCrossingRails`, franchissements résolus.
+ * @param {number} margin Portée du déblai, raccord compris.
+ */
+export function cutIndexFor(roads, roadIndex, rails, margin) {
+  const beds = rails.filter((rail) => rail.platform?.length === rail.path.length);
+  for (const rail of beds) {
+    const base = rail.crossingBase;
+    rail.earthFill = Uint8Array.from(rail.platform, (h, r) => (!base || Math.abs(h - base[r]) < 0.001 ? 1 : 0));
+  }
+  if (!beds.length) return roads.length ? roadIndex : null;
+  const railIndex = new RoadIndex(beds, { margin });
+  return roads.length ? new CombinedIndex([roadIndex, railIndex]) : railIndex;
+}
+
+/**
  * Hiérarchie des profils, par largeur décroissante. Elle n'ordonne plus que le
  * **dessin** : deux chaussées que la donnée dit sans rencontre (aucun nœud
  * partagé, aucun niveau différent — c'est-à-dire une erreur de saisie) doivent
@@ -643,18 +668,15 @@ export const URBAN_EXCLUDED_PROFILES = new Set(['track', 'path', 'cycleway', 'st
 export const URBAN_HIDDEN_SERVICES = new Set(['parking_aisle', 'driveway', 'drive-through', 'alley']);
 
 /**
- * Vrai si l'entité, une fois en ville, n'est pas dessinée : voie piétonne,
- * profil exclu, desserte secondaire, ou tunnel — sous la ville, aucun ne se
- * voit, et leurs portails percent des rues et des immeubles.
- * Exception, jugée par `collectRoadLines` : la courte voie couverte sous un
- * bâtiment, dessinée comme une chaussée ordinaire.
+ * Vrai si l'entité n'est pas dessinée dans l'habitat : voie piétonne, profil
+ * exclu ou desserte secondaire. Les tunnels sont jugés à part, en ville
+ * seulement (`collectRoadLines`, `filterTownRoads`).
  *
  * Fonction pure ; le lieu (`UrbanMask.covers`) est jugé par l'appelant.
  */
 export function hiddenInTown(properties, style) {
   return isPedestrianWay(properties)
     || URBAN_EXCLUDED_PROFILES.has(style.profile)
-    || style.works === WORK_TUNNEL
     || (properties.class === 'service' && URBAN_HIDDEN_SERVICES.has(properties.service));
 }
 
@@ -799,16 +821,16 @@ export function clipToRadius(points, centerX, centerZ, radius) {
  *
  * @param {Object} [roads] Tranche `theme.roads` (profils de chaussée).
  * @param {Object} [options]
- * @param {Object|null} [options.urban] `UrbanMask` : en ville, ce que
- *        `hiddenInTown` écarte n'est pas dessiné. Le lieu est jugé au
- *        **milieu** de la ligne, une fois par entité : un trottoir ne change
- *        pas de nature en cours de route, et sonder chaque sommet coûterait un
- *        lancer de rayon par mètre de trottoir.
+ * @param {Object|null} [options.urban] `UrbanMask` de la ville : le tunnel n'y
+ *        est écarté que s'il ne passe pas sous un bâtiment.
+ * @param {Object|null} [options.roadUrban] `UrbanMask` de la voirie, villages
+ *        compris : `filterTownRoads` y retire les voies écartées par leur nature.
  * @returns {Array<{profile:string, halfWidth:number, points:Array}>}
  */
 export function collectRoadLines(...args) { return finishGeneration(collectRoadLinesSteps(...args)); }
 
-export function* collectRoadLinesSteps(source, tiles, frame, roads = defaultTheme.roads, { urban = null, buildingsSteps = null } = {}) {
+export function* collectRoadLinesSteps(rawSource, tiles, frame, roads = defaultTheme.roads, { urban = null, roadUrban = null, buildingsSteps = null } = {}) {
+  const source = filterTownRoads(rawSource, { urban: roadUrban, profiles: roads.profiles, frame });
   const { origin, scale, zoom } = frame;
   const lines = [];
   // Voies couvertes courtes, jugées une fois les emprises lues.
@@ -817,7 +839,7 @@ export function* collectRoadLinesSteps(source, tiles, frame, roads = defaultThem
   yield* visitFeatures(source, 'transportation', tiles, (geometry, properties) => {
     const style = roadStyleFor(properties, roads.profiles);
     if (!style) return;
-    const notInTown = urban?.any && hiddenInTown(properties, style);
+    const underTown = urban?.any && style.works === WORK_TUNNEL;
 
     for (const line of roadLines(geometry)) {
       if (!Array.isArray(line) || line.length < 2) continue;
@@ -833,10 +855,10 @@ export function* collectRoadLinesSteps(source, tiles, frame, roads = defaultThem
       if (points.length < 2) continue;
       const middle = buildingsSteps && style.works === WORK_TUNNEL ? passageMiddle(points) : null;
       let hidden = false;
-      if (notInTown) {
+      if (underTown) {
         const mid = points[Math.floor(points.length / 2)];
         hidden = urban.covers(mid.x, mid.z);
-        if (hidden && (!middle || hiddenInTown(properties, { ...style, works: undefined }))) continue;
+        if (hidden && !middle) continue;
       }
       const entry = {
         profile: style.profile,
@@ -1290,9 +1312,11 @@ function pickPlatform(index, hits, follows, y) {
  *        Une travée s'y pose sans garde : elle ne descend pas
  *        dessous, mais rien ne la relève au-dessus. Absente, les travées
  *        restent exactement tendues entre leurs appuis.
- * @param {Object|null} [options.urban] `UrbanMask` : en ville, les voies
- *        piétonnes ne sont pas dessinées et les voies redondantes sont
- *        absorbées. Absent, le réseau est celui de la campagne.
+ * @param {Object|null} [options.urban] `UrbanMask` de la ville : les voies
+ *        redondantes y sont absorbées et les tunnels écartés.
+ * @param {Object|null} [options.roadUrban] `UrbanMask` de la voirie : les voies
+ *        piétonnes et chemins n'y sont pas dessinés. Absents, le réseau est
+ *        celui de la campagne.
  *
  * Les carrefours sortent d'ici avec les tronçons (ils viennent du même graphe).
  *
@@ -1396,15 +1420,16 @@ export function* collectRoadSegmentsSteps(
   sampleElevation,
   radius = ROAD_RADIUS_M,
   roads = defaultTheme.roads,
-  { floorAt = null, urban = null, continuity = null, railwaySegments = [], bench = 0, tunnelTheme = defaultTheme, memo = new RoadGraphMemo() } = {}
+  { floorAt = null, urban = null, roadUrban = null, continuity = null, railwaySegments = [], bench = 0, tunnelTheme = defaultTheme, memo = new RoadGraphMemo() } = {}
 ) {
   const out = [];
   const bands = new Map();
   let anyWorks = false; // vrai dès qu'un tronçon porte un ouvrage
-  const read = [source, tiles, frame, roads, urban];
+  const read = [source, tiles, frame, roads, urban, roadUrban];
   const { chains, junctions } = yield* memo.graphSteps(read, function* () {
     let lines = yield* collectRoadLinesSteps(source, tiles, frame, roads, {
       urban,
+      roadUrban,
       buildingsSteps: () => memo.tunnelBuildingsSteps(read, () => collectTunnelBuildingsSteps(source, tiles, frame)),
     });
     // L'absorption se pose ici, sur les lignes, et pas plus tard : ce qui n'est
@@ -1649,7 +1674,7 @@ export class RoadNetwork {
    */
   rebuild(...args) { return finishGeneration(this.rebuildSteps(...args)); }
 
-  *rebuildSteps(source, tiles, here, { urban = null, railwaySegments = [], groundKindAt = null } = {}) {
+  *rebuildSteps(source, tiles, here, { urban = null, roadUrban = null, railwaySegments = [], groundKindAt = null } = {}) {
     if (this.disposed || !this.bubble?.frame || !source) return false;
 
     const { bubble } = this;
@@ -1668,7 +1693,7 @@ export class RoadNetwork {
       sampleElevation,
       this._radius(),
       this.theme.roads,
-      { urban, continuity: this._continuity, railwaySegments, bench: bubble.cutBenchM, tunnelTheme: this.theme, memo: this._graphMemo }
+      { urban, roadUrban, continuity: this._continuity, railwaySegments, bench: bubble.cutBenchM, tunnelTheme: this.theme, memo: this._graphMemo }
     );
     // La marge doit couvrir toute la portée du déblai, raccord compris ;
     // laissée à sa valeur par défaut, l'entaille finirait en marche verticale.
@@ -1684,8 +1709,10 @@ export class RoadNetwork {
       vaults: collected.flatMap(s => s.tunnelStructures?.filter(t => t.cover) ?? []),
     });
     const finalElevation = (x, z) => {
-      const earth = earthworks.sample(x, z, sampleElevation(x, z) / bubble.verticalScale);
-      let ground = earth.elevation;
+      const natural = sampleElevation(x, z) / bubble.verticalScale;
+      const earth = earthworks.sample(x, z, natural);
+      let ground = earth.elevation, over = Infinity;
+      const top = earthworks.vaultTopAt(x, z);
       const hit = terrainIndex.query(x, z, bubble.cutBenchM + ROAD_CUT_BLEND_M);
       const deck = hit && terrainIndex.deckAt(hit);
       if (deck != null) {
@@ -1693,9 +1720,10 @@ export class RoadNetwork {
         const share = fills ? fills[hit.row] + (fills[Math.min(fills.length - 1, hit.row + 1)] - fills[hit.row]) * hit.t : 0;
         if (share) ground += (fillElevationAt(ground, deck / bubble.verticalScale, hit.distance, hit.segment.halfWidth, bubble.cutBenchM) - ground) * share;
         ground = cutElevationAt(ground, deck / bubble.verticalScale, hit.distance, hit.segment.halfWidth, bubble.cutBenchM);
+        if (deck / bubble.verticalScale >= top) over = ground;
       }
       if (earth.supported) ground = Math.max(ground, earth.elevation);
-      ground = Math.max(ground, earthworks.floorAt(x, z, sampleElevation(x, z) / bubble.verticalScale));
+      ground = Math.max(ground, earthworks.floorAt(x, z, natural, over, top));
       return ground * bubble.verticalScale;
     };
     for (const segment of collected) {
@@ -1826,8 +1854,9 @@ export class RoadNetwork {
     this.crossings = junctionsDrawn;
     this.markings = markings;
     // L'emprise entaillée, c'est la chaussée entière : les rubans et les dalles
-    // de carrefour, qui débordent d'eux.
-    this.bubble.setRoadCut(segments > 0 ? index : null, areas, earthworks);
+    // de carrefour, qui débordent d'eux. La voie ferrée s'y ajoute dans le même
+    // appel : un second remettrait toute la bulle proche en reconstruction.
+    this.bubble.setRoadCut(cutIndexFor(segments > 0 ? collected : [], index, railwaySegments, bubble.cutBenchM + ROAD_CUT_BLEND_M), areas, earthworks);
     this.transportCrossings = crossings;
     this.earthworks = earthworks;
     // Tous les profils sont visités, y compris ceux sans géométrie cette fois : leur ancien maillage doit disparaître.

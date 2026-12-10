@@ -89,6 +89,29 @@ test('un ravin plus large que son pont est comblé des deux côtés, au-delà de
   assert.ok(grade(s) < 0.15, `pente ${grade(s)}`);
 });
 
+test('l’accès d’un pont qui entre dans un tunnel ne descend pas au fond du ravin', () => {
+  // Plateau à 40 m, puis flanc et lit d'un ravin sous un pont qui aboutit au
+  // portail d'un tunnel : aucune rive au sol en face.
+  const works = new Uint8Array(121).fill(0);
+  for (let r = 50; r <= 66; r++) works[r] = 1;
+  for (let r = 67; r <= 120; r++) works[r] = 2;
+  const s = line((x) => (x < 230 ? 40 : x < 250 ? 40 - (x - 230) * 1.5 : 10), { works });
+  grade1([s]);
+  assert.ok(s.platform[49] > 35, `culée : ${s.platform[49]}`);
+});
+
+test('le lit sous un long pont ne tire pas ses accès au fond', () => {
+  // Gorge de 30 m entre deux rives à des cotes différentes ; le MNT lissé
+  // la fait commencer avant les culées.
+  const works = new Uint8Array(121).fill(0);
+  for (let r = 40; r <= 80; r++) works[r] = 1;
+  const gorge = (x) => (x < 300 ? 6 : 0) - 30 * Math.cos((Math.min(1, Math.abs(x - 300) / 120) * Math.PI) / 2) ** 2;
+  const s = line(gorge, { works });
+  grade1([s]);
+  assert.ok(s.platform[39] > 5.5, `rive ouest : ${s.platform[39]}`);
+  assert.ok(s.platform[81] > -0.5, `rive est : ${s.platform[81]}`);
+});
+
 test('une route qui descend en pente douce vers un pont bas n’est pas relevée', () => {
   const works = new Uint8Array(121).fill(0);
   for (let r = 58; r <= 62; r++) works[r] = 1;

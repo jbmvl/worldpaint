@@ -2040,12 +2040,39 @@ export function knownCoverage(minX, minZ, maxX, maxZ, anchor, radius, samples = 
  * Route et voie ferrée sont deux réseaux distincts, mais l'herbe, les
  * cultures, les jardins et le mobilier n'ont qu'une question à poser : « suis-je
  * dans une emprise, laquelle qu'elle soit ? ». `CombinedIndex` répond au même
- * contrat (`covers`, `query`, `mayCover`) que `RoadIndex`.
+ * contrat (`covers`, `query`, `collect`, `mayCover`) que `RoadIndex`.
  */
 export class CombinedIndex {
   /** @param {Array<Object|null|undefined>} indexes */
   constructor(indexes) {
     this.indexes = (indexes || []).filter(Boolean);
+    this.found = {
+      segments: [],
+      rows: new Int32Array(32),
+      ts: new Float64Array(32),
+      distances: new Float64Array(32),
+      decks: new Float64Array(32),
+    };
+  }
+
+  /** `RoadIndex.collect` sur toutes les emprises, réunies dans `this.found`, sans ordre. */
+  collect(x, z, margin = 0) {
+    const into = this.found;
+    let count = 0;
+    for (const index of this.indexes) {
+      const n = typeof index.collect === 'function' ? index.collect(x, z, margin) : 0;
+      if (n === 0) continue;
+      while (count + n > into.rows.length) growHits(into);
+      const from = index.found;
+      for (let i = 0; i < n; i++, count++) {
+        into.segments[count] = from.segments[i];
+        into.rows[count] = from.rows[i];
+        into.ts[count] = from.ts[i];
+        into.distances[count] = from.distances[i];
+        into.decks[count] = from.decks[i];
+      }
+    }
+    return count;
   }
 
   /** Vrai si le point tombe dans l'une des emprises, marge comprise. */

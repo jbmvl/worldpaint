@@ -68,8 +68,7 @@ const terrain = {
    * limite suit la courbe de niveau. Albédo un peu sous le blanc : le ton du
    * rendu monte au-dessus de 1 en plein soleil.
    */
-  snow: { lineM: 675, fadeM: 75, noise: 0, steep: [0.35, 0.55], strength: 1, albedo: [0.62, 0.65, 0.7], depthM: 0.6, pathShare: 0.8,
-    banks: { minShare: 0.5, fadeShare: 0.25, height: [0.5, 0.9], width: [1, 1.5], taperM: 4 } },
+  snow: { lineM: 675, fadeM: 75, noise: 0, steep: [0.35, 0.55], strength: 1, albedo: [0.62, 0.65, 0.7], depthM: 0.6, pathShare: 0.8, layerM: 0.5, layerRiseM: 600 },
   ice: { albedo: [0.36, 0.43, 0.5], sheen: 0.18, snowDust: 0.55 },
 };
 

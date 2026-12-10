@@ -1,8 +1,8 @@
 /* Franchissements complets : topologie, profils et terrain partagé, sans WebGL. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectRoadSegments } from '../src/layers/roadNetwork.js';
-import { collectCrossingRails, stitchBridgeAccesses } from '../src/layers/transportCrossings.js';
+import { collectRoadSegments, cutIndexFor } from '../src/layers/roadNetwork.js';
+import { collectCrossingRails, resolveTransportCrossings, stitchBridgeAccesses } from '../src/layers/transportCrossings.js';
 import { TransportEarthworks } from '../src/terrain/transportEarthworks.js';
 import { createLocalFrame } from '../src/core/tileMath.js';
 import { TerrainBubble } from '../src/terrain/terrainBubble.js';
@@ -166,4 +166,33 @@ test('la tranchée d’un pont ne se propage pas sur le rail qui porte un tunnel
   const tunnel=f.segments.flatMap(s=>s.tunnelStructures??[])[0];
   assert.equal(tunnel.kind,'underpass');
   near(tunnel.platform[0],44.5,'un seul dégagement est ménagé, sans cumuler les creux');
+});
+
+test('la voie ferrée entre dans l’index du déblai, remblai hors de sa tranchée', () => {
+  const f = fixture({ rail: true });
+  const roads = new RoadIndex(f.segments, { margin: 11 });
+  assert.equal(cutIndexFor(f.segments, roads, [], 11), roads, 'sans voie, l’index des routes tel quel');
+  assert.equal(cutIndexFor([], roads, [], 11), null);
+  const index = cutIndexFor(f.segments, roads, f.rails, 11);
+  assert.ok(index.indexes.includes(roads), 'l’index des routes est repris, pas reconstruit');
+  const seen = (x, z) => { const n = index.collect(x, z, 11); return index.found.segments.slice(0, n); };
+  const onRoad = f.segments[0].path[0], onRail = f.rails[0].path[Math.floor(f.rails[0].path.length / 2)];
+  assert.ok(seen(onRoad.x, onRoad.z).includes(f.segments[0]), 'la route est trouvée');
+  assert.ok(seen(onRail.x, onRail.z).includes(f.rails[0]), 'la voie ferrée est trouvée');
+  assert.equal(cutIndexFor([], roads, f.rails, 11).segments.includes(f.rails[0]), true, 'sans route, l’index des seules voies');
+  const rail = f.rails[0];
+  const row = (z) => rail.path.reduce((best, p, r) => (Math.abs(p.z - z) < Math.abs(rail.path[best].z - z) ? r : best), 0);
+  assert.equal(rail.earthFill[row(0)], 0, 'la tranchée sous le pont reste aux terrassements des franchissements');
+  assert.equal(rail.earthFill[row(-680)], 1, 'au loin, la voie porte son remblai');
+});
+
+test('une voie qui passe par le nœud de la culée forme un carrefour, pas un passage inférieur', () => {
+  // Un giratoire où aboutit le pont : son anneau touche le premier point du tablier.
+  const line = (points, height, works) => ({ paved: true, halfWidth: 3, profile: 'major',
+    path: points.map((p, i) => ({ ...p, distance: i * 5 })),
+    platform: new Float32Array(points.length).fill(height), works: Uint8Array.from(works), levels: new Int8Array(points.length) });
+  const ring = line(Array.from({ length: 9 }, (_, i) => ({ x: (i - 4) * 5, z: 0 })), 50, new Array(9).fill(0));
+  const bridge = line(Array.from({ length: 13 }, (_, i) => ({ x: 0, z: i * 5 })), 52, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0]);
+  resolveTransportCrossings([ring, bridge]);
+  assert.deepEqual([...ring.platform], new Array(9).fill(50));
 });

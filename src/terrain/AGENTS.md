@@ -13,7 +13,7 @@
 | `canopyRise.js` | le couvert relevé au loin : la hauteur moutonneuse qu'un bois prend au-delà de quelques centaines de mètres, lue par le sol et par les arbres qui s'y plantent |
 | `lowPolyGrain.js` | le grain low poly géométrique du sol (bruit, fondu de distance, bosse le long de la normale) — câblé par matière dans `terrainMaterial.js`, réglages dans `SURFACE_LOOK` |
 | `transportEarthworks.js` | remblais doux et tranchées des franchissements, dans le terrain commun ; butte au-dessus des voûtes à nu, plancher du déblai derrière les portails |
-| `roadCut.js` | l'entaille du terrain sous une chaussée, et son remblai en terre |
+| `roadCut.js` | l'entaille du terrain sous une chaussée ou une voie ferrée, et son remblai en terre |
 | `waterRelief.js` | niveaux des lacs, profil des rivières et raccord terrestre des berges |
 | `waterLips.js` | la marche d'une retenue (lac à indice d'ouvrage) : où court son barrage |
 | `roofCut.js` | le sol rendu sous une emprise de bâtiment dont le MNT a gardé le toit |

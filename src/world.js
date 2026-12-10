@@ -778,7 +778,10 @@ export class World {
   advance(delta, at) {
     this.composer.advance(delta, at);
     // Animée en temps réel écoulé, contrairement à `updateSky` qui ne connaît qu'une date.
-    this.environment?.advance(delta, at, (x, z) => this.composer.groundElevationAt(x, z));
+    // Sous une voûte, ni pluie ni neige : la boîte de précipitations ne connaît pas les toits.
+    const vault = at ? tunnelAt(this.composer.roads?.roadSegments, at.x, at.z, at.y) : null;
+    const sheltered = !!vault && at.y > vault.floor - 1 && at.y < vault.roof;
+    this.environment?.advance(delta, at, (x, z) => this.composer.groundElevationAt(x, z), sheltered);
     this._followFar(delta);
   }
 

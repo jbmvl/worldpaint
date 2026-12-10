@@ -2,6 +2,8 @@
  * Retire la marge de duplication des tuiles avant la construction du décor.
  * Le découpage garde les portions de chaque côté, jamais une seule copie
  * choisie par identifiant : une entité peut traverser plusieurs tuiles.
+ * Coupée au bord exact de sa tuile, une géométrie se recoud bord à bord avec celle
+ * de la tuile voisine (`layers/tileEntities.js`).
  */
 
 function segment(a, b, bounds) {

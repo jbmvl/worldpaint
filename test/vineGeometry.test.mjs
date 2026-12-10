@@ -34,3 +34,42 @@ test('un cep ne dépend que de sa place au sol', () => {
   assert.deepEqual(foliageView(a).positions, foliageView(b).positions);
   assert.ok(Math.max(...foliageView(a).positions.filter((_, i) => i % 3 === 1)) < 1.2, 'taillé bas, sous le fil haut');
 });
+
+const longPath = [{ x: 0, z: 0 }, { x: 200, z: 0 }];
+const leafyRow = (stride, start = 0) => {
+  const b = createFoliageBuffer();
+  const lobes = appendFoliageRow(b, {
+    frame, path: longPath, foliage: style.foliage, salt: style.salt, sampleElevation: () => 0,
+    profile: furnitureSpecsFor(defaultTheme.furniture.colors).profiles.vineRow, start, stride,
+  });
+  return { lobes, view: foliageView(b) };
+};
+
+test('LOD de la vigne : un pas de 1 rend exactement le rang plein', () => {
+  const full = leafyRow(null);
+  const same = leafyRow(() => 1);
+  assert.equal(same.lobes.length, full.lobes.length);
+  assert.deepEqual(same.view.positions, full.view.positions);
+});
+
+test('LOD de la vigne : au pas 4, seuls les indices multiples de 4 sont gardés, hors des bouts', () => {
+  for (const start of [0, -37.3]) {
+    const { lobes } = leafyRow(() => 4, start);
+    const far = lobes.filter((c) => c.edge >= style.foliage.lengthM * 1.4 * 4);
+    assert.ok(far.length > 20);
+    assert.ok(far.every((c) => c.index % 4 === 0));
+    assert.ok(lobes.length < leafyRow(null, start).lobes.length / 2);
+  }
+});
+
+test('LOD de la vigne : un lobe allongé ne dépasse pas le bout du tracé', () => {
+  const { view } = leafyRow(() => 4);
+  let min = Infinity;
+  let max = -Infinity;
+  for (let i = 0; i < view.positions.length; i += 3) {
+    min = Math.min(min, view.positions[i]);
+    max = Math.max(max, view.positions[i]);
+  }
+  const slack = style.foliage.lengthM * 1.4;
+  assert.ok(min >= -slack && max <= 200 + slack, `${min} .. ${max}`);
+});

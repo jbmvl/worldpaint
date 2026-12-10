@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Reviews the diff against AGENTS.md, CONTRIBUTING.md and the directory AGENTS.md files. Use ONLY when the author explicitly asks for a review. Does not edit code.
+description: Reviews the diff against AGENTS.md, CONTRIBUTING.md and the directory AGENTS.md files. Use ONLY when the author explicitly asks for a review. Runs on Opus — never call it from a session that already runs on Opus: do the review in that session instead. Does not edit code.
 tools: Read, Grep, Glob, Bash
 model: opus
 effort: medium

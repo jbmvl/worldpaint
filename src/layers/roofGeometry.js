@@ -18,7 +18,10 @@
  * suivent le même repère, rangées le long des pans.
  *
  * La neige des toits (`roofSnowColor`) se mêle à la couleur de sommet des pans
- * selon leur pente ; la part vient du sol, à l'altitude du bâtiment.
+ * selon leur pente ; la part vient du sol, à l'altitude du bâtiment. Elle a
+ * une épaisseur (`roofSnowLift`) : tout le toit monte d'un même cran, pour ne
+ * pas fendre la jointure de deux pans, et une bande blanche ferme le pourtour
+ * entre l'ancien bord et le nouveau.
  *
  * Fonctions pures, sommets en mètres locaux.
  */
@@ -119,10 +122,34 @@ const smoothstep = (a, b, v) => {
  * @param {{albedo:number[], steep:number[]}|null} snow Tranche `theme.roofs.snow`.
  */
 export function roofSnowColor(color, share, normalY, snow) {
-  if (!snow || share <= 0) return color;
-  const t = share * (1 - smoothstep(snow.steep[0], snow.steep[1], 1 - Math.abs(normalY)));
+  const t = roofSnowWeight(share, normalY, snow);
   if (t <= 0) return color;
   return color.map((c, i) => c + (snow.albedo[i] - c) * t);
+}
+
+function roofSnowWeight(share, normalY, snow) {
+  if (!snow || share <= 0) return 0;
+  return share * (1 - smoothstep(snow.steep[0], snow.steep[1], 1 - Math.abs(normalY)));
+}
+
+/**
+ * Épaisseur de la neige sur un toit, en mètres : `depthM` pondéré comme
+ * la couleur des pans. Nulle sur un toit à la Mansart, dont les brisis raides
+ * n'en portent pas.
+ * @param {Object|null} box `orientedBox` de l'empreinte.
+ * @param {string} shape
+ * @param {number} share Part de neige du bâtiment.
+ * @param {number} depthM Épaisseur de la couche à la cote du toit (`snowLayerAt`).
+ * @param {{steep:number[]}|null} snow Tranche `theme.roofs.snow`.
+ */
+export function roofSnowLift(box, shape, share, depthM, snow, roofs = defaultTheme.roofs) {
+  if (!snow || depthM <= 0 || share <= 0 || shape === 'mansard') return 0;
+  let normalY = 1;
+  if (shape !== 'flat' && box) {
+    const rise = roofRise(box.short, roofs);
+    normalY = box.short / Math.hypot(rise, box.short || 0.01);
+  }
+  return depthM * roofSnowWeight(share, normalY, snow);
 }
 
 /** Hauteur du comble d'un toit posé sur une demi-largeur donnée. */
@@ -188,19 +215,66 @@ function clipHalfPlane(polygon, side) {
 }
 
 /**
+ * Pousse un triangle dans `out`, enroulé pour que sa normale regarde du côté
+ * de `facing` ; un triangle dégénéré est écarté.
+ */
+function facingPush(out) {
+  return (a, b, c, facing) => {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy;
+    let ny = uz * vx - ux * vz;
+    let nz = ux * vy - uy * vx;
+    const length = Math.hypot(nx, ny, nz);
+    if (length < 1e-9) return;
+    const sign = nx * facing[0] + ny * facing[1] + nz * facing[2] < 0 ? -1 : 1;
+    nx *= sign / length;
+    ny *= sign / length;
+    nz *= sign / length;
+    const [p0, p1, p2] = sign < 0 ? [a, c, b] : [a, b, c];
+    for (const p of [p0, p1, p2]) out.positions.push(p[0], p[1], p[2]);
+    for (let i = 0; i < 3; i++) out.normals.push(nx, ny, nz);
+  };
+}
+
+/**
+ * La bande de neige au pourtour d'un toit plat monté de `lift` : un panneau
+ * vertical par mur, de `height` à `height + lift`, tourné vers l'extérieur.
+ * @param {Array<{x:number, z:number}>} ring
+ * @returns {{positions:number[], normals:number[]}}
+ */
+export function flatRoofSnowBand(ring, height, lift) {
+  const out = { positions: [], normals: [] };
+  if (!(lift > 0) || !Array.isArray(ring) || ring.length < 3) return out;
+  const push = facingPush(out);
+  const orientation = signedRingArea(ring) < 0 ? -1 : 1;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    const outward = [orientation * (b.z - a.z), 0, -orientation * (b.x - a.x)];
+    push([a.x, height, a.z], [b.x, height, b.z], [b.x, height + lift, b.z], outward);
+    push([a.x, height, a.z], [b.x, height + lift, b.z], [a.x, height + lift, a.z], outward);
+  }
+  return out;
+}
+
+/**
  * Triangles d'un comble posé sur l'empreinte réelle. Rend une liste plate de
  * sommets `[x, y, z]` groupés par trois avec leurs normales : les pans, puis
- * les panneaux verticaux qui ferment le comble au-dessus des murs.
+ * les panneaux verticaux qui ferment le comble au-dessus des murs. Avec
+ * `lift`, les pans montent d'autant et la bande de neige qui ferme le
+ * pourtour vient en dernier, à partir du sommet `snowFrom`.
  *
  * @param {Array<{x:number, z:number}>} ring Anneau des murs.
  * @param {Array<number[]>} faces Triangulation de l'anneau, indices par trois.
  * @param {Object} box    Résultat d'`orientedBox` sur ce même anneau.
  * @param {number} eaves  Altitude de l'égout (le haut des murs).
  * @param {string} shape  `gable`, `hip`, `pyramid`, `mansard` (avec `roofs.mansard`) ou `flat`.
- * @returns {{positions:number[], normals:number[]}}
+ * @param {number} [lift] Épaisseur de neige (`roofSnowLift`).
+ * @returns {{positions:number[], normals:number[], snowFrom:number}}
  */
-export function roofTriangles(ring, faces, box, eaves, shape, roofs = defaultTheme.roofs) {
-  const out = { positions: [], normals: [] };
+export function roofTriangles(ring, faces, box, eaves, shape, roofs = defaultTheme.roofs, lift = 0) {
+  const out = { positions: [], normals: [], snowFrom: 0 };
   if (!box || !Array.isArray(ring) || ring.length < 3 || !Array.isArray(faces) || shape === 'flat') return out;
 
   const rise = roofRise(box.short, roofs);
@@ -215,24 +289,8 @@ export function roofTriangles(ring, faces, box, eaves, shape, roofs = defaultThe
     return eaves + rise * Math.max(0, least);
   };
 
-  // Enroulement choisi pour que la normale regarde du côté de `facing`.
-  const push = (a, b, c, facing) => {
-    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
-    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-    let nx = uy * vz - uz * vy;
-    let ny = uz * vx - ux * vz;
-    let nz = ux * vy - uy * vx;
-    const length = Math.hypot(nx, ny, nz);
-    // Morceau dégénéré : découpe tombée sur un sommet, pignon qui s'annule.
-    if (length < 1e-9) return;
-    const sign = nx * facing[0] + ny * facing[1] + nz * facing[2] < 0 ? -1 : 1;
-    nx *= sign / length;
-    ny *= sign / length;
-    nz *= sign / length;
-    const [p0, p1, p2] = sign < 0 ? [a, c, b] : [a, b, c];
-    for (const p of [p0, p1, p2]) out.positions.push(p[0], p[1], p[2]);
-    for (let i = 0; i < 3; i++) out.normals.push(nx, ny, nz);
-  };
+  const push = facingPush(out);
+
 
   // Pans : chaque triangle de l'empreinte, restreint à la zone où un plan est
   // le plus bas — là, le toit est ce plan, et le morceau reste plan.
@@ -247,7 +305,7 @@ export function roofTriangles(ring, faces, box, eaves, shape, roofs = defaultThe
         piece = clipHalfPlane(piece, (p) => share(plane, p) - share(other, p));
       }
       if (piece.length < 3) continue;
-      const lifted = piece.map((p) => [p.x, eaves + rise * Math.max(0, share(plane, p)), p.z]);
+      const lifted = piece.map((p) => [p.x, eaves + rise * Math.max(0, share(plane, p)) + lift, p.z]);
       for (let i = 1; i < lifted.length - 1; i++) push(lifted[0], lifted[i], lifted[i + 1], up);
     }
   }
@@ -255,6 +313,7 @@ export function roofTriangles(ring, faces, box, eaves, shape, roofs = defaultThe
   // Pignons : le long d'un mur, la hauteur du toit est affine par morceaux ;
   // l'arête est coupée partout où deux plans échangent leur rang.
   const orientation = signedRingArea(ring) < 0 ? -1 : 1;
+  const bands = [];
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i];
     const b = ring[(i + 1) % ring.length];
@@ -277,10 +336,18 @@ export function roofTriangles(ring, faces, box, eaves, shape, roofs = defaultThe
         push(previous.foot, current.foot, current.head, outward);
         push(previous.foot, current.head, previous.head, outward);
       }
+      if (previous && lift > 0) bands.push([previous.head, current.head, outward]);
       previous = current;
     }
   }
 
+  out.snowFrom = out.positions.length / 3;
+  for (const [a, b, outward] of bands) {
+    const a1 = [a[0], a[1] + lift, a[2]];
+    const b1 = [b[0], b[1] + lift, b[2]];
+    push(a, b, b1, outward);
+    push(a, b1, a1, outward);
+  }
   return out;
 }
 
