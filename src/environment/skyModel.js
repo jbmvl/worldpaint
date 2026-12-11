@@ -133,6 +133,8 @@ const NIGHT_LIGHT = { sun: 0.3, ambient: 0.55 };
 const NOON_LIGHT = { sun: 1.75, ambient: 1.2 };
 /** Nuit américaine : éclairage de nuit relevé, pour qui veut voir le décor plutôt que la nuit. */
 const DAY_FOR_NIGHT_LIGHT = { sun: 0.85, ambient: 0.62 };
+/** Jour assombri : plafond de l'éclairage de jour, pour qui veut une scène sombre en plein jour. */
+const DUSK_FOR_DAY_LIGHT = { sun: 1.0, ambient: 0.75 };
 /** Part de l'adaptation du ciel reprise par l'éclairage du relief, et son plafond. */
 const LIGHT_ADAPT_EXPONENT = 0.5;
 const LIGHT_ADAPT_MAX = 2.5;
@@ -148,13 +150,16 @@ const LIGHT_ADAPT_MAX = 2.5;
  *
  * `dayForNight` (0 à 1) relève l'éclairage de nuit pleine vers
  * `DAY_FOR_NIGHT_LIGHT` sans rien changer de jour : la nuit américaine.
+ * `duskForDay` (0 à 1) en est le miroir : il plafonne l'éclairage de jour à
+ * `DUSK_FOR_DAY_LIGHT` sans rien changer de nuit, jamais en l'éclaircissant.
  *
  * @param {number} sunY
  * @param {number} [dayForNight]
+ * @param {number} [duskForDay]
  * @returns {{sun:number, ambient:number, warmth:number, night:boolean, nightBlend:number}}
  *          `nightBlend` va de 0 (soleil levé) à 1 (nuit pleine).
  */
-export function lightingFor(sunY, dayForNight = 0) {
+export function lightingFor(sunY, dayForNight = 0, duskForDay = 0) {
   const elevation = Math.max(sunY, 0);
   const daylight = Math.min(1, elevation * 3);
   const nightBlend = smoothstep(0, NIGHT_SUN_Y, sunY);
@@ -164,9 +169,12 @@ export function lightingFor(sunY, dayForNight = 0) {
   const d = clamp01(Number(dayForNight) || 0);
   const nightSun = mix(NIGHT_LIGHT.sun, DAY_FOR_NIGHT_LIGHT.sun, d);
   const nightAmbient = mix(NIGHT_LIGHT.ambient, DAY_FOR_NIGHT_LIGHT.ambient, d);
+  const dim = clamp01(Number(duskForDay) || 0);
+  const daySun = Math.min(NOON_LIGHT.sun, (0.25 + daylight * 1.5) * adapt);
+  const dayAmbient = Math.min(NOON_LIGHT.ambient, (0.5 + daylight * 0.7) * adapt);
   return {
-    sun: mix(Math.min(NOON_LIGHT.sun, (0.25 + daylight * 1.5) * adapt), nightSun, nightBlend),
-    ambient: mix(Math.min(NOON_LIGHT.ambient, (0.5 + daylight * 0.7) * adapt), nightAmbient, nightBlend),
+    sun: mix(mix(daySun, Math.min(daySun, DUSK_FOR_DAY_LIGHT.sun), dim), nightSun, nightBlend),
+    ambient: mix(mix(dayAmbient, Math.min(dayAmbient, DUSK_FOR_DAY_LIGHT.ambient), dim), nightAmbient, nightBlend),
     // 1 au ras de l'horizon, 0 quand le soleil est haut.
     warmth: 1 - Math.min(1, elevation * 2.5),
     night: sunY <= NIGHT_SUN_Y,
@@ -209,4 +217,24 @@ export function liftNightColor(rgb, targetLuminance, amount) {
   const gain = lum > 1e-6 ? targetLuminance / lum : 0;
   const lifted = lum > 1e-6 ? rgb.map((c) => c * gain) : [targetLuminance, targetLuminance, targetLuminance];
   return rgb.map((c, i) => mix(c, lifted[i], a));
+}
+
+/** Luminance linéaire visée par le jour assombri, lue à l'horizon : celle d'un soleil à quelques degrés. */
+export const DUSK_FOR_DAY_HORIZON_LUMINANCE = 0.4;
+
+/**
+ * Miroir de `liftNightColor` pour le jour : facteur à appliquer au gain du
+ * ciel pour que l'horizon (linéaire) descende jusqu'à `targetLuminance`, en
+ * gardant sa teinte. Jamais éclairci : un ciel déjà assez sombre (crépuscule,
+ * nuit) rend 1.
+ *
+ * @param {number} horizonLuminance Luminance linéaire de l'horizon, gain compris.
+ * @param {number} targetLuminance
+ * @param {number} amount De 0 (rien) à 1 (cible atteinte).
+ * @returns {number} Facteur entre 0 et 1.
+ */
+export function duskSkyFactor(horizonLuminance, targetLuminance, amount) {
+  const a = clamp01(Number(amount) || 0);
+  if (a === 0 || !(horizonLuminance > targetLuminance)) return 1;
+  return mix(1, targetLuminance / horizonLuminance, a);
 }

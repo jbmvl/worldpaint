@@ -83,6 +83,6 @@ const speciesLooks = new WeakMap();
 function speciesLook(entry) {
   if (!entry?.planted) return null;
   let look = speciesLooks.get(entry);
-  if (!look) speciesLooks.set(entry, (look = { variants: [entry.variants[0]], height: entry.planted.height, aspect: entry.planted.aspect }));
+  if (!look) speciesLooks.set(entry, (look = { variants: [entry.variants[0]], height: entry.heightM ? (entry.heightM[0] + entry.heightM[1]) / 2 : entry.planted.height, aspect: entry.planted.aspect }));
   return look;
 }

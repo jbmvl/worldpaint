@@ -15,15 +15,14 @@
 import { randomAt } from '../../core/groundSeed.js';
 
 const FACADE_SALT = 1651;
-const CORNER_SALT = 1653;
 const SPAN_SALT = 1657;
 const MOTIF_SALT = 1659;
 const COLOR_SALT = 1661;
 
 /** Écart des ampoules au mur, longueur et flèche d'un feston, en mètres. */
 const WALL_GAP_M = 0.2;
-const FESTOON_M = 1.8;
-const FESTOON_SAG_M = 0.18;
+const FESTOON_M = 2.2;
+const FESTOON_SAG_M = 0.42;
 const WIRE_M = 0.025;
 /** Portées d'une traversée, hauteur libre sous elle, et écart minimal entre deux, en mètres. */
 const SPAN_MIN_M = 4;
@@ -232,10 +231,6 @@ export function buildChristmasGarlands(layer, buffer, facades, roadIndex, here, 
     const first = Math.floor(randomAt(frame, x, z, COLOR_SALT) * colors.length);
     const style = { pitch: 0.32, size: 0.065, colors, wireColor, first };
     festoon(buffer, onFacade(f, 0, f.y), onFacade(f, 1, f.y), { ...style, sag: FESTOON_SAG_M });
-    // Certaines maisons descendent aussi la guirlande aux deux angles.
-    if (randomAt(frame, x, z, CORNER_SALT) < rule.cornerShare) {
-      for (const t of [0, 1]) festoon(buffer, onFacade(f, t, f.y), onFacade(f, t, f.floor + 0.4), { ...style, sag: 0 });
-    }
     out.facades++;
   }
 

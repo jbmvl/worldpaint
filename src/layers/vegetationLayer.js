@@ -512,12 +512,17 @@ export function forestComposition(trees, theme = defaultTheme) {
   const parts = sharesFor(words);
   const stands = new Map(theme.forests.map((type) => [type.name, type]));
   const byWord = new Map();
+  // Le peuplement donne la structure ; la hauteur est celle de l'essence quand elle en déclare une.
+  const standOf = (word, type) => {
+    const range = species[word].heightM;
+    return range ? { ...type, minHeight: range[0], maxHeight: range[1] } : type;
+  };
   for (const [word, share] of parts) {
     const type = stands.get(species[word].stand) ?? theme.forests[0];
     const companions = parts
       .filter(([other]) => other !== word)
-      .map(([other, part]) => [{ word: other, dominant: word, type, variants: species[other].variants }, part / (1 - share)]);
-    byWord.set(word, { word, dominant: word, type, variants: species[word].variants, companions });
+      .map(([other, part]) => [{ word: other, dominant: word, type: standOf(other, type), variants: species[other].variants }, part / (1 - share)]);
+    byWord.set(word, { word, dominant: word, type: standOf(word, type), variants: species[word].variants, companions });
   }
   // Un thème sans essence ne vide pas le bois : lever ici emporterait les couches suivantes.
   if (byWord.size === 0) byWord.set(null, { word: null, dominant: null, type: theme.forests[0], variants: [0], companions: [] });

@@ -56,3 +56,35 @@ test('un long pont reste pont là où il passe au-dessus d’une autre voie', ()
   assert.equal(grounded.length, 2);
   assert.ok(path[grounded[0].to].distance < 690 && path[grounded[1].from].distance > 710);
 });
+
+test('un fleuve plus large que la corde reste franchi d’une rive à l’autre', () => {
+  // Berges cinq mètres au-dessus d'une eau plate large de trois cents mètres :
+  // aucune corde de deux cents mètres n'y trouve la garde d'un creux.
+  const water = (d) => d >= 550 && d <= 850;
+  const { path, works, upper } = line(1400, 450, 950, (d) => (water(d) ? 87 : 92));
+  const wet = Uint8Array.from(path, (p) => (water(p.distance) ? 1 : 0));
+  assert.deepEqual(groundedBridgeRuns(path, works, upper, upper, SUPPORT), [{ from: 90, to: 190 }]);
+  const grounded = groundedBridgeRuns(path, works, upper, upper, { ...SUPPORT, wet });
+  assert.ok(grounded.every((g) => path[g.to].distance < 550 || path[g.from].distance > 850), JSON.stringify(grounded));
+});
+
+test('un quai bas entre deux creux reste sous le pont', () => {
+  // Deux ravins de quinze mètres, séparés par un replat six mètres sous les culées.
+  const ground = (d) => {
+    if (d >= 500 && d <= 600) return 85;
+    if (d > 600 && d < 680) return 94;
+    if (d >= 680 && d <= 760) return 85;
+    return 100;
+  };
+  const { path, works, upper } = line(1400, 200, 1200, ground);
+  const grounded = groundedBridgeRuns(path, works, upper, upper, SUPPORT);
+  assert.equal(grounded.length, 2);
+  assert.ok(path[grounded[0].to].distance < 500 && path[grounded[1].from].distance > 760, JSON.stringify(grounded));
+});
+
+test('un éperon entre deux ravins revient au sol', () => {
+  const ground = (d) => (Math.abs(d - 550) <= 50 || Math.abs(d - 850) <= 50 ? 85 : 100);
+  const { path, works, upper } = line(1400, 200, 1200, ground);
+  const grounded = groundedBridgeRuns(path, works, upper, upper, SUPPORT);
+  assert.equal(grounded.length, 3);
+});

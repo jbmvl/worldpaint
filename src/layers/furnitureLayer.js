@@ -54,7 +54,7 @@ import { LEVEL_GROUND } from './roadWorks.js';
 import { collectBuiltUpAreas, collectPlaceNames } from './settlement.js';
 import { installSightlineClearing, sightlineCrosses } from '../materials/sightlineClearing.js';
 import { advanceFoliageWind, setFoliageWind } from '../materials/foliageMaterial.js';
-import { installFoliageSnow, snowOnSweptCrest, snowOrigin } from '../terrain/snowCover.js';
+import { installFoliageSnow, snowLiftWeights, snowLook, snowOnSweptCrest, snowOrigin, SNOW_LIFT_ATTRIBUTE } from '../terrain/snowCover.js';
 import { LabelAtlas, pushLabelQuad, labelFontPxForCellHeight, LABEL_PX_PER_M } from '../materials/labelAtlas.js';
 import {
   clipOutsideCorridor,
@@ -137,6 +137,9 @@ import {
 import { buildDomesticFauna } from './furniture/domesticFauna.js';
 import { buildGardenSnowmen } from './furniture/winterFurniture.js';
 import { buildFlamingoColonies, buildOpenPastureFauna } from './furniture/parcelFauna.js';
+
+/** Pierres posées au sol : elles portent la neige comme les houppes (`rockMaterial`). */
+const SNOW_CAPPED_ITEMS = new Set(['rockSmall', 'rockBoulder', 'rockOutcrop']);
 
 /*
  * Ré-exports : le mobilier reste une seule adresse vue de l'extérieur, quelle
@@ -234,6 +237,11 @@ export class FurnitureLayer {
     // Haies et rangs de vigne portent la neige comme les houppes.
     const snow = bubble?.materials?.surfaceUniforms?.snow ?? null;
     installFoliageSnow(this.foliageMaterial, snow);
+    // Les pierres portent une calotte sur leurs faces au ciel, sans la lumière du feuillage.
+    this._snowLayer = snow ? snowLook(theme.terrain?.snow) : null;
+    this.rockMaterial = createFurnitureMaterial(THREE);
+    installFoliageSnow(this.rockMaterial, snow, false, this._snowLayer);
+    this.rockClearingMaterial = null;
     this.foliageClearingMaterial = null;
     if (sightline) {
       this.clearingMaterial = createFurnitureMaterial(THREE);
@@ -252,6 +260,9 @@ export class FurnitureLayer {
       this._foliageWarm.name = 'furniture-foliage-sightline-warmup';
       this._foliageWarm.frustumCulled = false;
       this.group.add(this._foliageWarm);
+      this.rockClearingMaterial = createFurnitureMaterial(THREE);
+      installSightlineClearing(this.rockClearingMaterial, sightline);
+      installFoliageSnow(this.rockClearingMaterial, snow, false, this._snowLayer);
       this._sightSphere = new THREE.Sphere();
     }
     // Matériau à part pour la seule pièce qui tourne — voir son en-tête dans
@@ -457,7 +468,7 @@ export class FurnitureLayer {
     );
     for (const [item, geometry] of Object.entries(stoned)) {
       this.geometries[item]?.dispose();
-      this.geometries[item] = geometry;
+      this.geometries[item] = this._snowCapped(item, geometry);
       const mesh = this.instanced.get(item);
       if (mesh) mesh.geometry = geometry;
     }
@@ -1134,6 +1145,15 @@ export class FurnitureLayer {
     return placed;
   }
 
+  /** Pose sur une pierre les poids qui soulèvent sa calotte de neige (`SNOW_LIFT_ATTRIBUTE`). */
+  _snowCapped(item, geometry) {
+    if (SNOW_CAPPED_ITEMS.has(item) && this._snowLayer?.layerM > 0 && !geometry.attributes[SNOW_LIFT_ATTRIBUTE]) {
+      const weights = snowLiftWeights(geometry.attributes.position.array, geometry.attributes.normal.array);
+      geometry.setAttribute(SNOW_LIFT_ATTRIBUTE, new this.THREE.BufferAttribute(weights, 1));
+    }
+    return geometry;
+  }
+
   /** Une plante de `height` mètres plantée en (x, z) est-elle sous la neige du sol ? */
   snowBuries(x, z, height) {
     const y = this.bubble.surfaceElevationAtLocal(x, z, 0) * this.bubble.verticalScale;
@@ -1211,8 +1231,10 @@ export class FurnitureLayer {
           ? this.rotorMaterial
           : item === 'greenhouse'
             ? this.greenhouseMaterial
-            : this.material;
-      this.geometries[item] ??= createFurnitureGeometries(THREE, this.theme.furniture.colors, [item])[item];
+            : SNOW_CAPPED_ITEMS.has(item)
+              ? this.rockMaterial
+              : this.material;
+      this.geometries[item] ??= this._snowCapped(item, createFurnitureGeometries(THREE, this.theme.furniture.colors, [item])[item]);
       mesh = new THREE.InstancedMesh(this.geometries[item], material, capacity);
       mesh.name = `furniture-${item}`;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -1609,13 +1631,16 @@ export class FurnitureLayer {
     if (!clearing || this.disposed) return;
     for (const mesh of this.group.children) {
       const leafy = mesh.material === this.foliageMaterial || mesh.material === this.foliageClearingMaterial;
-      if (!leafy && mesh.material !== this.material && mesh.material !== clearing) continue;
+      const stony = mesh.material === this.rockMaterial || mesh.material === this.rockClearingMaterial;
+      if (!leafy && !stony && mesh.material !== this.material && mesh.material !== clearing) continue;
       const bounds = mesh.isInstancedMesh ? mesh.boundingSphere : mesh.geometry?.boundingSphere;
       // Sans sphère connue (pas encore dessiné), on garde l'effacement : jamais de mobilier devant le coureur.
       const crossed = !bounds || sightlineCrosses(this.sightline, this._sightSphere.copy(bounds).applyMatrix4(mesh.matrixWorld));
       const wanted = leafy
         ? (crossed ? this.foliageClearingMaterial : this.foliageMaterial)
-        : (crossed ? clearing : this.material);
+        : stony
+          ? (crossed ? this.rockClearingMaterial : this.rockMaterial)
+          : (crossed ? clearing : this.material);
       if (mesh.material !== wanted) mesh.material = wanted;
     }
   }
@@ -1690,6 +1715,8 @@ export class FurnitureLayer {
     this.clearingMaterial?.dispose();
     this.foliageMaterial.dispose();
     this.foliageClearingMaterial?.dispose();
+    this.rockMaterial.dispose();
+    this.rockClearingMaterial?.dispose();
     this._sightWarm?.geometry.dispose();
     this.rotorMaterial.dispose();
     this.greenhouseMaterial.dispose();

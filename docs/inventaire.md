@@ -1116,7 +1116,7 @@ Posés seulement quand le thème les règle (`theme.furniture.snowmen` et
 - **Guirlandes de façade** (`furniture/christmasGarlands.js`, réglage
   `christmas.garlands`) : ampoules de cinq couleurs en festons sous l'égout (au
   plus haut à `heightMaxM` du sol) de la façade sur rue d'une part des bâtiments
-  (`share`), descendues aux deux angles pour certains (`cornerShare`). Ni les
+  (`share`), en festons arrondis, sans descente le long des arêtes. Ni les
   monuments (église, château, rempart, ruine, mosquée) ni les granges.
 - **Traversées de rue** : un câble d'ampoules entre deux façades qui se font face
   de part et d'autre d'une chaussée (4 à 22 m, 3,8 m de hauteur libre), portant

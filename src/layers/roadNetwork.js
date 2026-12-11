@@ -1312,6 +1312,8 @@ function pickPlatform(index, hits, follows, y) {
  *        Une travée s'y pose sans garde : elle ne descend pas
  *        dessous, mais rien ne la relève au-dessus. Absente, les travées
  *        restent exactement tendues entre leurs appuis.
+ * @param {Function} [options.waterAt] `(x, z) => booléen` : le point est-il
+ *        sur l'eau. Un long pont y reste pont (`groundedBridgeRuns`).
  * @param {Object|null} [options.urban] `UrbanMask` de la ville : les voies
  *        redondantes y sont absorbées et les tunnels écartés.
  * @param {Object|null} [options.roadUrban] `UrbanMask` de la voirie : les voies
@@ -1332,10 +1334,11 @@ export function collectRoadSegments(...args) {
  * Ce qu'un pont trop long pour une corde ne franchit pas, en distances le long
  * de la chaîne (`groundedBridgeRuns`). Mesuré sur la chaîne entière et non sur
  * sa tranche dans la portée : le verdict ne doit pas changer avec l'observateur.
+ * `null` pour une chaîne dont aucun pont ne dépasse la portée d'une corde.
  */
-function groundedChainSpans(chain, sampleElevation, chains) {
+function groundedChainSpans(chain, sampleElevation, chains, waterAt) {
   const { points, works } = chain;
-  if (!works?.includes(WORK_BRIDGE)) return [];
+  if (!works?.includes(WORK_BRIDGE)) return null;
   let longest = 0;
   for (let i = 1, length = 0; i < points.length; i++) {
     length = Math.min(works[i - 1], works[i]) === WORK_BRIDGE
@@ -1343,7 +1346,7 @@ function groundedChainSpans(chain, sampleElevation, chains) {
       : 0;
     longest = Math.max(longest, length);
   }
-  if (!(longest > BRIDGE_MAX_SPAN_M)) return [];
+  if (!(longest > BRIDGE_MAX_SPAN_M)) return null;
 
   const path = subdividePath(points, ROAD_SAMPLE_M);
   const frames = pathFrames(path);
@@ -1361,6 +1364,7 @@ function groundedChainSpans(chain, sampleElevation, chains) {
     minLength: ROAD_SUPPORT_LENGTH_M,
     grade: ROAD_MAX_GRADE,
     crossed: rowsOverOtherWays(chain, path, chains),
+    wet: waterAt ? Uint8Array.from(path, (p) => (waterAt(p.x, p.z) ? 1 : 0)) : null,
   }).map(({ from, to }) => ({ from: path[from].distance - half, to: path[to].distance + half }));
 }
 
@@ -1420,10 +1424,11 @@ export function* collectRoadSegmentsSteps(
   sampleElevation,
   radius = ROAD_RADIUS_M,
   roads = defaultTheme.roads,
-  { floorAt = null, urban = null, roadUrban = null, continuity = null, railwaySegments = [], bench = 0, tunnelTheme = defaultTheme, memo = new RoadGraphMemo() } = {}
+  { floorAt = null, waterAt = null, urban = null, roadUrban = null, continuity = null, railwaySegments = [], railwayBridges = [], bench = 0, tunnelTheme = defaultTheme, memo = new RoadGraphMemo() } = {}
 ) {
   const out = [];
   const bands = new Map();
+  const vetted = new Set(); // tronçons d’une chaîne passée par `groundedChainSpans`
   let anyWorks = false; // vrai dès qu'un tronçon porte un ouvrage
   const read = [source, tiles, frame, roads, urban, roadUrban];
   const { chains, junctions } = yield* memo.graphSteps(read, function* () {
@@ -1453,7 +1458,7 @@ export function* collectRoadSegmentsSteps(
     yield;
     const stable = continuity?.resolve(chain);
     const { distance: sinceAnchor, anchorIndex } = stable ?? anchorDistances(chain.points, chain.anchors);
-    const grounded = groundedChainSpans(chain, sampleElevation, chains);
+    const grounded = groundedChainSpans(chain, sampleElevation, chains, waterAt);
 
     for (const run of clipToRadius(chain.points, here.x, here.z, radius)) {
       const path = subdividePath(run.points, ROAD_SAMPLE_M);
@@ -1475,7 +1480,7 @@ export function* collectRoadSegmentsSteps(
       );
       // Une ligne rendue au sol l'est aussi au croisement : un niveau de pont
       // la tiendrait hors de l'aplanissement (`gradeRoadNetwork`).
-      for (const span of grounded) {
+      for (const span of grounded ?? []) {
         for (let r = 0; r < path.length; r++) {
           const along = run.startDistance + path[r].distance;
           if (runWorks[r] === WORK_BRIDGE && along >= span.from && along <= span.to) {
@@ -1538,6 +1543,7 @@ export function* collectRoadSegmentsSteps(
         probeSpan: probe * 2,
       });
       if (band) bands.set(out[out.length - 1], band);
+      if (grounded) vetted.add(out[out.length - 1]);
     }
   }
 
@@ -1559,7 +1565,9 @@ export function* collectRoadSegmentsSteps(
     for (const segment of out) {
       yield;
       const own = [];
-      levelWorkSpans(segment.path, segment.platform, segment.works, { floorAt, abutments: own });
+      // Ce qu'un long pont garde après le tri est un creux franchi : la portée n'y borne plus la corde.
+      const maxSpan = vetted.has(segment) ? Infinity : undefined;
+      levelWorkSpans(segment.path, segment.platform, segment.works, { floorAt, abutments: own, maxSpan });
       const si = paved.indexOf(segment);
       if (si >= 0) for (const seed of own) abutments.push({ segment: si, ...seed });
     }
@@ -1570,7 +1578,7 @@ export function* collectRoadSegmentsSteps(
   if (anyWorks) {
     const buildings = yield* memo.tunnelBuildingsSteps(read, () => collectTunnelBuildingsSteps(source, tiles, frame));
     yield;
-    resolveTunnelProfiles(out, railwaySegments, sampleElevation, { frame, buildings, centres: areas.areas, theme: tunnelTheme });
+    resolveTunnelProfiles(out, [...railwaySegments, ...railwayBridges], sampleElevation, { frame, buildings, centres: areas.areas, theme: tunnelTheme });
   }
 
   return {
@@ -1669,12 +1677,14 @@ export class RoadNetwork {
    * @param {{x:number,z:number}} here Position locale de l'observateur.
    * @param {Object} [options]
    * @param {Array} [options.railwaySegments] Profils ferroviaires naturels.
+   * @param {Array} [options.railwayBridges] Ponts ferroviaires, pour les seuls passages inférieurs.
    * @param {Function} [options.groundKindAt] `(x, z) => rang` de la matière du
    *        sol (`createRoadMaterials().setGround`), zéro si inconnue.
+   * @param {Function} [options.waterAt] `(x, z) => booléen`, le point est-il sur l'eau.
    */
   rebuild(...args) { return finishGeneration(this.rebuildSteps(...args)); }
 
-  *rebuildSteps(source, tiles, here, { urban = null, roadUrban = null, railwaySegments = [], groundKindAt = null } = {}) {
+  *rebuildSteps(source, tiles, here, { urban = null, roadUrban = null, railwaySegments = [], railwayBridges = [], groundKindAt = null, waterAt = null } = {}) {
     if (this.disposed || !this.bubble?.frame || !source) return false;
 
     const { bubble } = this;
@@ -1693,7 +1703,7 @@ export class RoadNetwork {
       sampleElevation,
       this._radius(),
       this.theme.roads,
-      { urban, roadUrban, continuity: this._continuity, railwaySegments, bench: bubble.cutBenchM, tunnelTheme: this.theme, memo: this._graphMemo }
+      { waterAt, urban, roadUrban, continuity: this._continuity, railwaySegments, railwayBridges, bench: bubble.cutBenchM, tunnelTheme: this.theme, memo: this._graphMemo }
     );
     // La marge doit couvrir toute la portée du déblai, raccord compris ;
     // laissée à sa valeur par défaut, l'entaille finirait en marche verticale.

@@ -1,4 +1,4 @@
-import { collectCrossingRails } from './layers/transportCrossings.js';
+import { collectBridgeRails, collectCrossingRails } from './layers/transportCrossings.js';
 import { GenerationGate } from './core/generationGate.js';
 import { GenerationBudget } from './core/generationBudget.js';
 import { DECOR_STEP_M, DETAIL_WALL_BUDGET_M, REACH_MARGIN, REACH_MARGIN_M, budgetedRadius, reachedRadius } from './core/decorReach.js';
@@ -127,6 +127,8 @@ export { FAUNA_CROSS_AHEAD_M } from './layers/faunaCrossing.js';
  * Temps CPU entre deux pauses du montage, même avant la première image.
  */
 const MOUNT_BUDGET_MS = 8;
+/** Réserve des sondes d'eau du réseau routier, lue aussitôt écrite. */
+const WATER_PROBE = {};
 
 
 /** L'occupation du sol du relief lointain : les mêmes tuiles, au zoom de son MNT. */
@@ -778,6 +780,7 @@ export class WorldComposer {
       // 2. Chaussées — publient l'index et déclenchent le déblai du terrain.
       //    Les profils ferroviaires naturels participent aux franchissements ;
       //    le terrain corrigé est publié avant toute pose du décor.
+      const naturalElevation = (x, z) => this.bubble.naturalElevationAtLocal(x, z, 0) * this.bubble.verticalScale;
       if (!await rebuild(this.roads, 'routes', this.vectorTiles, near, here, {
         urban,
         roadUrban,
@@ -785,8 +788,9 @@ export class WorldComposer {
           const surface = this.groundClass.coverAt(x, z);
           return surface ? SURFACE_KINDS.indexOf(surface) + 1 : 0;
         },
-        railwaySegments: collectCrossingRails(this.vectorTiles, near, this.bubble.frame,
-          (x, z) => this.bubble.naturalElevationAtLocal(x, z, 0) * this.bubble.verticalScale),
+        waterAt: waterRelief.count ? (x, z) => waterRelief.sample(x, z, 0, WATER_PROBE).inWater : null,
+        railwaySegments: collectCrossingRails(this.vectorTiles, near, this.bubble.frame, naturalElevation),
+        railwayBridges: collectBridgeRails(this.vectorTiles, near, this.bubble.frame, naturalElevation),
       })) return false;
 
       if (!await checkpoint()) return false;

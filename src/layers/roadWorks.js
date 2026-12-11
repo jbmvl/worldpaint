@@ -173,7 +173,8 @@ export const BRIDGE_CROSSING_COS = 0.87;
  * Portée au-delà de laquelle on renonce à tendre une corde. Un `brunnel` posé
  * sur des kilomètres (une route de corniche, ça existe) lancerait sinon un
  * viaduc à travers toute la bulle : `groundedBridgeRuns` n'y garde l'ouvrage
- * que sur les creux qu'il franchit.
+ * que sur les creux qu'il franchit, et ce qui reste pont se tend alors d'une
+ * corde, quelle que soit sa portée.
  */
 export const BRIDGE_MAX_SPAN_M = 420;
 
@@ -513,11 +514,15 @@ export function levelWorkSpans(
  * corde et non le plus bas des deux sommets : sur une route qui descend, le
  * ravin se mesure à la pente qu'elle suit. Un creux s'étend jusqu'à ses appuis,
  * là où la rive remonte à `rise` de la corde ; deux creux à moins de `gap`
- * n'en font qu'un, et un creux plus court que `minLength` n'en est pas un.
+ * n'en font qu'un, de même que deux creux entre lesquels la rive reste à plus
+ * de `rise` sous la corde de leurs culées, et un creux plus court que
+ * `minLength` n'en est pas un.
  * L'appui ne se pose pas sur le flanc : il avance tant que l'axe monte plus
  * raide que `grade`, que la chaussée au sol suivrait sinon. Une ligne marquée
  * dans `crossed` passe au-dessus d'une autre voie : elle compte comme un creux,
- * quelle que soit sa longueur — le MNT ne voit pas la route d'en dessous.
+ * quelle que soit sa longueur — le MNT ne voit pas la route d'en dessous. Une
+ * ligne marquée dans `wet` passe au-dessus de l'eau et compte aussi comme un
+ * creux : un fleuve plus large que la corde n'a pas de fond sous elle.
  *
  * @param {Array<{distance:number}>} path
  * @param {Uint8Array|number[]|null} works Un code par ligne.
@@ -526,8 +531,9 @@ export function levelWorkSpans(
  * @param {Object} options `rise` et `minLength` sont les seuils d'une portion
  *        suspendue (`ROAD_SUPPORT_DROP_M`, `ROAD_SUPPORT_LENGTH_M`) : un creux
  *        plus faible n'aurait pas d'appui à montrer ; `grade` est la pente
- *        cible des chaussées (`ROAD_MAX_GRADE`) ; `crossed`, facultatif, un
- *        drapeau par ligne qui passe au-dessus d'une autre voie.
+ *        cible des chaussées (`ROAD_MAX_GRADE`) ; `crossed` et `wet`,
+ *        facultatifs, un drapeau par ligne qui passe au-dessus d'une autre
+ *        voie, de l'eau.
  * @returns {Array<{from:number, to:number}>} plages de lignes à rendre au sol.
  */
 export function groundedBridgeRuns(
@@ -535,7 +541,7 @@ export function groundedBridgeRuns(
   works,
   upper,
   axis,
-  { rise, minLength, grade, maxSpan = BRIDGE_MAX_SPAN_M, depth = BRIDGE_CLEARANCE_M, gap = BRIDGE_RAMP_M, crossed = null }
+  { rise, minLength, grade, maxSpan = BRIDGE_MAX_SPAN_M, depth = BRIDGE_CLEARANCE_M, gap = BRIDGE_RAMP_M, crossed = null, wet = null }
 ) {
   const grounded = [];
   const rows = path?.length ?? 0;
@@ -555,7 +561,7 @@ export function groundedBridgeRuns(
           chord = Math.max(chord, upper[a] + ((upper[b] - upper[a]) * (at(r) - at(a))) / (at(b) - at(a)));
         }
       }
-      hollow[r - run.from] = crossed?.[r] ? Math.max(depth, chord - upper[r]) : chord - upper[r];
+      hollow[r - run.from] = crossed?.[r] || wet?.[r] ? Math.max(depth, chord - upper[r]) : chord - upper[r];
     }
 
     const kept = [];
@@ -568,6 +574,7 @@ export function groundedBridgeRuns(
       else kept.push({ from: i, to: j });
       i = j;
     }
+    const bridges = [];
     let cursor = 0;
     for (const span of kept) {
       let over = false;
@@ -579,8 +586,27 @@ export function groundedBridgeRuns(
       const steep = (r, next) => axis[next] - axis[r] > grade * Math.abs(at(next) - at(r));
       while (from > cursor && steep(run.from + from, run.from + from - 1)) from--;
       while (to < hollow.length - 1 && steep(run.from + to, run.from + to + 1)) to++;
-      if (from > cursor) grounded.push({ from: run.from + cursor, to: run.from + from - 1 });
+      const last = bridges[bridges.length - 1];
+      if (last && from <= cursor) last.to = Math.max(last.to, to);
+      else bridges.push({ from, to });
       cursor = Math.max(cursor, to + 1);
+    }
+    // Entre deux creux, le sol ne reprend la chaussée que s'il remonte à `rise`
+    // de la corde qui joint leurs culées : un quai bas sous un pont de fleuve
+    // reste franchi, l'éperon d'une corniche revient au sol.
+    for (let k = bridges.length - 1; k > 0; k--) {
+      const a = run.from + bridges[k - 1].from;
+      const b = run.from + bridges[k].to;
+      let clear = true;
+      for (let r = run.from + bridges[k - 1].to + 1; r < run.from + bridges[k].from && clear; r++) {
+        clear = upper[a] + ((upper[b] - upper[a]) * (at(r) - at(a))) / (at(b) - at(a)) - upper[r] > rise;
+      }
+      if (clear) bridges.splice(k - 1, 2, { from: bridges[k - 1].from, to: bridges[k].to });
+    }
+    cursor = 0;
+    for (const { from, to } of bridges) {
+      if (from > cursor) grounded.push({ from: run.from + cursor, to: run.from + from - 1 });
+      cursor = to + 1;
     }
     if (cursor < hollow.length) grounded.push({ from: run.from + cursor, to: run.to });
   }

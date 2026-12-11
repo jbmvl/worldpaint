@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { collectRoadSegments, cutIndexFor } from '../src/layers/roadNetwork.js';
-import { collectCrossingRails, resolveTransportCrossings, stitchBridgeAccesses } from '../src/layers/transportCrossings.js';
+import { collectBridgeRails, collectCrossingRails, resolveTransportCrossings, stitchBridgeAccesses } from '../src/layers/transportCrossings.js';
 import { TransportEarthworks } from '../src/terrain/transportEarthworks.js';
 import { createLocalFrame } from '../src/core/tileMath.js';
 import { TerrainBubble } from '../src/terrain/terrainBubble.js';
@@ -166,6 +166,23 @@ test('la tranchée d’un pont ne se propage pas sur le rail qui porte un tunnel
   const tunnel=f.segments.flatMap(s=>s.tunnelStructures??[])[0];
   assert.equal(tunnel.kind,'underpass');
   near(tunnel.platform[0],44.5,'un seul dégagement est ménagé, sans cumuler les creux');
+});
+
+test('une route en tunnel sous un pont ferroviaire est un passage inférieur', () => {
+  const features = [
+    way({ class: 'rail', brunnel: 'bridge', layer: 1 }, [[0, -300], [0, 300]]),
+    way({ class: 'minor' }, [[-150, 0], [-16, 0]]),
+    way({ class: 'minor', brunnel: 'tunnel', layer: -1 }, [[-16, 0], [16, 0]]),
+    way({ class: 'minor' }, [[16, 0], [150, 0]]),
+  ];
+  const source = { forEachFeature(layer, tiles, visit) { if (layer === 'transportation') for (const f of features) visit(f.geometry, f.properties); } };
+  assert.equal(collectCrossingRails(source, [], frame, terrain).length, 0);
+  const railwayBridges = collectBridgeRails(source, [], frame, terrain);
+  assert.equal(railwayBridges.length, 1);
+  const result = collectRoadSegments(source, [], { x: 0, z: 0 }, frame, terrain, 900, undefined, { railwayBridges, bench: 6 });
+  const tunnel = result.segments.flatMap(s => s.tunnelStructures ?? [])[0];
+  assert.equal(tunnel.kind, 'underpass');
+  assert.ok(tunnel.platform[0] < 50, 'la route descend sous le tablier');
 });
 
 test('la voie ferrée entre dans l’index du déblai, remblai hors de sa tranchée', () => {

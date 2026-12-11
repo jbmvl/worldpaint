@@ -37,7 +37,8 @@ const trees = {
 
 const surfaces = {
   ...defaultTheme.surfaces,
-  grass: { ...defaultTheme.surfaces.grass, albedo: [0.07, 0.09, 0.03] },
+  // Sans lavage de pays : réglé sur le vert d'été, il porte ce vert déjà roux au brun du labour.
+  grass: { ...defaultTheme.surfaces.grass, albedo: [0.07, 0.09, 0.03], wash: null },
   wood: {
     ...defaultTheme.surfaces.wood,
     turned: [0.075, 0.055, 0.035],
@@ -77,15 +78,14 @@ const roofs = { ...defaultTheme.roofs, snow: { albedo: [0.6, 0.63, 0.68], steep:
 
 /**
  * Haies et rangs de vigne au même régime que les feuillus : facteurs posés sur
- * leur vert d'été, vers le beige rosé, l'ocre éteint, le taupe mauve, avec une
- * part de persistant éteint dans les haies. Le bleu relevé désature ; jamais
+ * leur vert d'été, vers le beige rosé, l'ocre éteint, le taupe mauve, en nuances serrées d'un morceau de haie à l'autre : aucun ne garde le vert d'été. Le bleu relevé désature ; jamais
  * l'or ni le rouge du plein automne.
  */
 const HEDGE_TINTS = [
-  [[1.55, 0.68, 1.4], 0.3],
-  [[1.7, 0.82, 1.3], 0.25],
-  [[1.4, 0.64, 1.8], 0.25],
-  [[0.85, 0.9, 0.95], 0.2],
+  [[1.6, 0.72, 1.5], 0.3],
+  [[1.68, 0.78, 1.4], 0.25],
+  [[1.5, 0.7, 1.65], 0.25],
+  [[1.55, 0.74, 1.45], 0.2],
 ];
 const VINE_TINTS = [
   [[1.5, 0.8, 3.0], 0.4],
@@ -102,7 +102,7 @@ const VINE_TINTS = [
  *
  * Bonhomme de neige : part des maisons et des places qui en portent un. Sapin sur les places, étoile sur un lampadaire sur trois.
  *
- * Guirlandes (`christmasGarlands.js`) : portée, part des façades sur rue illuminées, part de celles-là aux angles garnis, hauteur maximale d'accroche.
+ * Guirlandes (`christmasGarlands.js`) : portée, part des façades sur rue illuminées, hauteur maximale d'accroche.
  */
 const furniture = {
   ...defaultTheme.furniture,
@@ -112,7 +112,7 @@ const furniture = {
   christmas: {
     lampEvery: 3,
     plotKinds: ['piazza', 'placette'],
-    garlands: { radiusM: 320, share: 0.65, cornerShare: 0.25, heightMaxM: 6, maxFacades: 450, maxSpans: 50 },
+    garlands: { radiusM: 320, share: 0.65, heightMaxM: 6, maxFacades: 450, maxSpans: 50 },
   },
   christmasMarket: {
     minAreaM2: 1200,

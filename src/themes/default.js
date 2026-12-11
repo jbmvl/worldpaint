@@ -372,6 +372,9 @@ export const TREE_ESSENCES = {
  * l'arbre qu'elle donne une fois planté — alignement, parc, cour, crête
  * (`planted` : hauteur en mètres et largeur rapportée à la hauteur, sur sa
  * première silhouette). Un arbre qui pousse seul s'étale plus qu'en bois.
+ * `heightM` (optionnel) est sa fourchette de hauteur, en mètres : elle l'emporte
+ * sur celle du peuplement, en bois comme en compagnon, et donne aussi la hauteur
+ * plantée (sa moyenne) ; sans elle, c'est `planted.height`.
  * `ceilingM` est l'altitude au-dessus de laquelle elle ne forme plus de bois
  * (`groveAt`) : la limite haute de son étage, prise au plus haut des massifs
  * d'Europe où elle pousse ; sans plafond, elle monte jusqu'à la limite des
@@ -393,7 +396,7 @@ export const TREE_SPECIES = {
   holm_oak: { variants: [22], stand: 'chênaie verte', ceilingM: 1600, planted: { height: 5, aspect: .9 } },
   cork_oak: { variants: [38], stand: 'chênaie verte', ceilingM: 800, planted: { height: 5, aspect: .9 } },
   birch: { variants: [21], stand: 'bétulaie', ceilingM: 2000, planted: { height: 9, aspect: .5 } },
-  poplar: { variants: [4, 3], stand: 'futaie', ceilingM: 1100, planted: { height: 9, aspect: .22 } },
+  poplar: { variants: [4, 3], stand: 'futaie', ceilingM: 1100, heightM: [22, 34], planted: { aspect: .22 } },
   eucalyptus: { variants: [23], stand: 'futaie', ceilingM: 700, planted: { height: 9, aspect: .55 } },
   scots_pine: { variants: [28], stand: 'pinède', ceilingM: 2100, planted: { height: 14, aspect: .9 } },
   maritime_pine: { variants: [18], stand: 'pinède', ceilingM: 1100, planted: { height: 9, aspect: .55 } },

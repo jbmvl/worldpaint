@@ -48,8 +48,10 @@ import {
   acesFilmic,
   skyAdaptation,
   liftNightColor,
+  duskSkyFactor,
   DAY_FOR_NIGHT_ZENITH_LUMINANCE,
   DAY_FOR_NIGHT_HORIZON_LUMINANCE,
+  DUSK_FOR_DAY_HORIZON_LUMINANCE,
 } from './skyModel.js';
 import {
   resolveWeather,
@@ -350,6 +352,8 @@ export class SceneEnvironment {
     this.nightMix = 0;
     /** Part de nuit américaine, de 0 à 1 : voir `update()`. */
     this.dayForNight = 0;
+    /** Part de jour assombri, de 0 à 1 : voir `update()`. */
+    this.duskForDay = 0;
     /** Ce que le vent fait au feuillage, publié pour les couches végétales — même raison que `nightMix`. @type {{amplitude:number, speed:number}} */
     this.wind = windField(this.weather);
     /** Part de sol mouillé, de 0 à 1. Lue par le terrain, la chaussée, la voirie. */
@@ -699,12 +703,19 @@ export class SceneEnvironment {
    *        reste la nuit (voûte, lune, fenêtres, `nightMix` inchangé), mais le
    *        décor y est éclairé par la lune, avec ses ombres, et le ciel
    *        éclairci. Sans effet de jour. Omis, la dernière valeur est reconduite.
+   * @param {number} [options.duskForDay] Jour assombri, de 0 à 1, miroir de la
+   *        nuit américaine : le jour reste le jour (soleil, `nightMix` inchangé,
+   *        lampes éteintes), mais la voûte et le brouillard descendent ensemble
+   *        à la luminance d'un soleil bas, et l'éclairage est plafonné. Sans
+   *        effet de nuit. Omis, la dernière valeur est reconduite.
    */
-  update({ palette, date, lat, lng, weather = undefined, dayForNight = undefined }) {
+  update({ palette, date, lat, lng, weather = undefined, dayForNight = undefined, duskForDay = undefined }) {
     if (palette) this.palette = palette;
     if (weather !== undefined) this.setWeather(weather);
     if (dayForNight !== undefined) this.dayForNight = Math.min(1, Math.max(0, Number(dayForNight) || 0));
     const americanNight = this.dayForNight;
+    if (duskForDay !== undefined) this.duskForDay = Math.min(1, Math.max(0, Number(duskForDay) || 0));
+    const dimDay = this.duskForDay;
 
     const dir = sunDirection(date, lat, lng);
     this._sunDir = dir;
@@ -743,6 +754,17 @@ export class SceneEnvironment {
       mix(HORIZON_BAND, HAZE_HORIZON_BAND, hazeWhite)
     );
     // Brume fermée : la bande monte au-delà du zénith, le ciel disparaît.
+    // Le gain porte à la fois la voûte (`uSkyGain`) et l'horizon lu ci-dessous
+    // pour le brouillard : les baisser ensemble évite toute couture.
+    if (dimDay > 0) {
+      const horizonLum = luminance(
+        HORIZON_SAMPLE_AZIMUTHS.reduce((sum, azimuth) => {
+          preethamRadiance(dir.y, sampleBand, azimuth, sky).forEach((c, i) => (sum[i] += (c * this._skyGain) / HORIZON_SAMPLE_AZIMUTHS.length));
+          return sum;
+        }, [0, 0, 0])
+      );
+      this._skyGain *= duskSkyFactor(horizonLum, DUSK_FOR_DAY_HORIZON_LUMINANCE, dimDay);
+    }
     const horizonBand = Math.max(sampleBand, mix(HORIZON_BAND, CLOSED_HAZE_BAND, hazeClosure(this.weather)));
     const paletteFog = hexToLinear(this.palette.fog);
     const weatheredFog = fogColorFor(paletteFog, this.weather);
@@ -801,7 +823,7 @@ export class SceneEnvironment {
     this.sun.castShadow = this._lightDir.y > SHADOW_MIN_SUN_Y && castsShadow(this.weather);
     this._shadeRelief();
 
-    const clearLight = lightingFor(dir.y, americanNight);
+    const clearLight = lightingFor(dir.y, americanNight, dimDay);
     const light = weatherLighting(clearLight, this.weather);
     const [r, g, b] = sunlightColor(light.warmth, light.nightBlend);
     this.sun.color.setRGB(r, g, b);

@@ -19,10 +19,21 @@ const MOTORWAY_CUT_M = 1.5;
 const JUNCTION_REACH_M = 100;
 
 export function collectCrossingRails(source, tiles, frame, elevation) {
+  return collectRails(source, tiles, frame, elevation, (properties) => !properties.brunnel);
+}
+
+// Les ponts ferroviaires ne servent qu'à reconnaître un passage inférieur :
+// ni tranchée ni terrassement ne s'y appliquent.
+export function collectBridgeRails(source, tiles, frame, elevation) {
+  return collectRails(source, tiles, frame, elevation, (properties) => properties.brunnel === 'bridge');
+}
+
+function collectRails(source, tiles, frame, elevation, keep) {
   const lines = [];
   const { origin, scale, zoom } = frame;
+  const wanted = (properties) => properties.class === 'rail' && keep(properties);
   source.forEachFeature('transportation', tiles, (geometry, properties) => {
-    if (properties.class !== 'rail' || properties.brunnel) return;
+    if (!wanted(properties)) return;
     const parts = geometry.type === 'LineString' ? [geometry.coordinates] :
       geometry.type === 'MultiLineString' ? geometry.coordinates : [];
     for (const part of parts) {
@@ -32,7 +43,7 @@ export function collectCrossingRails(source, tiles, frame, elevation) {
       }));
       if (points.length > 1) lines.push({ points, profile: 'rail', halfWidth: 1.75, level: roadLevelFor(properties) });
     }
-  }, (properties) => properties.class === 'rail' && !properties.brunnel);
+  }, wanted);
   return mergeRoadLines(lines).chains.map((chain) => {
     const path = subdividePath(chain.points, 4);
     return { path, halfWidth: chain.halfWidth, profile: 'rail',
