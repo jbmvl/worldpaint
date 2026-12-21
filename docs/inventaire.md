@@ -51,7 +51,7 @@ Natura 2000 couvre des campagnes entières, éoliennes comprises.
 
 **Relief** : tuiles Mapterhorn, un MNT de sol nu assemblé des relevés nationaux
 (lidar de 0,5 à 5 m en France et dans la plupart de l'Europe) et de Copernicus
-GLO-30 ailleurs ; replis MapTiler puis Terrarium d'AWS. Un remblai, une digue,
+GLO-30 ailleurs ; repli sur Terrarium d'AWS. Un remblai, une digue,
 un muret relevés au sol sont donc dans le relief lu ; un tablier de pont ou un
 toit n'y sont pas.
 

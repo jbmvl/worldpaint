@@ -35,7 +35,6 @@ const CONTRACT = [
   'WORLD_ATTRIBUTION',
   'ElevationField',
   'MAPTERHORN_URL',
-  'MAPTILER_TERRAIN_URL',
   'TERRARIUM_URL',
   'VectorTileSource',
   'SceneEnvironment',

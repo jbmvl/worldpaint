@@ -7,8 +7,8 @@
  *   node scripts/capture-place.mjs montreuil-bellay -0.1450 47.1310 "Montreuil-Bellay"
  *
  * Les sources sont celles de la démo : OpenFreeMap pour les tuiles vectorielles
- * (via son TileJSON), Mapterhorn pour le MNT, puis MapTiler et Terrarium d'AWS
- * Open Data s'il refuse. Ce qui n'a pu être lu est dit, et le lieu reste
+ * (via son TileJSON), Mapterhorn pour le MNT, puis Terrarium d'AWS Open Data
+ * s'il refuse (MapTiler avant lui si `MAPTILER_KEY` est posée). Ce qui n'a pu être lu est dit, et le lieu reste
  * utilisable avec ce qu'on a : un relief nu vaut mieux que rien.
  *
  *   node scripts/capture-place.mjs lyon                  // recapture un lieu depuis son place.json
@@ -117,11 +117,13 @@ const farTiles = [];
 // --- MNT ------------------------------------------------------------------
 const DEM_SOURCES = [
   { url: 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp', encoding: 'terrarium', extension: 'webp' },
-  {
-    url: 'https://api.maptiler.com/tiles/terrain-rgb-v2/{z}/{x}/{y}.webp?key=Zx2mAQIInk7YylLgVH0R',
-    encoding: 'terrain-rgb',
-    extension: 'webp',
-  },
+  ...(process.env.MAPTILER_KEY
+    ? [{
+      url: `https://api.maptiler.com/tiles/terrain-rgb-v2/{z}/{x}/{y}.webp?key=${process.env.MAPTILER_KEY}`,
+      encoding: 'terrain-rgb',
+      extension: 'webp',
+    }]
+    : []),
   {
     url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
     encoding: 'terrarium',

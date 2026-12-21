@@ -437,12 +437,12 @@ paint anything convinces nobody.
   stops short of the requested zoom (Mapterhorn serves zoom 12 where it only
   has GLO-30), a missing tile is cut out of its parent from the same source.
   As soon as the source refuses to serve (401, 403, 429, or a blocked
-  request), the whole field, far relief included, falls back to [MapTiler
-  Terrain RGB](https://docs.maptiler.com/schema-raster/terrain-rgb/) (test
-  key), then to [Mapzen Terrarium tiles hosted by AWS Open
+  request), the whole field, far relief included, falls back to [Mapzen Terrarium tiles hosted by AWS Open
   Data](https://registry.opendata.aws/terrain-tiles/) — free, no key, coarser,
   and sea at +3–9 m on SRTM coasts. `elevation: { url, encoding, fallback }`
-  changes them, `fallback: null` removes the fallbacks. A tile that failed is
+  changes them (a keyed source such as [MapTiler Terrain
+  RGB](https://docs.maptiler.com/schema-raster/terrain-rgb/) goes in
+  `fallback`, with the application's own key), `fallback: null` removes the fallbacks. A tile that failed is
   not asked again for a minute.
 - **Vector tiles**: OpenMapTiles-schema tiles, which the application
   supplies — any provider, or your own.

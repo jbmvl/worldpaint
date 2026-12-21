@@ -102,7 +102,7 @@ export const DETAIL_LEVELS = ['full', 'light'];
  * @param {Object} options.scene  La scène qui recevra le décor.
  * @param {ElevationField|{zoom?: number, url?: string, encoding?: string, fallback?: Object|null, maxTiles?: number}} [options.elevation]
  *        Relief. Un objet de réglages monte un `ElevationField` par défaut
- *        (Mapterhorn, repli MapTiler puis Terrarium d'AWS, au `DEFAULT_ELEVATION_ZOOM`).
+ *        (Mapterhorn, repli sur Terrarium d'AWS, au `DEFAULT_ELEVATION_ZOOM`).
  *        Une instance déjà construite est utilisée telle quelle et n'est pas
  *        libérée par `dispose()`.
  * @param {{tiles: string[], maxZoom?: number, fetchTile?: Function}|null} [options.vector]

@@ -168,12 +168,11 @@ test('la bascule vide le cache : deux MNT ne se mêlent pas', async (t) => {
   field.dispose();
 });
 
-test('par défaut, Mapterhorn puis MapTiler puis Terrarium', async () => {
-  const { MAPTERHORN_URL, MAPTILER_TERRAIN_URL, TERRARIUM_URL } = await import('../src/core/elevationField.js');
+test('par défaut, Mapterhorn puis Terrarium, sans source à clé', async () => {
+  const { MAPTERHORN_URL, TERRARIUM_URL } = await import('../src/core/elevationField.js');
   const field = new ElevationField({ zoom: 14 });
   assert.deepEqual(field._sources.list.map((s) => [s.url, s.encoding]), [
     [MAPTERHORN_URL, 'terrarium'],
-    [MAPTILER_TERRAIN_URL, 'terrain-rgb'],
     [TERRARIUM_URL, 'terrarium'],
   ]);
   field.dispose();

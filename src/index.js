@@ -22,7 +22,7 @@ export { autumnTheme, seasonalTheme } from './themes/autumn.js';
 export { winterTheme } from './themes/winter.js';
 
 // --- Les pièces, pour qui veut monter le décor à la main --------------------
-export { ElevationField, MAPTERHORN_URL, MAPTILER_TERRAIN_URL, TERRARIUM_URL, DEM_TILE_PIXELS } from './core/elevationField.js';
+export { ElevationField, MAPTERHORN_URL, TERRARIUM_URL, DEM_TILE_PIXELS } from './core/elevationField.js';
 export { VectorTileSource, coveringTiles, VECTOR_ZOOM } from './core/vectorTileSource.js';
 export { SceneEnvironment, DEFAULT_SKY_PALETTE, SKY_RADIUS, SKY_LAYER, SHADOW_LEAD_M, SHADOW_RADIUS_M, sunDirection } from './environment/sceneEnvironment.js';
 

@@ -34,14 +34,7 @@ export const DEM_TILE_PIXELS = 256;
 export const MAPTERHORN_URL = 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp';
 
 /**
- * Premier repli : Terrain RGB de MapTiler, Copernicus GLO-30 en Europe. La clé
- * est celle d'un compte de test ; une application passe la sienne par
- * `elevation.fallback`.
- */
-export const MAPTILER_TERRAIN_URL =
-  'https://api.maptiler.com/tiles/terrain-rgb-v2/{z}/{x}/{y}.webp?key=Zx2mAQIInk7YylLgVH0R';
-
-/** Dernier repli : Terrarium d'AWS Open Data, sans clé ni quota, mais ~30 m et mer à +3–9 m sur les côtes. */
+ * Repli : Terrarium d'AWS Open Data, sans clé ni quota, mais ~30 m et mer à +3–9 m sur les côtes. */
 export const TERRARIUM_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 
 /**
@@ -183,8 +176,9 @@ export class ElevationField {
    * @param {string} [options.encoding] 'terrarium' (défaut) ou 'terrain-rgb'.
    * @param {{url: string, encoding: string}|Array|null} [options.fallback]
    *        Source(s) prise(s) dans l'ordre dès que celle en service refuse de
-   *        servir (401, 403, 429, ou requête bloquée). Défaut : MapTiler, puis
-   *        Terrarium. `null` : aucun repli.
+   *        servir (401, 403, 429, ou requête bloquée). Défaut : Terrarium. Une
+   *        application qui veut une source à clé (MapTiler Terrain RGB…) la
+   *        passe ici avec sa propre clé. `null` : aucun repli.
    * @param {number} [options.maxTiles] Taille du cache LRU (défaut 64 tuiles,
    *        soit 64 Mo en tuiles de 512 : de quoi couvrir largement le bloc
    *        courant, le reste sert au recyclage quand l'observateur revient sur
@@ -194,10 +188,7 @@ export class ElevationField {
     zoom,
     url = MAPTERHORN_URL,
     encoding = 'terrarium',
-    fallback = [
-      { url: MAPTILER_TERRAIN_URL, encoding: 'terrain-rgb' },
-      { url: TERRARIUM_URL, encoding: 'terrarium' },
-    ],
+    fallback = [{ url: TERRARIUM_URL, encoding: 'terrarium' }],
     maxTiles = 64,
     timeoutMs = 15000,
     _sources = null,
