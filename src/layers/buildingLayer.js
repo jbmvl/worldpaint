@@ -41,6 +41,7 @@ import { randomAt } from '../core/groundSeed.js';
 import { pointInAreas, nearestNamedPlace } from './settlement.js';
 import { clipPolygonOutsideCorridor } from './roadCorridor.js';
 import { roadStyleFor, hiddenInTown } from './roadNetwork.js';
+import { distanceToSegment } from './roadGraph.js';
 import { Kit } from './furnitureKit.js';
 import { FLOODLIT_KINDS, createFloodlights, installFloodlight, aimFloodlights, setFloodlightNight, markFloodlit } from '../materials/landmarkFloodlight.js';
 import { appendBellGable, appendChurchWindows, castleTowers, appendBattlements, appendRetailSign, stiltsKit, appendTimberFrame, facadeWordBand, facadeWordText, appendFacadeWord, wallStripeSpans } from './buildingCharacterGeometry.js';
@@ -848,16 +849,28 @@ const STREET_FACADE_MIN_M = 2;
 /** Cosinus minimal entre la normale du pan et la direction de la rue : la rue doit être **devant**, pas sur le côté. */
 const STREET_FACADE_MIN_COS = 0.7;
 
+/** Au-delà de la portée, ce qu'on sonde encore pour l'axe d'une voie large : sa rive reste à portée, sans sortir des deux cases de l'index. */
+const STREET_FACADE_AXIS_SLACK_M = 4;
 /**
- * Indice du pan qui donne sur la rue (le plus proche d'une chaussée qui lui
- * fait face), ou -1 si aucun : une enseigne, une terrasse ne se posent que là.
- *
- * @param {Array<{x:number,y:number}>} ring Empreinte, dans le sens de `_appendBuilding`.
- * @param {Object} roadIndex `RoadIndex` des chaussées.
+ * Rang d'une voie pour une devanture : la route, puis la desserte, puis le
+ * sentier. Un rang l'emporte sur l'écart.
  */
-export function streetFacadeIndex(ring, roadIndex, reach = STREET_FACADE_REACH_M) {
+const streetRank = (segment) =>
+  segment.profile === 'track' || segment.profile === 'path' || segment.profile === 'cycleway' || segment.profile === 'steps'
+    ? 2
+    : segment.profile === 'lane' ? 1 : 0;
+/** Écart équivalent à un rang de voie : plus que toute portée. */
+const STREET_RANK_M = 1000;
+
+/**
+ * Le pan qui fait face à la meilleure voie à portée de sa rive — rang, puis
+ * écart —, et sa note `rang × STREET_RANK_M + écart` : `{ index: -1, score:
+ * Infinity }` si aucun. `masked(x, z)` écarte un pan dont le devant est occupé.
+ * Une seule requête d'index par pan : `accept` y fait le tri et refuse tout.
+ */
+function facingStreet(ring, roadIndex, reach, masked = null) {
   let best = -1;
-  let bestGap = Infinity;
+  let bestScore = Infinity;
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i];
     const b = ring[(i + 1) % ring.length];
@@ -867,13 +880,94 @@ export function streetFacadeIndex(ring, roadIndex, reach = STREET_FACADE_REACH_M
     const nz = -(b.x - a.x) / length;
     const mx = (a.x + b.x) / 2;
     const mz = (a.y + b.y) / 2;
-    const hit = roadIndex.nearestWithin(mx, mz, reach);
-    if (!hit || hit.distance < 1e-6) continue;
-    if (((hit.x - mx) * nx + (hit.z - mz) * nz) / hit.distance < STREET_FACADE_MIN_COS) continue;
-    const gap = hit.distance - (hit.segment.halfWidth || 0);
-    if (gap < bestGap) {
+    let score = Infinity;
+    roadIndex.nearestWithin(mx, mz, reach + STREET_FACADE_AXIS_SLACK_M, (segment, row) => {
+      const p = segment.path[row];
+      const q = segment.path[row + 1];
+      const hit = distanceToSegment(mx, mz, p.x, p.z, q.x, q.z);
+      const gap = hit.distance - (segment.halfWidth || 0);
+      if (gap > reach || hit.distance < 1e-6) return false;
+      const facing = ((p.x + (q.x - p.x) * hit.t - mx) * nx + (p.z + (q.z - p.z) * hit.t - mz) * nz) / hit.distance;
+      if (facing < STREET_FACADE_MIN_COS) return false;
+      score = Math.min(score, streetRank(segment) * STREET_RANK_M + Math.max(0, gap));
+      return false;
+    });
+    if (score >= bestScore) continue;
+    if (masked?.(mx + nx * FRONTAGE_PROBE_M, mz + nz * FRONTAGE_PROBE_M)) continue;
+    bestScore = score;
+    best = i;
+  }
+  return { index: best, score: bestScore };
+}
+
+/**
+ * Indice du pan qui donne sur la rue, ou -1 si aucun : une enseigne, une
+ * terrasse ne se posent que là. Une route à portée passe avant une desserte
+ * plus proche, une desserte avant un sentier ; la portée se compte depuis la
+ * rive, pour qu'une voie large ne se dérobe pas par sa largeur.
+ *
+ * @param {Array<{x:number,y:number}>} ring Empreinte, dans le sens de `_appendBuilding`.
+ * @param {Object} roadIndex `RoadIndex` des chaussées.
+ */
+export function streetFacadeIndex(ring, roadIndex, reach = STREET_FACADE_REACH_M) {
+  return facingStreet(ring, roadIndex, reach).index;
+}
+
+/** Deux emprises plus proches que ceci forment un ensemble : mur mitoyen relevé à main levée, ou fente entre deux corps. */
+const ENSEMBLE_GAP_M = 2;
+/** Profondeur sondée devant un pan : un corps voisin à cette distance le masque. */
+const FRONTAGE_PROBE_M = 3;
+/** Avance qu'il faut à un corps voisin pour prendre la devanture, à rang de voie égal : une rangée de mitoyennes sur la même rue ne se la passe pas. */
+const FRONTAGE_GAIN_M = 5;
+
+/**
+ * Note de la façade d'une empreinte (mètres locaux `{x,z}`), comme
+ * `facingStreet`, sur un pan que les autres corps de l'ensemble ne masquent pas.
+ */
+export function frontageScore(footprint, roadIndex, ensemble = []) {
+  const points = footprint.map((p) => ({ x: p.x, y: p.z }));
+  const ring = ringSignedArea(points.map((p) => [p.x, p.y])) < 0 ? points.reverse() : points;
+  const masked = ensemble.length ? (x, z) => ensemble.some((o) => pointInRing(o, x, z)) : null;
+  return facingStreet(ring, roadIndex, STREET_FACADE_REACH_M, masked).score;
+}
+
+/**
+ * Le bloc d'un ensemble accolé qui porte la devanture d'un commerce dont le
+ * point tombe dans un corps en retrait : le corps voisin à la meilleure façade
+ * (`frontageScore`), si elle l'est nettement, ou `null`. Le relevé découpe souvent un
+ * même établissement en corps et en annexes, et le point se pose n'importe où
+ * dedans. Pure.
+ *
+ * @param {Object} home Candidat qui contient le point (`footprint`, `minX`…).
+ * @param {Array<Object>} candidates
+ * @param {(c:Object, ensemble:Array<Array<{x:number,z:number}>>) => number} gapOf
+ *   Note de façade (`frontageScore`) d'un pan que les empreintes `ensemble` ne masquent pas.
+ * @param {(c:Object) => boolean} free Vrai si le bloc n'a pas déjà sa personnalité.
+ */
+export function frontageBlock(home, candidates, gapOf, free) {
+  if (!home.footprint) return null;
+  const m = ENSEMBLE_GAP_M;
+  const near = (q, ring) => ring.some((a, i) => {
+    const b = ring[(i + 1) % ring.length];
+    return distanceToSegment(q.x, q.z, a.x, a.z, b.x, b.z).distance < m;
+  });
+  const members = [];
+  for (const c of candidates) {
+    if (c === home || !c.footprint) continue;
+    if (c.minX > home.maxX + m || c.maxX < home.minX - m || c.minZ > home.maxZ + m || c.maxZ < home.minZ - m) continue;
+    if (c.footprint.some((q) => near(q, home.footprint)) || home.footprint.some((q) => near(q, c.footprint))) members.push(c);
+  }
+  if (!members.length) return null;
+  const rings = [home, ...members].map((c) => c.footprint);
+  const others = (c) => rings.filter((r) => r !== c.footprint);
+  let best = null;
+  let bestGap = gapOf(home, others(home)) - FRONTAGE_GAIN_M;
+  for (const c of members) {
+    if (!free(c)) continue;
+    const gap = gapOf(c, others(c));
+    if (gap < bestGap || (gap === bestGap && best && (c.x - best.x || c.z - best.z) < 0)) {
       bestGap = gap;
-      best = i;
+      best = c;
     }
   }
   return best;
@@ -1598,6 +1692,29 @@ function appendFacadeDoor(walls, a, b, nx, nz, profile, door) {
 export const SHOPFRONT_LABEL_HEIGHT_M = 0.42;
 export const SHOPFRONT_LABEL_MIN_HEIGHT_M = 0.14;
 
+/**
+ * Vitrine : un fond de salle chaud sous un reflet de ciel, plus clair que le
+ * verre d'une fenêtre d'habitation, pour qu'une devanture ne se lise pas comme
+ * un trou noir dans l'ombre.
+ */
+export const SHOP_GLASS_DEEP = srgb('#5a5249');
+export const SHOP_GLASS_SKY = srgb('#93a1ab');
+/** Porte de devanture : hauteur des vantaux sous l'imposte, et jour qu'il faut au-dessus pour poser la traverse. */
+export const SHOPFRONT_DOOR_HEIGHT_M = 2.15;
+/** Jour entre le haut du cadre d'une baie et le bas de l'auvent. */
+export const SHOPFRONT_AWNING_CLEAR_M = 0.05;
+export const SHOPFRONT_TRANSOM_MIN_M = 0.3;
+/** Montant et traverse de la porte, et leur décollement : devant le verre, derrière la lampe. */
+export const SHOPFRONT_STILE_M = 0.07;
+export const SHOPFRONT_RAIL_LIFT_M = 0.085;
+/** Lumière de vitrine : entre le verre et les montants, chaude, plus claire en haut, sous le plafonnier. */
+export const SHOPFRONT_LAMP_LIFT_M = 0.08;
+export const SHOP_LAMP_LOW = [0.9, 0.66, 0.36];
+export const SHOP_LAMP_HIGH = [1, 0.86, 0.6];
+/** Poignées : hauteur de leur milieu au-dessus du seuil, écart au montant, teinte laiton. */
+export const SHOPFRONT_HANDLE_Y_M = 1.05;
+export const SHOPFRONT_HANDLE_OFFSET_M = 0.12;
+export const SHOPFRONT_HANDLE_TINT = srgb('#b89a5a');
 /** Hauteur de vitrage en deçà de laquelle une baie de devanture, rognée par la pente, n'est pas posée. */
 export const SHOPFRONT_MIN_BAY_M = 1.2;
 
@@ -1668,6 +1785,8 @@ export function shopfrontLayout(length, theme = defaultTheme.shopfront) {
  * @returns {boolean} vrai si une devanture articulée a été posée — l'appelant
  *          s'en sert pour savoir si le rez-de-chaussée générique doit encore
  *          se poser par-dessus.
+ * @param {number} [glassTop] Cote sous laquelle les baies s'arrêtent : le bas
+ *        de l'auvent (`awningBottom`), qui ne doit pas leur passer devant.
  */
 export function appendShopfront(
   openings,
@@ -1683,7 +1802,8 @@ export function appendShopfront(
   minHeight,
   name,
   theme = defaultTheme.shopfront,
-  ground = null
+  ground = null,
+  glassTop = Infinity
 ) {
   const length = Math.hypot(b.x - a.x, b.y - a.y);
   const modules = shopfrontLayout(length, theme);
@@ -1697,7 +1817,7 @@ export function appendShopfront(
   const at = (along, lift) => ({ x: a.x + ux * along + nx * lift, z: a.y + uz * along + nz * lift });
 
   const bottomSill = base + minHeight + theme.sillM;
-  const head = shopfrontTop - theme.fasciaHeightM - theme.fasciaGapM;
+  const head = Math.min(shopfrontTop - theme.fasciaHeightM - theme.fasciaGapM, glassTop - WINDOW_FRAME_M - SHOPFRONT_AWNING_CLEAR_M);
   if (head <= bottomSill) return false;
 
   for (const module of modules) {
@@ -1705,34 +1825,48 @@ export function appendShopfront(
     const along = length / 2 + module.offset;
     const frameHalf = module.halfWidth + WINDOW_FRAME_M;
     const floor = ground ? profileHighest(ground, along - frameHalf, along + frameHalf) : -Infinity;
-    const sill = Math.max(bottomSill, floor + theme.sillM);
+    // La porte descend au seuil, sans allège : c'est elle qui dit l'entrée.
+    const sill = module.door
+      ? Math.max(bottomSill - theme.sillM, floor)
+      : Math.max(bottomSill, floor + theme.sillM);
     if (head - sill < SHOPFRONT_MIN_BAY_M) continue;
 
     const frame = at(along, WINDOW_LIFT_M.frame);
-    pushPanel(
-      walls,
-      { x: frame.x - ux * frameHalf, y: frame.z - uz * frameHalf },
-      { x: frame.x + ux * frameHalf, y: frame.z + uz * frameHalf },
-      sill - WINDOW_FRAME_M,
-      head + WINDOW_FRAME_M,
-      nx,
-      nz,
-      WINDOW_FRAME_TINT,
-      WINDOW_FRAME_TINT
-    );
+    const span = (p, half) => [
+      { x: p.x - ux * half, y: p.z - uz * half },
+      { x: p.x + ux * half, y: p.z + uz * half },
+    ];
+    const [frameA, frameB] = span(frame, frameHalf);
+    pushPanel(walls, frameA, frameB, module.door ? sill : sill - WINDOW_FRAME_M, head + WINDOW_FRAME_M, nx, nz, WINDOW_FRAME_TINT, WINDOW_FRAME_TINT);
 
-    const glass = at(along, WINDOW_LIFT_M.glass);
-    pushPanel(
-      walls,
-      { x: glass.x - ux * module.halfWidth, y: glass.z - uz * module.halfWidth },
-      { x: glass.x + ux * module.halfWidth, y: glass.z + uz * module.halfWidth },
-      sill,
-      head,
-      nx,
-      nz,
-      GLASS_DEEP,
-      GLASS_SKY
-    );
+    const [glassA, glassB] = span(at(along, WINDOW_LIFT_M.glass), module.halfWidth);
+    pushPanel(walls, glassA, glassB, sill, head, nx, nz, SHOP_GLASS_DEEP, SHOP_GLASS_SKY);
+    // La nuit, la vitrine reste éclairée, toute : un commerce ne tire pas ses
+    // volets baie par baie. Sous les montants de la porte, qui restent lisibles.
+    if (openings?.lit) {
+      const [lampA, lampB] = span(at(along, SHOPFRONT_LAMP_LIFT_M), module.halfWidth);
+      pushPanel(openings.lit, lampA, lampB, sill, head, nx, nz, SHOP_LAMP_LOW, SHOP_LAMP_HIGH);
+    }
+
+    if (module.door) {
+      // Deux vantaux sous une imposte : un montant au milieu, une traverse à
+      // hauteur de porte si la baie monte assez au-dessus.
+      const rail = at(along, SHOPFRONT_RAIL_LIFT_M);
+      const transom = sill + SHOPFRONT_DOOR_HEIGHT_M;
+      const leafTop = head - transom >= SHOPFRONT_TRANSOM_MIN_M ? transom : head;
+      const [stileA, stileB] = span(rail, SHOPFRONT_STILE_M / 2);
+      pushPanel(walls, stileA, stileB, sill, leafTop, nx, nz, WINDOW_FRAME_TINT, WINDOW_FRAME_TINT);
+      if (leafTop < head) {
+        const [railA, railB] = span(rail, module.halfWidth);
+        pushPanel(walls, railA, railB, leafTop - SHOPFRONT_STILE_M / 2, leafTop + SHOPFRONT_STILE_M / 2, nx, nz, WINDOW_FRAME_TINT, WINDOW_FRAME_TINT);
+      }
+      // Les poignées, de part et d'autre du montant.
+      const handleY = sill + SHOPFRONT_HANDLE_Y_M;
+      for (const side of [-1, 1]) {
+        const [handleA, handleB] = span(at(along + side * SHOPFRONT_HANDLE_OFFSET_M, SHOPFRONT_RAIL_LIFT_M), 0.02);
+        pushPanel(walls, handleA, handleB, handleY - 0.18, handleY + 0.18, nx, nz, SHOPFRONT_HANDLE_TINT, SHOPFRONT_HANDLE_TINT);
+      }
+    }
 
     if (openings) openings.panes++;
   }
@@ -1923,13 +2057,15 @@ export function appendShopSignBlade(walls, labels, atlas, a, b, nx, nz, base, mi
 }
 
 /**
- * Auvent d'un restaurant, d'un bar ou d'un café (`AWNING_CLASSES`) : une retombée en
- * couleur unie (`theme.shopfront.awningColors`) tendue depuis le bas du bandeau
- * d'enseigne (`appendShopfront` peint le nom juste au-dessus), sur la portion
- * que le drapeau laisse libre (`shopfrontFreeSpan`). Un pan mince,
- * penché vers la rue, fermé par-dessus, par-dessous et sur sa rive avant pour
- * rester lisible qu'on le voie d'en dessous (le cas courant, un piéton) ou
- * de plus haut.
+ * Auvent d'un restaurant, d'un bar ou d'un café (`AWNING_CLASSES`) : des stores
+ * bannes rayés, la toile tirée du thème (`theme.shopfront.awningColors`)
+ * alternée de lés écrus, tendus depuis le bas du bandeau d'enseigne
+ * (`appendShopfront` peint le nom juste au-dessus), sur la portion que le
+ * drapeau laisse libre (`shopfrontFreeSpan`). Une longue façade en reçoit
+ * plusieurs, d'au plus `awningSegmentMaxM`, séparés d'un jour, plutôt qu'une
+ * planche d'un bout à l'autre. Chaque store est un pan mince penché vers la
+ * rue, fermé par-dessus et par-dessous, et terminé par un lambrequin vertical
+ * qui se lit de face comme d'en dessous.
  *
  * @param {Object} walls Accumulateur de la géométrie opaque.
  * @param {{x:number,y:number}} a Début du pan de façade.
@@ -1948,28 +2084,67 @@ export function appendAwning(walls, a, b, nx, nz, shopfrontTop, color, theme = d
 
   const ux = (b.x - a.x) / length;
   const uz = (b.y - a.y) / length;
-  const centre = (free.start + free.end) / 2;
-  const half = span / 2;
   const at = (along, lift, y) => ({ x: a.x + ux * along + nx * lift, y, z: a.y + uz * along + nz * lift });
 
-  // Juste sous le bandeau d'enseigne (voir `appendShopfront` : le nom occupe
-  // `[innerY, shopfrontTop]`), penché vers la rue de `awningDropM`.
-  const innerY = shopfrontTop - theme.fasciaHeightM - theme.fasciaGapM;
+  const innerY = awningTop(shopfrontTop, theme);
   const outerY = innerY - theme.awningDropM;
+  const depth = theme.awningDepthM;
+  const thick = theme.awningThicknessM;
+  const valance = theme.awningValanceM ?? 0;
+  const cream = theme.awningStripeColor ? srgb(theme.awningStripeColor) : color;
+  const stripe = theme.awningStripeM || span;
 
-  const innerLeft = at(centre - half, 0, innerY);
-  const innerRight = at(centre + half, 0, innerY);
-  const outerRight = at(centre + half, theme.awningDepthM, outerY);
-  const outerLeft = at(centre - half, theme.awningDepthM, outerY);
-  const drop = (p) => ({ x: p.x, y: p.y - theme.awningThicknessM, z: p.z });
-  const innerLeftLow = drop(innerLeft);
-  const innerRightLow = drop(innerRight);
-  const outerRightLow = drop(outerRight);
-  const outerLeftLow = drop(outerLeft);
+  const segmentMax = theme.awningSegmentMaxM || span;
+  const gap = theme.awningSegmentGapM ?? 0;
+  const count = Math.max(1, Math.ceil((span + gap) / (segmentMax + gap)));
+  const width = (span - gap * (count - 1)) / count;
 
-  pushFacetQuad(walls, innerLeft, innerRight, outerRight, outerLeft, color); // dessus
-  pushFacetQuad(walls, outerLeftLow, outerRightLow, innerRightLow, innerLeftLow, color); // dessous
-  pushFacetQuad(walls, outerLeft, outerRight, outerRightLow, outerLeftLow, color); // rive avant
+  for (let s = 0; s < count; s++) {
+    const start = free.start + s * (width + gap);
+    // Des lés entiers, centrés : un nombre impair pour finir sur la toile aux deux rives.
+    let lanes = Math.max(1, Math.round(width / stripe));
+    if (lanes % 2 === 0) lanes += 1;
+    const lane = width / lanes;
+    for (let k = 0; k < lanes; k++) {
+      const l0 = start + k * lane;
+      const l1 = l0 + lane;
+      const tint = k % 2 === 0 ? color : cream;
+      const innerLeft = at(l0, 0, innerY);
+      const innerRight = at(l1, 0, innerY);
+      const outerRight = at(l1, depth, outerY);
+      const outerLeft = at(l0, depth, outerY);
+      const drop = (p, dy) => ({ x: p.x, y: p.y - dy, z: p.z });
+      pushFacetQuad(walls, innerLeft, innerRight, outerRight, outerLeft, tint); // dessus
+      pushFacetQuad(walls, drop(outerLeft, thick), drop(outerRight, thick), drop(innerRight, thick), drop(innerLeft, thick), tint); // dessous
+      // Lambrequin : la retombée verticale de la rive avant, face à la rue et
+      // vers le mur, pour rester lisible d'en dessous.
+      const hang = Math.max(thick, valance);
+      pushFacetQuad(walls, outerLeft, outerRight, drop(outerRight, hang), drop(outerLeft, hang), tint);
+      if (valance > thick) {
+        const back = (p) => ({ x: p.x - nx * 0.01, y: p.y, z: p.z - nz * 0.01 });
+        pushFacetQuad(walls, back(outerRight), back(outerLeft), drop(back(outerLeft), hang), drop(back(outerRight), hang), tint);
+      }
+    }
+    // Joues : les deux flancs triangulaires du store, dans sa toile.
+    for (const [along, sign] of [[start, -1], [start + width, 1]]) {
+      const wall = at(along, 0, innerY);
+      const tip = at(along, depth, outerY);
+      const low = { x: tip.x, y: tip.y - Math.max(thick, valance), z: tip.z };
+      const side = (p) => ({ x: p.x + ux * sign * 0.005, y: p.y, z: p.z + uz * sign * 0.005 });
+      if (sign > 0) pushFacetQuad(walls, side(wall), side(tip), side(low), side({ x: wall.x, y: wall.y - thick, z: wall.z }), color);
+      else pushFacetQuad(walls, side(wall), side({ x: wall.x, y: wall.y - thick, z: wall.z }), side(low), side(tip), color);
+    }
+  }
+}
+
+/** Accroche de l'auvent : au pied du bandeau d'enseigne, au-dessus du cadre des baies. */
+export function awningTop(shopfrontTop, theme) {
+  return shopfrontTop - theme.fasciaHeightM;
+}
+
+/** Bas du lambrequin, sous lequel les baies s'arrêtent (`appendShopfront`). */
+export function awningBottom(shopfrontTop, theme) {
+  return awningTop(shopfrontTop, theme) - theme.awningDropM - Math.max(theme.awningThicknessM, theme.awningValanceM ?? 0);
 }
 
 /** Rayon auquel les chaises entourent une table de terrasse, en mètres. */
@@ -2463,6 +2638,16 @@ export class BuildingLayer {
     }
     const owners = yield* assignPersonalitiesSteps(candidates, personalities, outlines);
     yield;
+    if (this._roadIndex) {
+      const gapOf = (c, ensemble) => frontageScore(c.footprint, this._roadIndex, ensemble);
+      for (const [home, p] of [...owners]) {
+        if (p.secondary || p.named || !regionalLookFor(p.kind, this.region, this.theme)?.front) continue;
+        const block = frontageBlock(home, candidates, gapOf, (c) => !owners.has(c));
+        if (!block) continue;
+        owners.delete(home);
+        owners.set(block, p);
+      }
+    }
 
     let built = 0;
     let panes = 0;
@@ -2877,7 +3062,8 @@ export class BuildingLayer {
             minHeight,
             personality === 'retail' ? null : personalityName,
             this.theme.shopfront,
-            profile
+            profile,
+            AWNING_CLASSES.has(personalityClass) ? awningBottom(shopfrontTop, this.theme.shopfront) : Infinity
           );
         const shopWindows = [];
         const band = i === shopIndex ? wordBand : null;

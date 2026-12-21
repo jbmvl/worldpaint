@@ -75,6 +75,7 @@ import {
   SHADOW_RADIUS_M,
   SHADOW_DISTANCE_M,
   SHADOW_MIN_SUN_Y,
+  SHADOW_FADE_SUN_Y,
 } from './shadowFrame.js';
 import { NIGHT_TRAFFIC_GLSL, updateNightTraffic } from './nightTraffic.js';
 import { SunShadowChunks } from './sunShadowChunks.js';
@@ -837,9 +838,10 @@ export class SceneEnvironment {
     // nuit : la part de nuit est appliquée ensuite, comme le fait la voûte.
     this._publishAerialFog(dayFogColor, [r, g, b], dir, nightMix);
 
-    // L'ombre s'efface en opacité avant de s'éteindre en tout ou rien (sinon un nuage ferait tout disparaître d'un coup).
+    // L’ombre s’efface en opacité avant de s’éteindre en tout ou rien : sinon un nuage ou le soleil qui descend la ferait disparaître d’un coup.
     if (this.sun.shadow && 'intensity' in this.sun.shadow) {
-      this.sun.shadow.intensity = light.shadow * (moonlit ? americanNight : 1);
+      const low = smoothstep(SHADOW_MIN_SUN_Y, SHADOW_FADE_SUN_Y, this._lightDir.y);
+      this.sun.shadow.intensity = light.shadow * low * (moonlit ? americanNight : 1);
     }
 
     // La pluie prend la couleur de la lumière qui la traverse, avec un second

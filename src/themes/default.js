@@ -1338,7 +1338,7 @@ export const BUILDING_PERSONALITIES = {
     sign: { widthM: 14, heightM: 1.5, bottomM: 3.25, ink: '#f2eee4' },
   },
   bakery: { front: '#7d4a2a' }, // bois verni foncé
-  shop: { front: '#3f5560' }, // se lit à sa valeur, pas sa teinte
+  shop: { front: '#5b7380' }, // se lit à sa valeur, pas sa teinte ; assez clair pour ne pas noircir à l'ombre
   fuel: { front: '#b3352f' }, // rouge d'enseigne, jamais confondu avec un commerce quelconque
   // Hôtel Belvédère de la Furka : corps de pierre grise à volets verts, deux
   // rangs de baies au-dessus de la rotonde et « HOTEL » rouge à empattements
@@ -1441,17 +1441,25 @@ export const SHOPFRONT_ICON_DEFAULT = 'building-store';
 
 /**
  * Auvent de restaurant, de bar ou de café (`buildingLayer.appendAwning`) : une retombée
- * tendue depuis le bandeau d'enseigne, en couleur unie. `awningDropM` fixe sa
+ * tendue sous le bandeau d’enseigne, en lés rayés à lambrequin ; les baies s’arrêtent dessous. `awningDropM` fixe sa
  * pente (chute verticale sur `awningDepthM` de saillie) ; `awningMarginM` le
  * retire du bout du pan opposé à l'enseigne en drapeau, qu'il ne touche pas.
  */
 export const AWNING_DEPTH_M = 1.3;
-export const AWNING_DROP_M = 0.5;
+export const AWNING_DROP_M = 0.25;
 export const AWNING_THICKNESS_M = 0.06;
 export const AWNING_MARGIN_M = 0.35;
 /** Toiles d'auvent, une par bâtiment tirée de sa position : jamais la teinte du
  *  bandeau, contre lequel l'auvent se perdrait vu de face. */
 export const AWNING_COLORS = ['#9b2d2a', '#2f6b45', '#b8862f', '#7a2340'];
+/** Lés du store : largeur d'un lé, et teinte écrue alternée avec la toile. */
+export const AWNING_STRIPE_M = 0.42;
+export const AWNING_STRIPE_COLOR = '#ece4d2';
+/** Lambrequin : retombée verticale de la rive avant. */
+export const AWNING_VALANCE_M = 0.18;
+/** Un store banne couvre au plus ceci ; au-delà, plusieurs, séparés d'un jour. */
+export const AWNING_SEGMENT_MAX_M = 4.8;
+export const AWNING_SEGMENT_GAP_M = 0.35;
 
 /**
  * Terrasse d'un restaurant, d'un bar ou d'un café (`buildingLayer._appendTerrace`) :
@@ -2344,6 +2352,11 @@ export const defaultTheme = Object.freeze({
     awningThicknessM: AWNING_THICKNESS_M,
     awningMarginM: AWNING_MARGIN_M,
     awningColors: AWNING_COLORS,
+    awningStripeM: AWNING_STRIPE_M,
+    awningStripeColor: AWNING_STRIPE_COLOR,
+    awningValanceM: AWNING_VALANCE_M,
+    awningSegmentMaxM: AWNING_SEGMENT_MAX_M,
+    awningSegmentGapM: AWNING_SEGMENT_GAP_M,
     terraceDepthM: TERRACE_DEPTH_M,
     terraceSpacingM: TERRACE_SPACING_M,
     terraceClearanceM: TERRACE_CLEARANCE_M,

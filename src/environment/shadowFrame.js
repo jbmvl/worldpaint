@@ -16,6 +16,8 @@ export const SHADOW_LEAD_M = 45;
 export const SHADOW_DISTANCE_M = 800;
 /** Sous cette hauteur de soleil, plus d'ombres (elles s'étirent hors boîte et se coupent net). */
 export const SHADOW_MIN_SUN_Y = 0.08;
+/** Hauteur de soleil sous laquelle les ombres pâlissent, pour être nulles à `SHADOW_MIN_SUN_Y`. */
+export const SHADOW_FADE_SUN_Y = 0.2;
 
 /**
  * Direction du soleil dans le repère de la scène (x est, y haut, z sud).

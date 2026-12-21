@@ -621,7 +621,11 @@ classe, `theme.shopfront.icons`) et le nom dessous. Le nom au mur et l'auvent
 s'arrêtent avant la colonne du drapeau. Les deux enseignes ne sont pas
 éclairées par la scène : elles luisent la nuit. L'auvent (restaurant, bar,
 café) prend une toile tirée de la position du bâtiment, jamais la teinte de la
-devanture. Les tracés des icônes sont extraits du paquet `@tabler/icons` dans
+devanture, rayée de lés écrus et terminée par un lambrequin ; au-delà de
+4,8 m il se partage en plusieurs stores. Il s'accroche au pied du bandeau et
+les baies s'arrêtent sous lui. La baie d'entrée descend au seuil, en deux
+vantaux à poignées sous une imposte. La nuit, toutes les baies de la devanture
+restent éclairées, d'une lumière chaude. Les tracés des icônes sont extraits du paquet `@tabler/icons` dans
 `src/materials/shopIcons.js` par `node scripts/shop-icons.mjs`, à relancer
 après un changement de nom d'icône dans le thème.
 

@@ -299,6 +299,8 @@ import {
   shopfrontTopFor,
   shopfrontEaves,
   streetFacadeIndex,
+  frontageBlock,
+  frontageScore,
   SHOPFRONT_HEIGHT_M,
   SHOPFRONT_CLEARANCE_M,
   towerSide,
@@ -1457,6 +1459,57 @@ test('la devanture regarde la rue, pas la cour ni le pignon', () => {
   // Sans rue devant, pas de façade sur rue.
   const loin = new RoadIndex([{ halfWidth: 3, path: [{ x: -80, y: 0, z: -50 }, { x: -80, y: 0, z: 50 }] }]);
   assert.equal(streetFacadeIndex(maison, loin), -1);
+});
+
+test('la devanture regarde la chaussée plutôt que le sentier plus proche', () => {
+  const maison = [
+    { x: 5, y: 3 },
+    { x: 5, y: -3 },
+    { x: 17, y: -3 },
+    { x: 17, y: 3 },
+  ];
+  // Sentier contre le pignon ouest, chaussée à 12 m du pignon est.
+  const voies = new RoadIndex([
+    { profile: 'path', halfWidth: 0.7, path: [{ x: 3, y: 0, z: -50 }, { x: 3, y: 0, z: 50 }] },
+    { profile: 'minor', halfWidth: 3, path: [{ x: 29, y: 0, z: -50 }, { x: 29, y: 0, z: 50 }] },
+  ]);
+  assert.equal(streetFacadeIndex(maison, voies), 2, 'le pignon est, sur la chaussée');
+  const sentier = new RoadIndex([{ profile: 'path', halfWidth: 0.7, path: [{ x: 3, y: 0, z: -50 }, { x: 3, y: 0, z: 50 }] }]);
+  assert.equal(streetFacadeIndex(maison, sentier), 0, 'sans chaussée, le sentier sert à défaut');
+  // Desserte contre le pignon ouest, route large dont l'axe passe à 22 m du pignon est.
+  const dessertes = new RoadIndex([
+    { profile: 'lane', halfWidth: 1.8, path: [{ x: 1, y: 0, z: -50 }, { x: 1, y: 0, z: 50 }] },
+    { profile: 'major', halfWidth: 4.25, path: [{ x: 39, y: 0, z: -50 }, { x: 39, y: 0, z: 50 }] },
+  ]);
+  assert.equal(streetFacadeIndex(maison, dessertes), 2, 'la route, même au-delà de 20 m de son axe, avant la desserte');
+});
+
+test('le commerce enfermé dans un ensemble prête sa devanture au bloc accolé sur rue', () => {
+  const bloc = (x0, z0, x1, z1) => ({
+    footprint: [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }],
+    x: (x0 + x1) / 2, z: (z0 + z1) / 2, minX: x0, maxX: x1, minZ: z0, maxZ: z1,
+  });
+  const arriere = bloc(0, 0, 10, 10);
+  const avant = bloc(0, 10, 10, 16);
+  const voisin = bloc(30, 10, 40, 16);
+  const gaps = new Map([[arriere, Infinity], [avant, 6], [voisin, 2]]);
+  const gapOf = (c) => gaps.get(c);
+  const libre = () => true;
+  assert.equal(frontageBlock(arriere, [arriere, avant, voisin], gapOf, libre), avant, 'le bloc qui le touche, pas le plus proche de la rue');
+  assert.equal(frontageBlock(arriere, [arriere, avant], gapOf, (c) => c !== avant), null, 'un bloc déjà pris ne la reçoit pas');
+  gaps.set(arriere, 15);
+  assert.equal(frontageBlock(arriere, [arriere, avant], gapOf, libre), avant, 'le corps en retrait la cède au corps sur rue');
+  gaps.set(arriere, 8);
+  assert.equal(frontageBlock(arriere, [arriere, avant], gapOf, libre), null, 'deux mitoyennes sur la même rue gardent chacune la leur');
+});
+
+test('un pan qui ne voit la chaussée qu\'à travers un corps voisin ne compte pas', () => {
+  const carre = (x0, x1) => [{ x: x0, z: 0 }, { x: x1, z: 0 }, { x: x1, z: 10 }, { x: x0, z: 10 }];
+  const arriere = carre(0, 10);
+  const voisin = carre(11.5, 20);
+  const voie = new RoadIndex([{ profile: 'minor', halfWidth: 2, path: [{ x: 28, y: 0, z: -50 }, { x: 28, y: 0, z: 50 }] }]);
+  assert.equal(frontageScore(arriere, voie), 16);
+  assert.equal(frontageScore(arriere, voie, [voisin]), Infinity);
 });
 
 test('le clocher est dimensionné et posé sur le bâtiment qui le porte', () => {
