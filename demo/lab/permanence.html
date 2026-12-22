@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Banc de permanence</title>
+<script src="/node_modules/suncalc/suncalc.js"></script>
+<script type="importmap">
+{ "imports": {
+  "three": "/node_modules/three/build/three.module.js",
+  "three/examples/jsm/objects/Sky.js": "/node_modules/three/examples/jsm/objects/Sky.js",
+  "suncalc": "/demo/lab/suncalc-global.js",
+  "pbf": "/node_modules/pbf/index.js",
+  "@mapbox/vector-tile": "/node_modules/@mapbox/vector-tile/index.js",
+  "@mapbox/point-geometry": "/node_modules/@mapbox/point-geometry/index.js"
+} }
+</script>
+</head>
+<body>
+<script type="module">
+/*
+ * Banc de permanence — le même lieu, atteint par des chemins différents, doit
+ * porter le même paysage. Rien n'est rendu : le banc compare ce qui est bâti.
+ * Piloté par `scripts/permanence-audit.mjs`.
+ *
+ *   await permanenceLab.run({ away: 700, radius: 150 })
+ *
+ * Trois visites du même point : montage direct ; aller-retour à `away` mètres
+ * (même repère, histoire différente) ; départ d'ailleurs (autre repère).
+ * Les sommets et les instances à moins de `radius` mètres sont ramenés en
+ * mètres du point, puis appariés maillage par maillage à `TOLERANCE_M` près.
+ */
+import * as THREE from 'three';
+import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { createWorld, autumnTheme, winterTheme } from '/src/index.js';
+import { EARTH_CIRCUMFERENCE } from '/src/core/tileMath.js';
+
+const params = new URLSearchParams(location.search);
+const base = `/demo/lab/places/${params.get('lieu') || 'station-montreuil-bellay'}`;
+const place = await (await fetch(`${base}/place.json`)).json();
+const theme = { automne: autumnTheme, hiver: winterTheme }[params.get('saison')] ?? null;
+const at = { lng: Number(params.get('lng') ?? place.lng), lat: Number(params.get('lat') ?? place.lat) };
+
+const TOLERANCE_M = 0.06;
+const SEARCH_M = 2;
+const STEP_M = 90;
+const pause = () => new Promise((r) => setTimeout(r, 0));
+
+const shift = (east, south) => ({
+  lng: at.lng + east / (111320 * Math.cos(at.lat * Math.PI / 180)),
+  lat: at.lat - south / 110574,
+});
+
+async function settle(world, spot) {
+  const c = world.composer;
+  for (let i = 0; i < 20000 && (c.vegetation?.pending || c.bubble.processRebuildQueue(50)); i++) {
+    c.vegetation.processQueue(50);
+    if (i % 20 === 0) await pause();
+  }
+  const p = world.frame.toLocal(spot.lng, spot.lat);
+  world.advance(0, { x: p.x, y: world.composer.groundElevationAt(p.x, p.z) ?? 0, z: p.z });
+}
+
+/** Monte au premier point du trajet, rejoint les suivants pas à pas, rend l'inventaire autour de `at` (ou ce que `read` lit du monde). */
+async function visit(path, radius, read = inventory) {
+  const scene = new THREE.Scene();
+  const world = createWorld({
+    THREE, scene, sky: { Sky }, theme,
+    elevation: { zoom: place.elevation.zoom ?? place.zoom, url: `${base}/dem/{z}/{x}/{y}.${place.elevation.extension}`, encoding: place.elevation.encoding },
+    vector: place.vector ? { tiles: [`${location.origin}${base}/vector/{z}/{x}/{y}.pbf`], maxZoom: place.vector.maxZoom } : null,
+  });
+  let [east, south] = path[0];
+  let spot = shift(east, south);
+  await world.mountAt(spot.lng, spot.lat, { budgetMs: 50 });
+  await settle(world, spot);
+  for (const [toEast, toSouth] of path.slice(1)) {
+    const steps = Math.ceil(Math.hypot(toEast - east, toSouth - south) / STEP_M);
+    for (let i = 1; i <= steps; i++) {
+      spot = shift(east + (toEast - east) * i / steps, south + (toSouth - south) * i / steps);
+      await world.setCenter(spot.lng, spot.lat);
+      await world.refresh(spot.lng, spot.lat);
+      await settle(world, spot);
+    }
+    [east, south] = [toEast, toSouth];
+  }
+  // Le pas de relève laisse le décor centré à côté : la visite se compare une fois bâtie au point même.
+  await world.setCenter(spot.lng, spot.lat);
+  await world.refresh(spot.lng, spot.lat, { force: true });
+  await settle(world, spot);
+  const dump = read(world, radius);
+  world.dispose();
+  return dump;
+}
+
+/** Étiquette d'un maillage : son nom, sinon son matériau, sinon la couche qui le porte. */
+function labels(world) {
+  const owners = new Map();
+  for (const [name, layer] of Object.entries(world.composer)) {
+    for (const key of ['group', 'root', 'mesh']) if (layer?.[key]?.isObject3D) owners.set(layer[key], name);
+  }
+  return (mesh) => {
+    let owner = '';
+    for (let o = mesh; o && !owner; o = o.parent) owner = owners.get(o) ?? '';
+    return `${owner}/${mesh.name || mesh.material?.name || mesh.geometry?.name || mesh.type}`;
+  };
+}
+
+function inventory(world, radius) {
+  const p = world.frame.toLocal(at.lng, at.lat);
+  // Mètres vrais de `at` : l'échelle du repère change d'une bande de latitude à l'autre.
+  const metres = EARTH_CIRCUMFERENCE * Math.cos(at.lat * Math.PI / 180) / 2 ** world.frame.zoom / world.frame.scale;
+  const label = labels(world);
+  const found = new Map();
+  const m = new THREE.Matrix4(), im = new THREE.Matrix4(), v = new THREE.Vector3();
+  world.composer.root.updateWorldMatrix(true, true);
+  const roots = new Set([world.composer.root, world.composer.bubble.group].filter(Boolean));
+  for (const root of roots) {
+    root.updateWorldMatrix(true, true);
+    root.traverse((mesh) => {
+      if (!mesh.isMesh || mesh.count === 0) return;
+      const g = mesh.geometry, position = g.attributes.position;
+      if (!position) return;
+      const key = label(mesh);
+      if (!found.has(key)) found.set(key, []);
+      const list = found.get(key);
+      const keep = (x, y, z, extra) => {
+        const dx = (x - p.x) * metres, dz = (z - p.z) * metres;
+        if (dx * dx + dz * dz < radius * radius) list.push([dx, y, dz, ...extra]);
+      };
+      if (mesh.isInstancedMesh) {
+        for (let i = 0; i < mesh.count; i++) {
+          mesh.getMatrixAt(i, im);
+          m.multiplyMatrices(mesh.matrixWorld, im);
+          const e = m.elements, c = mesh.instanceColor?.array;
+          keep(e[12], e[13], e[14], [e[0], e[2], e[5], ...(c ? [c[i * 3], c[i * 3 + 1]] : [])]);
+        }
+        return;
+      }
+      const color = g.attributes.color ?? g.attributes.aColor;
+      const seen = new Set();
+      // Les cases d'un grand maillage partagent l'index : chacune n'en dessine qu'une plage.
+      const { start } = g.drawRange;
+      const end = Math.min(g.index ? g.index.count : position.count, start + g.drawRange.count);
+      for (let k = start; k < end; k++) {
+        const i = g.index ? g.index.getX(k) : k;
+        if (seen.has(i)) continue;
+        seen.add(i);
+        v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+        keep(v.x, v.y, v.z, color ? [color.getX(i), color.getY(i)] : []);
+      }
+    });
+  }
+  return found;
+}
+
+/** Part des éléments de `a` sans jumeau dans `b` : même place, puis mêmes attributs. */
+function orphans(a, b, radius) {
+  const cell = (x) => Math.floor(x / 0.5);
+  const grid = new Map();
+  for (const e of b) {
+    const key = `${cell(e[0])},${cell(e[2])}`;
+    if (!grid.has(key)) grid.set(key, []);
+    grid.get(key).push(e);
+  }
+  // Un élément au ras du disque peut n'être que d'un côté.
+  const inner = (radius - 2) ** 2;
+  const near = (e, f, from, to) => { for (let i = from; i < to; i++) if (Math.abs((e[i] ?? 0) - (f[i] ?? 0)) > TOLERANCE_M) return false; return true; };
+  let total = 0, moved = 0, changed = 0;
+  const examples = [], shifts = [];
+  /** Distance au plus proche élément de `b`, `Infinity` au-delà de `SEARCH_M`. */
+  const shiftOf = (e) => {
+    let best = Infinity;
+    for (let i = cell(e[0] - SEARCH_M); i <= cell(e[0] + SEARCH_M); i++) {
+      for (let j = cell(e[2] - SEARCH_M); j <= cell(e[2] + SEARCH_M); j++) {
+        for (const f of grid.get(`${i},${j}`) ?? []) best = Math.min(best, Math.hypot(e[0] - f[0], e[1] - f[1], e[2] - f[2]));
+      }
+    }
+    return best <= SEARCH_M ? best : Infinity;
+  };
+  for (const e of a) {
+    if (e[0] ** 2 + e[2] ** 2 > inner) continue;
+    total++;
+    let place = false, same = false;
+    for (let i = cell(e[0] - TOLERANCE_M); i <= cell(e[0] + TOLERANCE_M) && !same; i++) {
+      for (let j = cell(e[2] - TOLERANCE_M); j <= cell(e[2] + TOLERANCE_M) && !same; j++) {
+        for (const f of grid.get(`${i},${j}`) ?? []) {
+          if (!near(e, f, 0, 3)) continue;
+          place = true;
+          if (near(e, f, 3, e.length)) { same = true; break; }
+        }
+      }
+    }
+    if (same) continue;
+    if (place) changed++;
+    else if (moved++ % 16 === 0 && shifts.length < 2000) shifts.push(shiftOf(e));
+    if (examples.length < 4) examples.push(e.slice(0, 3).map((n) => Math.round(n * 10) / 10));
+  }
+  shifts.sort((x, y) => x - y);
+  return { total, moved, changed, examples, shift: shifts.length ? shifts[shifts.length >> 1] : 0 };
+}
+
+async function run({ away = 700, radius = 150, only = null, from = [-away * 0.8, away * 0.6] } = {}) {
+  const direct = await visit([[0, 0]], radius);
+  const paths = {
+    'montage direct refait': [[0, 0]],
+    'aller-retour': [[0, 0], [away, 0], [0, 0]],
+    'départ d’ailleurs': [from, [0, 0]],
+  };
+  const result = {};
+  for (const [name, path] of Object.entries(paths)) {
+    if (only && !name.startsWith(only)) continue;
+    const other = await visit(path, radius);
+    const rows = [];
+    for (const key of new Set([...direct.keys(), ...other.keys()])) {
+      const gone = orphans(direct.get(key) ?? [], other.get(key) ?? [], radius);
+      const come = orphans(other.get(key) ?? [], direct.get(key) ?? [], radius);
+      if (gone.total + come.total === 0) continue;
+      rows.push({ key, total: gone.total, lost: gone.moved, gained: come.moved, changed: gone.changed, shift: Number.isFinite(gone.shift) ? Math.round(gone.shift * 100) / 100 : null, examples: [...gone.examples.slice(0, 2), ...come.examples.slice(0, 2)] });
+    }
+    result[name] = rows.sort((a, b) => (b.lost + b.gained + b.changed) - (a.lost + a.gained + a.changed));
+  }
+  return result;
+}
+
+window.permanenceLab = { run, visit };
+window.permanenceLabReady = true;
+</script>
+</body>
+</html>

@@ -162,7 +162,7 @@ import {
   levelRow,
 } from './ribbonGeometry.js';
 import { srgb } from '../core/color.js';
-import { SNOW_COVER_GLSL } from '../terrain/snowCover.js';
+import { SNOW_COVER_GLSL, snowOrigin } from '../terrain/snowCover.js';
 import {
   ROAD_TEXTURE_LENGTH,
   createRoadCanvas,
@@ -1689,9 +1689,10 @@ export class RoadNetwork {
 
     const { bubble } = this;
     if (this._continuityFrame !== bubble.frame) {
-      this._continuity = new RoadContinuity();
+      this._continuity = new RoadContinuity(bubble.frame);
       this._continuityFrame = bubble.frame;
     }
+    const worldOrigin = snowOrigin(bubble.frame);
     // Terrain naturel, déblai exclu : la plate-forme décide de l'entaille, elle ne peut pas en dépendre.
     const sampleElevation = (x, z) => bubble.naturalElevationAtLocal(x, z, 0) * bubble.verticalScale;
 
@@ -1814,6 +1815,7 @@ export class RoadNetwork {
             lift: roadLiftFor(spec),
             textureLength: ROAD_TEXTURE_LENGTH, // pas au sol constant, quelle que soit la largeur
             tips: ribbon.tips,
+            origin: worldOrigin,
           });
         if (added) segments++;
         if (buffer.ground) {
@@ -1844,6 +1846,7 @@ export class RoadNetwork {
       const lift = roadLiftFor(this.theme.roads.profiles[area.profile]);
       const piece = junctionSurface(area, lift, {
         textureLength: ROAD_TEXTURE_LENGTH,
+        origin: worldOrigin,
         base: buffer.positions.length / 3,
       });
       if (!piece) continue;

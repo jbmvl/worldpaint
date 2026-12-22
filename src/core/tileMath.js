@@ -57,12 +57,20 @@ export function tileSizeMeters(z, lat) {
 }
 
 /**
+ * Pas de latitude de l'échelle du repère, en degrés. Deux départs voisins
+ * partagent ainsi la même échelle, donc les mêmes longueurs : tout ce qui se
+ * compte en mètres (pas, portées, seuils) y tombe au même endroit. L'écart à
+ * l'échelle exacte reste sous 0,1 % jusqu'à 65° de latitude.
+ */
+export const FRAME_SCALE_LAT_STEP = 0.05;
+
+/**
  * Crée un repère local métrique ancré sur (originLng, originLat) au zoom `z`.
  * Retourne un objet figé exposant les conversions dans les deux sens.
  */
 export function createLocalFrame(originLng, originLat, z) {
   const origin = lngLatToTile(originLng, originLat, z);
-  const scale = tileSizeMeters(z, originLat);
+  const scale = tileSizeMeters(z, Math.round(originLat / FRAME_SCALE_LAT_STEP) * FRAME_SCALE_LAT_STEP);
 
   /** Point géographique → mètres locaux `{x: est, z: sud}`. */
   const toLocal = (lng, lat) => {

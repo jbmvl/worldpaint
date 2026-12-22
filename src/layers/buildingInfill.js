@@ -25,7 +25,7 @@
  * tirages de maille, jamais celui des tuiles.
  */
 
-import { eachWorldCell, hash32, randomStream } from '../core/groundSeed.js';
+import { eachWorldCell, worldCellAt, hash32, randomStream } from '../core/groundSeed.js';
 import { inCorridor } from './roadCorridor.js';
 
 /** Mot de région qui autorise le semis. */
@@ -424,7 +424,7 @@ export function* planInfillSteps({
   });
   yield;
 
-  const coverage = coverageField(eligible, realHash, D);
+  const coverage = coverageField(frame, eligible, realHash, D);
 
   // 3. Acceptation dans l'ordre des tirages : le même sol rend le même village.
   const fronts = new Map();
@@ -548,40 +548,43 @@ const COVERAGE_CELL_M = 50;
 
 /**
  * Part relevée du bâti autour d'un point : bâtiments relevés sur bâtiments
- * attendus, dans un disque. Ne dépend que de la donnée autour du point.
+ * attendus, dans un disque de mailles mondiales. Ne dépend que de la donnée
+ * autour du point.
  */
-function coverageField(streets, realHash, D) {
+function coverageField(frame, streets, realHash, D) {
   const length = new Map();
   const count = new Map();
-  const key = (x, z) => `${Math.floor(x / COVERAGE_CELL_M)},${Math.floor(z / COVERAGE_CELL_M)}`;
+  const keyOf = (id, row) => id * 67108864 + row;
+  const add = (map, x, z, value) => {
+    const { id, row } = worldCellAt(frame, x, z, COVERAGE_CELL_M);
+    const k = keyOf(id, row);
+    map.set(k, (map.get(k) ?? 0) + value);
+  };
   for (const segment of streets) {
     const path = segment.path;
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1], b = path[i];
-      const len = Math.hypot(b.x - a.x, b.z - a.z);
-      const k = key((a.x + b.x) / 2, (a.z + b.z) / 2);
-      length.set(k, (length.get(k) ?? 0) + len);
+      add(length, (a.x + b.x) / 2, (a.z + b.z) / 2, Math.hypot(b.x - a.x, b.z - a.z));
     }
   }
-  for (const item of realHash.all()) {
-    const k = key(item.x, item.z);
-    count.set(k, (count.get(k) ?? 0) + 1);
-  }
+  for (const item of realHash.all()) add(count, item.x, item.z, 1);
   const memo = new Map();
-  const reach = Math.ceil(D.coverageRadius / COVERAGE_CELL_M);
+  const R = D.coverageRadius;
+  const reach = Math.ceil(R / COVERAGE_CELL_M) + 0.01;
   return {
     at(x, z) {
-      const ci = Math.floor(x / COVERAGE_CELL_M), cj = Math.floor(z / COVERAGE_CELL_M);
-      const k = `${ci},${cj}`;
+      const own = worldCellAt(frame, x, z, COVERAGE_CELL_M);
+      const k = keyOf(own.id, own.row);
       if (memo.has(k)) return memo.get(k);
+      let cx = x, cz = z;
+      eachWorldCell(frame, x, z, x, z, COVERAGE_CELL_M, (id, row, x0, z0, size) => { cx = x0 + size / 2; cz = z0 + size / 2; });
       let meters = 0, found = 0;
-      for (let i = ci - reach; i <= ci + reach; i++) {
-        for (let j = cj - reach; j <= cj + reach; j++) {
-          if ((i - ci) ** 2 + (j - cj) ** 2 > reach * reach) continue;
-          meters += length.get(`${i},${j}`) ?? 0;
-          found += count.get(`${i},${j}`) ?? 0;
-        }
-      }
+      eachWorldCell(frame, cx - R, cz - R, cx + R, cz + R, COVERAGE_CELL_M, (id, row, x0, z0, size) => {
+        if (Math.hypot(x0 + size / 2 - cx, z0 + size / 2 - cz) > reach * size) return;
+        const near = keyOf(id, row);
+        meters += length.get(near) ?? 0;
+        found += count.get(near) ?? 0;
+      });
       const expected = (meters / 100) * 2 * D.expectedPer100m;
       const share = expected > 0 ? found / expected : 1;
       memo.set(k, share);

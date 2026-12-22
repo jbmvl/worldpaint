@@ -37,7 +37,7 @@ import { orientedBox, roofTriangles, roofRise, roofSnowColor, roofSnowLift, flat
 import { windowFamilyFor, windowLookFor } from './windowFamilies.js';
 import { pointInRing } from './furniturePlacement.js';
 import { resolveFootprintOverlapsSteps } from './footprintOverlap.js';
-import { randomAt } from '../core/groundSeed.js';
+import { SEED_STEPS, SEED_ZOOM, randomAt } from '../core/groundSeed.js';
 import { pointInAreas, nearestNamedPlace } from './settlement.js';
 import { clipPolygonOutsideCorridor } from './roadCorridor.js';
 import { roadStyleFor, hiddenInTown } from './roadNetwork.js';
@@ -347,7 +347,9 @@ export const FOOTPRINT_TWIN_AREA_RATIO = 0.8;
  * coïncident pas. Extrudées toutes deux, leurs murs se disputeraient le pixel.
  * Jumelles : aires voisines, le centre de chacune dans l'autre, et le même
  * dessous — les parties empilées d'une tour se superposent ainsi sans se
- * répéter. La première de `candidates` est gardée. Pure.
+ * répéter. La plus grande est gardée, à aire égale la plus à l'ouest : le
+ * choix ne suit pas l'ordre de `candidates`, qui est celui des distances à
+ * l'observateur. Pure.
  *
  * @param {Array<{footprint:Array<{x:number,z:number}>|null,area:number,x:number,z:number}>} candidates
  * @returns {Array} les candidats gardés, dans leur ordre.
@@ -356,9 +358,10 @@ export function dropTwinFootprints(...args) { return finishGeneration(dropTwinFo
 
 export function* dropTwinFootprintsSteps(candidates, cellM = 25) {
   const cells = new Map();
-  const kept = [];
+  const kept = new Set();
   let visited = 0;
-  for (const c of candidates) {
+  const ranked = [...candidates].sort((a, b) => b.area - a.area || a.x - b.x || a.z - b.z);
+  for (const c of ranked) {
     if (++visited % 32 === 0) yield;
     const cx = Math.floor(c.x / cellM);
     const cz = Math.floor(c.z / cellM);
@@ -381,14 +384,14 @@ export function* dropTwinFootprintsSteps(candidates, cellM = 25) {
       }
     }
     if (twin) continue;
-    kept.push(c);
+    kept.add(c);
     if (c.footprint) {
       const key = `${cx},${cz}`;
       if (!cells.has(key)) cells.set(key, []);
       cells.get(key).push(c);
     }
   }
-  return kept;
+  return candidates.filter((c) => kept.has(c));
 }
 
 /**
@@ -892,7 +895,8 @@ function facingStreet(ring, roadIndex, reach, masked = null) {
       score = Math.min(score, streetRank(segment) * STREET_RANK_M + Math.max(0, gap));
       return false;
     });
-    if (score >= bestScore) continue;
+    // Deux pans d'angle à la même note : le premier du contour, pas le bruit.
+    if (score > bestScore - 1e-3 || score === Infinity) continue;
     if (masked?.(mx + nx * FRONTAGE_PROBE_M, mz + nz * FRONTAGE_PROBE_M)) continue;
     bestScore = score;
     best = i;
@@ -1665,7 +1669,7 @@ export function doorFacadeIndex(ring, longest, minLength) {
   for (let i = 0; i < ring.length; i++) {
     const n = normal(i);
     const dot = n.x * back.x + n.z * back.z;
-    if (i !== longest && n.length >= minLength && dot < facing) {
+    if (i !== longest && n.length >= minLength && dot < facing - 1e-6) {
       facing = dot;
       best = i;
     }
@@ -2458,27 +2462,30 @@ export class BuildingLayer {
     // d'une tuile à l'autre. On dédoublonne sur un centre au demi-mètre, croisé
     // avec le nombre de sommets — deux bâtisses voisines peuvent partager un
     // centre arrondi, pas une silhouette.
-    const seen = new Set();
-    const candidates = [];
-    const outlines = [];
+    // Le centre se quantifie en coordonnées de tuile, et la copie gardée est la
+    // plus à l'ouest : ni l'origine du repère ni l'ordre des tuiles ne choisissent.
+    const seen = new Map();
+    const perTile = SEED_STEPS * 2 ** (SEED_ZOOM - zoom);
 
     yield* visitFeatures(source, BUILDING_SOURCE_LAYER, tiles, (geometry, properties) => {
       for (const ring of outerRings(geometry)) {
         if (!Array.isArray(ring) || ring.length < 4) continue;
 
         const [cLng, cLat] = ringCentroid(ring);
-        const x = (lngToTileX(cLng, zoom) - origin.x) * scale;
-        const z = (latToTileY(cLat, zoom) - origin.y) * scale;
+        const tx = lngToTileX(cLng, zoom), ty = latToTileY(cLat, zoom);
+        const x = (tx - origin.x) * scale;
+        const z = (ty - origin.y) * scale;
         const distance = Math.hypot(x - here.x, z - here.z);
         if (distance > radius) continue;
 
-        const key = `${Math.round(x * 2)},${Math.round(z * 2)},${ring.length},${isHiddenOutline(properties)}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-
-        (isHiddenOutline(properties) ? outlines : candidates).push({ ring, properties, distance, x, z });
+        const key = `${Math.round(tx * perTile)},${Math.round(ty * perTile)},${ring.length},${isHiddenOutline(properties)}`;
+        const previous = seen.get(key);
+        if (previous && (previous.x < x || (previous.x === x && previous.z <= z))) continue;
+        seen.set(key, { ring, properties, distance, x, z });
       }
     });
+    const candidates = [], outlines = [];
+    for (const c of seen.values()) (isHiddenOutline(c.properties) ? outlines : candidates).push(c);
 
     // L’association porte sur les empreintes brutes : la découpe routière
     // ne doit pas détacher un lieu de son bâtiment.
@@ -2521,7 +2528,7 @@ export class BuildingLayer {
       for (const ring of outerRings(geometry)) {
         const local = ring.map(([lng, lat]) => ({ x: (lngToTileX(lng, zoom) - origin.x) * scale, z: (latToTileY(lat, zoom) - origin.y) * scale }));
         if (local.length < 4 || !local.every((p) => Number.isFinite(p.x) && Number.isFinite(p.z))) continue;
-        const key = properties.name || `${Math.round(local[0].x)},${Math.round(local[0].z)}`;
+        const key = properties.name || ring[0].map((v) => v.toFixed(5)).join();
         if (!enclosureByKey.has(key)) enclosureByKey.set(key, { name: properties.name || null, rings: [] });
         enclosureByKey.get(key).rings.push(local);
       }
@@ -2546,7 +2553,7 @@ export class BuildingLayer {
 
     // Le tri est ce qui rend le plafond acceptable : ce qui saute est toujours
     // le plus lointain, jamais ce qui est sous les yeux.
-    candidates.sort((a, b) => a.distance - b.distance);
+    candidates.sort((a, b) => a.distance - b.distance || a.x - b.x || a.z - b.z);
     const beyond = candidates.findIndex((c) => c.distance > DECOR_STABLE_RADIUS_M);
     const ceiling = Math.max(BUILDING_MAX_COUNT, beyond === -1 ? candidates.length : beyond);
     if (candidates.length > ceiling) {
@@ -2632,7 +2639,7 @@ export class BuildingLayer {
       }
       this.syntheticCount = synthetic.length;
       if (candidates.length > ceiling) {
-        candidates.sort((a, b) => a.distance - b.distance);
+        candidates.sort((a, b) => a.distance - b.distance || a.x - b.x || a.z - b.z);
         candidates.length = ceiling;
       }
     }
@@ -2926,7 +2933,7 @@ export class BuildingLayer {
       const pa = ordered[i];
       const pb = ordered[(i + 1) % ordered.length];
       const panLength = Math.hypot(pb.x - pa.x, pb.y - pa.y);
-      if (panLength > frontLength) {
+      if (panLength > frontLength + 1e-4) {
         frontLength = panLength;
         frontIndex = i;
       }

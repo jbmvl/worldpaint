@@ -80,7 +80,7 @@ vec3 terrainDisplacement(vec3 point, vec3 sourceNormal, float roadMask, out floa
            // ne suivent plus la grille de la maille. Pas sur une paroi, dont la
            // marche est déjà le dessin.
            if (uGrainShift.x > 0.0 && grainAmplitudeM > 0.0) {
-             vec2 q = point.xz / uGrainShift.x;
+             vec2 q = (point.xz + uGroundOrigin) / uGrainShift.x;
              bump.xz += vec2(lowPolyNoise(q + 17.3), lowPolyNoise(q - 41.7)) * uGrainShift.y * (1.0 - steep);
            }
            return bump * (1.0 - roadMask);

@@ -1148,11 +1148,12 @@ export class GroundClassMap {
     if (elevationAt) {
       const cellPx = PLANTED_CEILING_CELL_M * perMeter;
       const { x, y, size } = this._window;
-      const from = (texel) => Math.floor(texel / perMeter / PLANTED_CEILING_CELL_M) * PLANTED_CEILING_CELL_M;
+      // Mailles calées sur le monde, en mètres depuis le coin de la carte.
+      const from = (texel, start) => Math.floor((start + texel / perMeter) / PLANTED_CEILING_CELL_M) * PLANTED_CEILING_CELL_M - start;
       const to = (texel) => Math.min(CLASS_AREA_M, (texel + size) / perMeter);
-      for (let cz = from(y); cz < to(y); cz += PLANTED_CEILING_CELL_M) {
+      for (let cz = from(y, origin.y * scale + originZ); cz < to(y); cz += PLANTED_CEILING_CELL_M) {
         yield;
-        for (let cx = from(x); cx < to(x); cx += PLANTED_CEILING_CELL_M) {
+        for (let cx = from(x, origin.x * scale + originX); cx < to(x); cx += PLANTED_CEILING_CELL_M) {
           const h = elevationAt(originX + cx + PLANTED_CEILING_CELL_M / 2, originZ + cz + PLANTED_CEILING_CELL_M / 2);
           if (Number.isFinite(h) && h >= PLANTED_CEILING_M) ctx.fillRect(cx * perMeter, cz * perMeter, cellPx, cellPx);
         }
@@ -1258,11 +1259,11 @@ export class GroundClassMap {
     const { ctx } = this;
     const half = CLASS_AREA_M / 2;
     const perMeter = CLASS_PIXELS / CLASS_AREA_M;
-    // Origine calée sur un texel entier : deux cartes faites de deux points
-    // voisins peignent la même chose aux mêmes texels là où elles se recouvrent.
-    const originX = Math.round((here.x - half) * perMeter) / perMeter;
-    const originZ = Math.round((here.z - half) * perMeter) / perMeter;
     const { origin, scale, zoom } = frame;
+    // Origine calée sur un texel entier du monde, pas de la scène : deux cartes
+    // peignent les mêmes texels là où elles se recouvrent, d'où qu'on soit parti.
+    const originX = snapToGround(here.x - half, origin.x * scale, 1 / perMeter);
+    const originZ = snapToGround(here.z - half, origin.y * scale, 1 / perMeter);
     this._window = this._windowAround((here.x - originX) * perMeter, (here.z - originZ) * perMeter, perMeter);
 
     // Le fond est **peint**, pas effacé : identifiant zéro, alpha plein. Un
@@ -1718,7 +1719,7 @@ function sampleField(field, u, v) {
  * marais lointain garde ses flaques ici quand le shader a déjà perdu les
  * siennes (voir `docs/surfaces.md`).
  *
- * @param {number} x Mètres locaux.
+ * @param {number} x Mètres du monde (scène + `snowOrigin(frame)`), comme le shader.
  * @param {number} z
  * @param {number} standing Part du sol sous l'eau pour la matière de ce point
  *        (`SURFACE_LOOK[kind].standingWater`), de 0 à 1. Zéro si la matière
@@ -1769,7 +1770,7 @@ export const PATCH_SCALE_M = 38;
 export const PATCH_SCALE_FAR_M = Math.round(PATCH_SCALE_M * 1.7);
 
 /**
- * Part de plaque en un point, de 0 à 1 — le pendant CPU de `gPatch` dans le
+ * Part de plaque en un point du monde (scène + `snowOrigin(frame)`), de 0 à 1 — le pendant CPU de `gPatch` dans le
  * shader du sol, pour qu'un ouvrage peint de la couleur du sol (le dessus
  * d'une falaise de déblai) suive aussi ses plaques.
  */
@@ -1801,4 +1802,9 @@ export function poolEdgeGain(pool) {
     return t * t * (3 - 2 * t);
   };
   return Math.max(0, smooth(0, 0.35, pool) - smooth(0.4, 0.9, pool));
+}
+
+/** Cale une coordonnée de scène sur la grille du monde de pas `step` ; `start` : où tombe l'origine de la scène. Pure. */
+export function snapToGround(value, start, step) {
+  return Math.round((start + value) / step) * step - start;
 }

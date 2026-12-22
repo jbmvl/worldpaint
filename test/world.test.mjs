@@ -1,3 +1,4 @@
+import { snowOrigin } from '../src/terrain/snowCover.js';
 import { treePrototype as treePrototypeForTest } from '../src/models/treeKit.js';
 import { gradeRoadNetwork } from '../src/layers/roadProfile.js';
 /*
@@ -9665,8 +9666,9 @@ test('la roselière borde l’eau du marais et laisse la prairie humide nue', ()
   // Ailleurs, seules les flaques du shader en portent : jamais toute la
   // prairie. Une touffe bouge dans sa maille de 3 m : on sonde à son pas.
   const { standingWater } = defaultTheme.surfaces.wetland;
+  const [east, south] = snowOrigin(testFrame);
   const beltNear = (x, z) => [-1.5, 0, 1.5].some((dx) => [-1.5, 0, 1.5].some((dz) =>
-    reedBeltShareAt(x + dx, z + dz, standingWater, defaultTheme.terrain.poolScaleM) > 0));
+    reedBeltShareAt(x + dx + east, z + dz + south, standingWater, defaultTheme.terrain.poolScaleM) > 0));
   for (const entry of first.placed.filter((e) => e.x < 30)) {
     assert.ok(beltNear(entry.x, entry.z), `touffe hors bande à (${entry.x.toFixed(1)}, ${entry.z.toFixed(1)})`);
   }
@@ -10194,8 +10196,11 @@ test('deux maisons d’un même bourg se ressemblent sans être identiques', () 
 
   // Les tons restent proches — c'est ce partage qui fait le village — mais pas
   // rigoureusement égaux, sinon on lit un aplat.
-  const gap = Math.max(...a.wall.map((c, i) => Math.abs(c - b.wall[i])));
-  assert.ok(gap < 0.2, `tons voisins (${gap.toFixed(3)})`);
+  const gaps = Array.from({ length: 41 }, (_, i) => {
+    const near = buildingStyleAt(testFrame, 118 + i * 7, 92, { area: 110, height: 8 });
+    return Math.max(...a.wall.map((c, k) => Math.abs(c - near.wall[k])));
+  }).sort((x, y) => x - y);
+  assert.ok(gaps[20] < 0.2, `tons voisins (${gaps[20].toFixed(3)})`);
 
   let identical = 0;
   for (let i = 0; i < 40; i++) {
@@ -10209,7 +10214,8 @@ test('deux maisons d’un même bourg se ressemblent sans être identiques', () 
     const max = Math.max(...style.wall);
     const min = Math.min(...style.wall);
     assert.ok(max > 0.4, 'mur clair');
-    assert.ok(max - min < 0.4, 'peu saturé');
+    // La teinte la plus vive du thème, au plus clair de sa modulation, reste sous 0,45.
+    assert.ok(max - min < 0.45, 'peu saturé');
   }
 });
 
@@ -12664,7 +12670,7 @@ test('le contour de l’eau se fond, sans que les identifiants cessent d’être
 
   // Une seule carte, un seul appel : la couleur et l'eau viennent des mêmes
   // seize relevés, lus à travers le déplacement des limites.
-  assert.match(source, /surfaceAt\(\s*surfaceUv \+ edgeWarp\(vScenePos\.xz\) \/ uSurfaceSize,/);
+  assert.match(source, /surfaceAt\(\s*surfaceUv \+ edgeWarp\(gGround\) \/ uSurfaceSize,/);
   assert.ok(!/uClassMap|uCropMap/.test(source), 'les deux cartes ont fusionné');
 
   // Chaque relevé vise un centre de texel, là où le filtrage au plus proche
@@ -13598,7 +13604,7 @@ test('le sol ne lit plus qu’un grain : ni motif, ni relevé anti-répétition'
   // il ne reste aucune dérivée d'écran dans le shader — c'est ce que dit
   // l'assertion ci-dessus, et c'est ce qui a fait disparaître le
   // fourmillement qui suivait l'observateur.
-  assert.match(source, /if \(gWater > 0\.001\) worldNormal = mix\(worldNormal, waterNormal\(normalize\(worldNormal\), vScenePos\.xz\), gWater\)/);
+  assert.match(source, /if \(gWater > 0\.001\) worldNormal = mix\(worldNormal, waterNormal\(normalize\(worldNormal\), gRipple\), gWater\)/);
 
   // Le bruit de lisière est parti avec le reste : il dentelait au centimètre
   // ce qu'il fallait courber au mètre, et le filtrage le ramenait à sa

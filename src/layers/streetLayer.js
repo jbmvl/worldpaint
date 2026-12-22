@@ -31,6 +31,7 @@ import {
   sectionAtDistance,
 } from './roadMarkings.js';
 import { srgb } from '../core/color.js';
+import { snowOrigin } from '../terrain/snowCover.js';
 import { streetSurfaceAt } from './townStyle.js';
 import { defaultTheme } from '../themes/default.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
@@ -623,7 +624,7 @@ export class StreetLayer {
       completerReperes(buffer.marks, start / 3);
       buffer.marks.length = start;
       if (buffer.positions.length - start === points.length * profile.length * 3) {
-        reperesJoints(buffer.marks, { points, profil: profile, demiLargeur: halfWidth });
+        reperesJoints(buffer.marks, { points, profil: profile, demiLargeur: halfWidth, origine: snowOrigin(this.bubble.frame) });
       }
     }
     // Les faces verticales de la bordure reposent deux sommets sur le même

@@ -1597,18 +1597,20 @@ function slice(path, platform, from, to) {
 
 /**
  * La géométrie d'une surface : ses sommets à leur cote, décollés de `lift`,
- * et ses triangles. UV pris au sol : un carrefour n'a pas d'axe le long duquel
+ * et ses triangles. UV pris au sol, en mètres
+ * du monde (`origin`) : un carrefour n'a pas d'axe le long duquel
  * dérouler une texture.
  *
  * @returns {{positions:number[], uvs:number[], indices:number[]}|null}
  */
-export function junctionSurface(area, lift = 0, { textureLength = 12, base = 0 } = {}) {
+export function junctionSurface(area, lift = 0, { textureLength = 12, base = 0, origin = [0, 0] } = {}) {
   if (!area?.triangles?.length || !Number.isFinite(area.deck)) return null;
   const positions = [];
   const uvs = [];
+  const u0 = origin[0] % textureLength, v0 = origin[1] % textureLength;
   for (const p of area.vertices) {
     positions.push(p.x, (Number.isFinite(p.y) ? p.y : area.deck) + lift, p.z);
-    uvs.push(p.x / textureLength, p.z / textureLength);
+    uvs.push((p.x + u0) / textureLength, (p.z + v0) / textureLength);
   }
   const indices = [];
   for (const [a, b, c] of area.triangles) indices.push(base + a, base + c, base + b);

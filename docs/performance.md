@@ -88,6 +88,9 @@ budget CPU de 8 ms, entre couches et entre étapes des routes, bâtiments et
 familles de mobilier. Les étapes publient les maillages à la fin de leur
 couche ; les semis par image attendent la fin de la génération.
 Les couches gardent aussi leur méthode synchrone `rebuild`.
+Au montage (`mountAt`), que personne ne regarde encore, la cession rend la main
+aux événements sans attendre l'image suivante (`pauseBetweenTasks`), et les
+tuiles vectorielles se demandent en même temps que le relief.
 Le budget est un seuil de cession, pas une durée maximale garantie : la
 collecte/décodage des entités, le graphe routier ou une famille de mobilier
 peuvent encore le dépasser. Un recentrage attend la reconstruction en cours ;
@@ -295,5 +298,6 @@ rayon de 375 m :
 
 Fluidité au mouvement (fil principal, campagne) inchangée : p95 11,9 → 12,4 ms,
 p99 26,4 → 24,4 ms. Le gain de génération suit ce que le lieu a d'objets au-delà
-du rayon (forêts surtout) ; ce qui reste est fixe : pauses de la génération
-coopérative (2,2 à 2,8 s), terrain (0,9 s), carte du sol (0,4 s).
+du rayon (forêts surtout) ; ce qui reste est fixe : terrain (0,9 s), carte du
+sol (0,4 s), et les pauses de la génération coopérative, que seule une relève
+paie à la cadence de l'image.

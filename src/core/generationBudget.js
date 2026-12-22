@@ -1,6 +1,8 @@
 /* Les étapes de génération rendent la main après le budget CPU. Le délai
  * après requestAnimationFrame laisse le navigateur peindre avant la suite.
  * Hors navigateur, les mêmes étapes restent exécutables sans boucle de rendu.
+ * Un montage, que personne ne regarde encore, cède sans attendre d'image
+ * (`pauseBetweenTasks`).
  */
 function pauseGeneration() {
   if (typeof window === 'undefined') return Promise.resolve();
@@ -13,6 +15,21 @@ function pauseGeneration() {
     } else setTimeout(resolve, 0);
   });
 }
+
+/**
+ * Cède la main à la boucle d'événements (réseau, minuteries, peinture en
+ * attente) sans attendre l'image suivante. Un message, pas `setTimeout(0)` :
+ * les minuteries imbriquées sont bridées à 4 ms, et à une seconde onglet caché.
+ */
+export function pauseBetweenTasks() {
+  if (typeof window === 'undefined' || typeof MessageChannel === 'undefined') return pauseGeneration();
+  return new Promise(resolve => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => { port1.close(); resolve(); };
+    port2.postMessage(null);
+  });
+}
+
 export class GenerationBudget {
   constructor({ milliseconds = 8, now = () => performance.now(), pause = pauseGeneration, onPause, gate = null } = {}) {
     this.gate = gate;

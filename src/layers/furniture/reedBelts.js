@@ -18,6 +18,7 @@ import { finishGeneration } from '../../core/generationSteps.js';
 import { pointInAreas } from '../settlement.js';
 import { FURNITURE_LIMITS } from './catalog.js';
 import { reedBeltShareAt } from '../../terrain/groundClassMap.js';
+import { snowOrigin } from '../../terrain/snowCover.js';
 import { reachedRadius } from '../../core/decorReach.js';
 import { randomAt, worldCellsAround } from '../../core/groundSeed.js';
 
@@ -40,6 +41,7 @@ export function* buildReedBeltsSteps(layer, context, builtUp) {
   const poolScaleM = layer.theme.terrain.poolScaleM;
   const radius = reachedRadius(REED_BELT_RADIUS_M, layer.bubble);
   const step = REED_BELT_CELL_M;
+  const [groundX, groundZ] = snowOrigin(frame);
   let placed = 0, visited = 0;
 
   for (const { x, z } of worldCellsAround(frame, here, radius, step)) {
@@ -54,7 +56,7 @@ export function* buildReedBeltsSteps(layer, context, builtUp) {
 
     const nearWater = SHORE_PROBES.some(([dx, dz]) =>
       layer._onWater(cx + dx * REED_SHORE_PROBE_M, cz + dz * REED_SHORE_PROBE_M));
-    const belt = nearWater ? 1 : reedBeltShareAt(cx, cz, look.standingWater ?? 0, poolScaleM);
+    const belt = nearWater ? 1 : reedBeltShareAt(cx + groundX, cz + groundZ, look.standingWater ?? 0, poolScaleM);
     const share = belt * look.reedBelt;
     if (share <= 0 || randomAt(frame, cx, cz, 701) >= share) continue;
     if (pointInAreas(builtUp, cx, cz) || layer._onRoad(cx, cz)) continue;

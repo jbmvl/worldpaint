@@ -80,7 +80,11 @@ Breaking one of these needs a very good reason, stated in the PR description.
   centred there), so seeds and seeding grids go through `core/groundSeed.js`
   with the frame (`randomAt(frame, x, z, salt)`, `worldCellsIn`), which
   quantises absolute Web Mercator coordinates. `test/groundSeed.test.mjs`
-  checks that two frames give the same draws for the same ground.
+  checks that two frames give the same draws for the same ground. The same goes
+  for shader noise (`uGroundOrigin`), raster grids (`snapToGround`) and anything
+  that rounds a scene coordinate; two candidates at equal distance are told
+  apart by a stable key, never by float noise. `scripts/permanence-audit.mjs`
+  compares a real place reached by different paths.
 
 - **What is painted near the viewer is never repainted.** The vector décor is
   rebuilt in one block, all layers together, every `DECOR_STEP_M` (250 m) or

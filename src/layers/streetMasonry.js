@@ -29,11 +29,12 @@ export const NO_JOINT = Object.freeze([0, -1, 0]);
 
 /**
  * Abscisse de chaque sommet de la polyligne : celle du réseau quand le point
- * la porte, sinon une abscisse ancrée sur la position quantifiée du départ.
+ * la porte, sinon une abscisse ancrée sur la position quantifiée du départ, en
+ * mètres du monde (`origine`, voir `snowOrigin`).
  */
-export function abscissesVoirie(points) {
+export function abscissesVoirie(points, origine = [0, 0]) {
   const abscisses = [];
-  let distance = Math.round(points[0].x * 10) / 10 + Math.round(points[0].z * 10) / 10;
+  let distance = Math.round((points[0].x + origine[0]) * 10) / 10 + Math.round((points[0].z + origine[1]) * 10) / 10;
   for (let i = 0; i < points.length; i++) {
     if (i > 0) distance += Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z);
     abscisses.push(Number.isFinite(points[i].distance) ? points[i].distance : distance);
@@ -45,8 +46,8 @@ export function abscissesVoirie(points) {
  * Repères des sommets d'une section posée par `appendProfile` (ligne par
  * ligne, colonne par colonne) : trois nombres par sommet, ajoutés à `cible`.
  */
-export function reperesJoints(cible, { points, profil, demiLargeur }) {
-  const abscisses = abscissesVoirie(points);
+export function reperesJoints(cible, { points, profil, demiLargeur, origine }) {
+  const abscisses = abscissesVoirie(points, origine);
   for (let r = 0; r < points.length; r++) {
     for (const sommet of profil) {
       cible.push(abscisses[r], Math.abs(sommet.across) - demiLargeur, sommet.up);

@@ -2157,9 +2157,10 @@ export function createLampGlassMaterial(THREE) {
  * balayées ouvertes (talus, câbles) n'ont pas d'intérieur, et le sens de
  * leur normale dépend d'un contour qu'on ne contrôle pas. Les pièces posées
  * à même un champ y suivent le grain low poly du sol par leur géométrie
- * (`setGroundGrain`) : un programme à part coûtait une compilation de plus.
+ * (`setGroundGrain`), ancré par `groundOrigin` (`TerrainMaterials.groundOrigin`) :
+ * un programme à part coûtait une compilation de plus.
  */
-export function createFurnitureMaterial(THREE, { foliage = false } = {}) {
+export function createFurnitureMaterial(THREE, { foliage = false, groundOrigin = null } = {}) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   material.name = 'furniture';
   // Vent du feuillage, pesé par sommet (`setWindSway`) : seules les plantes
@@ -2168,7 +2169,7 @@ export function createFurnitureMaterial(THREE, { foliage = false } = {}) {
   // `??=` : les faux matériaux des tests n'ont pas de `userData`.
   (material.userData ??= {}).wind = wind;
   material.onBeforeCompile = (shader) => {
-    installGroundGrain(shader, THREE, { perInstance: true });
+    installGroundGrain(shader, THREE, { perInstance: true, origin: groundOrigin });
     installFoliageWind(shader, wind, { weightAttribute: WIND_SWAY_ATTRIBUTE });
     if (foliage) installFoliageLighting(shader, THREE);
   };

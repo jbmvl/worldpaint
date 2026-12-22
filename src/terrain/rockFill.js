@@ -41,11 +41,10 @@ export function markRockFill(positions, n, look, roadMask) {
     const ux = positions[q * 3] - positions[p * 3], uy = positions[q * 3 + 1] - positions[p * 3 + 1], uz = positions[q * 3 + 2] - positions[p * 3 + 2];
     const vx = positions[r * 3] - positions[p * 3], vy = positions[r * 3 + 1] - positions[p * 3 + 1], vz = positions[r * 3 + 2] - positions[p * 3 + 2];
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    return 1 - Math.abs(ny) / Math.hypot(nx, ny, nz);
+    return 1 - Math.abs(ny) / Math.sqrt(nx * nx + ny * ny + nz * nz);
   };
-  const mark = (p, q, r) => {
-    for (const v of [p, q, r]) if (roadMask[v] < ROCK_FILL_FLAG) roadMask[v] += ROCK_FILL_FLAG;
-  };
+  const markVertex = (v) => { if (roadMask[v] < ROCK_FILL_FLAG) roadMask[v] += ROCK_FILL_FLAG; };
+  const mark = (p, q, r) => { markVertex(p); markVertex(q); markVertex(r); };
 
   // Triangle 2·cell (a, c, b) et 2·cell + 1 (b, c, d).
   const cut = (slopeStart + slopeEnd) / 2;

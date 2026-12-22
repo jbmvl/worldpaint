@@ -78,6 +78,14 @@ Bancs sans réseau, pilotables depuis la console ou par script. Règles d'emploi
   les couches les plus lentes et ce qui a été bâti (`reach: null` : la bulle
   complète, pour comparer).
 
+- `demo/lab/permanence.html` — la permanence : un même lieu monté directement,
+  remonté, retrouvé après un aller-retour, puis abordé d'un autre départ (donc
+  dans un autre repère), comparé maillage par maillage ;
+  `await permanenceLab.run({ away, radius })`, ou
+  `node scripts/permanence-audit.mjs --lieu lyon [--depart=-700,0]
+  [--radius 150]`. Le remontage direct est le témoin. La fumée de cheminée
+  (`chimney-smoke`) peut y différer : elle est animée.
+
 - `node scripts/buildings-audit.mjs [site ...]` — le semis du bâti
   (`buildingInfill`) confronté au bâti réel de dix carrés roumains de
   `demo/lab/infill/` (bâtiments OSM en entrée, OSM + bâtiments détectés en

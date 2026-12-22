@@ -71,13 +71,31 @@ const REANCHOR_DISTANCE_M = 20000;
 /** Temps CPU par image accordé à la reconstruction d'une tuile en file. */
 const TERRAIN_REBUILD_BUDGET_MS = 4;
 
-
+/** En deçà, deux arêtes d'un même tracé sont à égale distance d'un point. */
+const EDGE_TIE_M = 0.01;
 /** Marque d'une arête remplacée par sa voisine plus proche (`_roadCutWithMask`). */
 const SKIPPED = -1e9;
 /** Réserves des lectures par point, lues aussitôt écrites : le terrain en fait cinq par sommet. */
 const WATER_AT = { elevation: 0, mask: 0, inWater: false };
 const EARTH_AT = { elevation: 0, mask: 0, supported: false };
 const CUT_AT = { elevation: 0, mask: 0 };
+
+/**
+ * L'arête la plus proche parmi celles du même segment que `i`. Au droit d'un
+ * sommet du tracé — là où chaque section de bordure lit le sol — deux arêtes
+ * sont à égale distance : la première du tracé l'emporte, sinon l'arrondi
+ * déciderait de la fenêtre où se lit le remblai.
+ */
+function nearestEdge({ segments, rows, distances }, count, i) {
+  let least = distances[i];
+  for (let j = 0; j < count; j++) if (segments[j] === segments[i] && distances[j] < least) least = distances[j];
+  let nearest = i;
+  for (let j = 0; j < count; j++) {
+    if (segments[j] !== segments[i] || distances[j] > least + EDGE_TIE_M) continue;
+    if (distances[nearest] > least + EDGE_TIE_M || rows[j] < rows[nearest]) nearest = j;
+  }
+  return nearest;
+}
 
 export class TerrainBubble {
   /**
@@ -302,9 +320,10 @@ export class TerrainBubble {
    *        la file au lieu d'être maillées tout de suite — pour qui refait le
    *        décor aussitôt, dont le déblai les remaillerait de toute façon.
    * @param {number} [options.budgetMs] Temps CPU entre deux pauses.
+   * @param {Function} [options.pause] Façon de céder la main (`GenerationBudget`).
    * @returns {Promise<boolean>} vrai si la bulle a bougé.
    */
-  async setCenter(lng, lat, { meshes = true, budgetMs } = {}) {
+  async setCenter(lng, lat, { meshes = true, budgetMs, pause: pauseWith } = {}) {
     if (this.disposed) return false;
 
     const t = lngLatToTile(lng, lat, this.zoom);
@@ -377,7 +396,7 @@ export class TerrainBubble {
     // seule la finesse a changé garde la sienne et passe par la file.
     this._rebuildQueue.length = 0;
     this._cancelPendingBuild();
-    const budget = new GenerationBudget({ ...(budgetMs ? { milliseconds: budgetMs } : {}), gate: this.generation });
+    const budget = new GenerationBudget({ ...(budgetMs ? { milliseconds: budgetMs } : {}), ...(pauseWith ? { pause: pauseWith } : {}), gate: this.generation });
     for (const tile of this.tiles.values()) {
       if (!meshes) {
         this._rebuildQueue.push(tile.key);
@@ -740,6 +759,7 @@ export class TerrainBubble {
     for (let i = 0; i < count; i++) {
       if (segments[i].paved === false && decks[i] === decks[i] && (path < 0 || distances[i] < distances[path])) path = i;
     }
+    if (path >= 0) path = nearestEdge(index.found, count, path);
     const natural = raw;
     const own = this._ownHits?.length >= count ? this._ownHits : (this._ownHits = new Float32Array(Math.max(32, count * 2)));
     for (let i = 0; i < count; i++) {
@@ -751,10 +771,7 @@ export class TerrainBubble {
         own[i] = SKIPPED;
         continue;
       }
-      let nearest = i;
-      for (let j = 0; j < count; j++) {
-        if (segments[j] === segment && (distances[j] < distances[nearest] || (distances[j] === distances[nearest] && j < nearest))) nearest = j;
-      }
+      const nearest = nearestEdge(index.found, count, i);
       const row = rows[nearest];
       if (!(fills[row] || fills[Math.min(fills.length - 1, row + 1)])) continue;
       const along = Math.abs(segment.path[rows[i]].distance - segment.path[row].distance);
@@ -1014,18 +1031,19 @@ export class TerrainBubble {
       }
     };
 
+    const columnX = new Float64Array(n + 1);
+    for (let i = 0; i <= n; i++) columnX[i] = this.frame.tileToLocal(tile.x + i / n, tile.y).x;
     for (let j = 0; j <= n; j++) {
       const v = j / n;
       const ty = tile.y + v;
+      const localZ = this.frame.tileToLocal(tile.x, ty).z;
       for (let i = 0; i <= n; i++) {
         const u = i / n;
         const tx = tile.x + u;
         const idx = j * (n + 1) + i;
         const border = i === 0 || i === n || j === 0 || j === n;
 
-        const local = this.frame.tileToLocal(tx, ty);
-        const localX = local.x;
-        const localZ = local.z;
+        const localX = columnX[i];
 
         // Bords recousus sur la résolution du voisin.
         if (!cached) {

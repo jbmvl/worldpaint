@@ -227,24 +227,25 @@ export class FurnitureLayer {
     this.group.name = 'furniture';
     scene.add(this.group);
 
-    this.material = createFurnitureMaterial(THREE);
+    const groundOrigin = bubble?.materials?.groundOrigin;
+    this.material = createFurnitureMaterial(THREE, { groundOrigin });
     // L'effacement sur la ligne de mire passe par un `discard`, qui prive le GPU
     // (Apple surtout) de l'élimination des pixels cachés pour tout le maillage :
     // seuls les maillages proches de la ligne le portent (`updateSightline`).
     this.sightline = sightline;
     this.clearingMaterial = null;
-    this.foliageMaterial = createFurnitureMaterial(THREE, { foliage: true });
+    this.foliageMaterial = createFurnitureMaterial(THREE, { foliage: true, groundOrigin });
     // Haies et rangs de vigne portent la neige comme les houppes.
     const snow = bubble?.materials?.surfaceUniforms?.snow ?? null;
     installFoliageSnow(this.foliageMaterial, snow);
     // Les pierres portent une calotte sur leurs faces au ciel, sans la lumière du feuillage.
     this._snowLayer = snow ? snowLook(theme.terrain?.snow) : null;
-    this.rockMaterial = createFurnitureMaterial(THREE);
+    this.rockMaterial = createFurnitureMaterial(THREE, { groundOrigin });
     installFoliageSnow(this.rockMaterial, snow, false, this._snowLayer);
     this.rockClearingMaterial = null;
     this.foliageClearingMaterial = null;
     if (sightline) {
-      this.clearingMaterial = createFurnitureMaterial(THREE);
+      this.clearingMaterial = createFurnitureMaterial(THREE, { groundOrigin });
       this.clearingMaterial.name = 'furniture-sightline';
       installSightlineClearing(this.clearingMaterial, sightline);
       // Compilé avec le décor, pas au premier passage de la caméra.
@@ -253,14 +254,14 @@ export class FurnitureLayer {
       warm.frustumCulled = false;
       this.group.add(warm);
       this._sightWarm = warm;
-      this.foliageClearingMaterial = createFurnitureMaterial(THREE, { foliage: true });
+      this.foliageClearingMaterial = createFurnitureMaterial(THREE, { foliage: true, groundOrigin });
       installSightlineClearing(this.foliageClearingMaterial, sightline);
       installFoliageSnow(this.foliageClearingMaterial, snow);
       this._foliageWarm = new THREE.Mesh(warm.geometry, this.foliageClearingMaterial);
       this._foliageWarm.name = 'furniture-foliage-sightline-warmup';
       this._foliageWarm.frustumCulled = false;
       this.group.add(this._foliageWarm);
-      this.rockClearingMaterial = createFurnitureMaterial(THREE);
+      this.rockClearingMaterial = createFurnitureMaterial(THREE, { groundOrigin });
       installSightlineClearing(this.rockClearingMaterial, sightline);
       installFoliageSnow(this.rockClearingMaterial, snow, false, this._snowLayer);
       this._sightSphere = new THREE.Sphere();

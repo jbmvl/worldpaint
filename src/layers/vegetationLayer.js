@@ -1100,9 +1100,10 @@ export class VegetationLayer {
     const bushLook = coverBushesAt(groundClass, centreX, centreZ, this.theme);
     const bushCover = bushLook.cover;
     const bushStanding = bushCover ? this.theme.surfaces[bushCover]?.standingWater ?? 0 : 0;
+    const groundFrom = snowOrigin(this.bubble.frame);
     const bushPool =
       bushStanding > 0
-        ? poolShareAt(centreX, centreZ, bushStanding, this.theme.terrain.poolScaleM)
+        ? poolShareAt(centreX + groundFrom[0], centreZ + groundFrom[1], bushStanding, this.theme.terrain.poolScaleM)
         : 0;
     const thicket =
       bushPool > 0.5
@@ -1431,9 +1432,10 @@ export class VegetationLayer {
         const thickLook = coverBushesAt(groundClass, centreX, centreZ, this.theme);
         const thickCover = thickLook.cover;
         const thickStanding = thickCover ? this.theme.surfaces[thickCover]?.standingWater ?? 0 : 0;
+        const groundFrom = snowOrigin(this.bubble.frame);
         const thickPool =
           thickStanding > 0
-            ? poolShareAt(centreX, centreZ, thickStanding, this.theme.terrain.poolScaleM)
+            ? poolShareAt(centreX + groundFrom[0], centreZ + groundFrom[1], thickStanding, this.theme.terrain.poolScaleM)
             : 0;
         const thick =
           thickPool > 0.5

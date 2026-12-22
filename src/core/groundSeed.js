@@ -22,6 +22,12 @@ import { EARTH_CIRCUMFERENCE } from './tileMath.js';
 export const SEED_ZOOM = 15;
 /** Pas de quantification des graines, en fraction de tuile z15 (≈ 0,4 m à 47°). */
 export const SEED_STEPS = 2048;
+/**
+ * Décalage de la grille des graines, en pas. Les sommets OSM tombent sur ses
+ * nœuds, donc les milieux de murs à mi-chemin de deux nœuds : sans lui, leur
+ * arrondi dépendrait du bruit de calcul, donc du point de départ.
+ */
+const SEED_SHIFT = 0.118034;
 /** Plus de mailles par tuile z15 que ne l'admet l'identifiant d'une maille. */
 const MAX_CELLS_PER_TILE = 4096;
 
@@ -59,7 +65,7 @@ function latticeOf(frame) {
       throw new TypeError('groundSeed : un repère local complet est requis (zoom, origin, scale)');
     }
     const perTile = SEED_STEPS * 2 ** (SEED_ZOOM - frame.zoom);
-    lattice = { x0: frame.origin.x * perTile, z0: frame.origin.y * perTile, perMeter: perTile / frame.scale };
+    lattice = { x0: frame.origin.x * perTile + SEED_SHIFT, z0: frame.origin.y * perTile + SEED_SHIFT, perMeter: perTile / frame.scale };
     lattices.set(frame, lattice);
   }
   return lattice;
@@ -168,8 +174,13 @@ export function worldCellsIn(frame, minX, minZ, maxX, maxZ, step) {
   return cells;
 }
 
-/** Tirage dans [0, 1[ commun à toute la maille mondiale (pas voisin de `step`) qui contient le point. Pur. */
-export function cellRandomAt(frame, x, z, step, salt = 0) {
+/**
+ * La maille mondiale (pas voisin de `step`) qui contient le point, identifiée
+ * comme par `eachWorldCell`. Pur.
+ *
+ * @returns {{id:number, row:number}}
+ */
+export function worldCellAt(frame, x, z, step) {
   latticeOf(frame);
   const zoom = latticeZoom(step);
   const toTile = 2 ** (zoom - frame.zoom);
@@ -177,11 +188,16 @@ export function cellRandomAt(frame, x, z, step, salt = 0) {
   const ty = frame.origin.y * toTile + (z * toTile) / frame.scale;
   const col = Math.floor(tx), row = Math.floor(ty);
   const n = cellsPerTile(row, zoom, step);
-  return hashUnit(
-    col * MAX_CELLS_PER_TILE + Math.min(n - 1, Math.floor((tx - col) * n)),
-    row * MAX_CELLS_PER_TILE + Math.min(n - 1, Math.floor((ty - row) * n)),
-    salt
-  );
+  return {
+    id: col * MAX_CELLS_PER_TILE + Math.min(n - 1, Math.floor((tx - col) * n)),
+    row: row * MAX_CELLS_PER_TILE + Math.min(n - 1, Math.floor((ty - row) * n)),
+  };
+}
+
+/** Tirage dans [0, 1[ commun à toute la maille mondiale (pas voisin de `step`) qui contient le point. Pur. */
+export function cellRandomAt(frame, x, z, step, salt = 0) {
+  const { id, row } = worldCellAt(frame, x, z, step);
+  return hashUnit(id, row, salt);
 }
 
 /**

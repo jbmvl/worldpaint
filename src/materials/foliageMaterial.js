@@ -52,12 +52,14 @@ export const GROUND_GRAIN_ATTRIBUTE = 'aGroundGrain';
  *        `GROUND_GRAIN_ATTRIBUTE` plutôt que dans un réglage unique.
  * @param {number} [options.cellM]
  * @param {number} [options.amplitudeM]
+ * @param {{value: Object}} [options.origin] `TerrainMaterials.groundOrigin`.
  */
 export function installGroundGrain(
   shader,
   THREE,
-  { perInstance = false, cellM = LOW_POLY_GRAIN_DEFAULTS.cellM, amplitudeM = LOW_POLY_GRAIN_DEFAULTS.amplitudeM } = {}
+  { perInstance = false, cellM = LOW_POLY_GRAIN_DEFAULTS.cellM, amplitudeM = LOW_POLY_GRAIN_DEFAULTS.amplitudeM, origin = null } = {}
 ) {
+  shader.uniforms.uGroundOrigin = origin ?? { value: new THREE.Vector2() };
   shader.uniforms.uGroundGrainCellM = { value: cellM };
   shader.uniforms.uGroundGrainAmplitudeM = { value: amplitudeM };
   shader.uniforms.uGroundGrainFadeM = {
@@ -308,6 +310,7 @@ export function createFoliageMaterial({
   uprightNormals = true,
   groundLowPoly = false,
   groundGrainPerInstance = false,
+  groundOrigin = null,
   cacheKey,
 }) {
   const material = new THREE.MeshLambertMaterial({
@@ -325,7 +328,7 @@ export function createFoliageMaterial({
   material.userData.wind = windUniforms;
 
   material.onBeforeCompile = (shader) => {
-    if (groundLowPoly) installGroundGrain(shader, THREE, { perInstance: groundGrainPerInstance });
+    if (groundLowPoly) installGroundGrain(shader, THREE, { perInstance: groundGrainPerInstance, origin: groundOrigin });
     if (windUniforms) installFoliageWind(shader, windUniforms);
 
     if (atlas) {

@@ -287,6 +287,7 @@ export class CropLayer {
       coverageRange: CROP_COVERAGE_RANGE,
       coverageGain: CROP_COVERAGE_GAIN,
       groundLowPoly: true,
+      groundOrigin: bubble?.materials?.groundOrigin,
       cacheKey: 'foliage-crop-cover-v4-lowpoly',
     });
     if (sightline) installSightlineClearing(this.material, sightline);

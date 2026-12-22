@@ -82,66 +82,67 @@ export function catenaryWireProfile(C = defaultTheme.furniture.colors) {
   ];
 }
 
+/** Zoom des tuiles vectorielles qui découpent une voie en tronçons de caténaire. */
+const CATENARY_TILE_ZOOM = 14;
+
 /**
- * Poteaux d'une voie recousue : un tous les `CATENARY_SPAN_M`, comptés depuis
- * le point de la voie le plus proche de `origin` (l'origine du repère de la
- * bulle). Ni les bouts de la voie chargée ni le sens de la polyligne ne
- * déplacent un poteau. Fonction pure.
+ * Poteaux d'une voie recousue. La voie est coupée au bord des tuiles z14, et
+ * chaque tronçon porte ses poteaux à portée égale, voisine de
+ * `CATENARY_SPAN_M`, une demi-portée à chaque bout : ni la longueur de voie
+ * chargée, ni son sens, ni le point de départ ne déplacent un poteau. Pure.
  *
  * @returns {Array<{x:number, z:number, tx:number, tz:number, s:number}>}
- *          Position, tangente unitaire dans le sens normalisé, abscisse.
+ *          Position, tangente unitaire dans le sens propre au tronçon, abscisse
+ *          dans le sens de `points`.
  */
-export function catenaryMasts(points, origin = { x: 0, z: 0 }) {
+export function catenaryMasts(points, frame) {
   if (!Array.isArray(points) || points.length < 2) return [];
-  let best = Infinity;
-  let bestSegment = 0;
-  let bestT = 0;
-  for (let i = 0; i < points.length - 1; i++) {
-    const a = points[i];
-    const b = points[i + 1];
-    const dx = b.x - a.x;
-    const dz = b.z - a.z;
-    const len2 = dx * dx + dz * dz || 1e-12;
-    const t = Math.min(1, Math.max(0, ((origin.x - a.x) * dx + (origin.z - a.z) * dz) / len2));
-    const d = Math.hypot(a.x + dx * t - origin.x, a.z + dz * t - origin.z);
-    if (d < best) {
-      best = d;
-      bestSegment = i;
-      bestT = t;
-    }
-  }
-  const ta = points[bestSegment];
-  const tb = points[bestSegment + 1];
-  const flip = Math.abs(tb.x - ta.x) > 1e-6 ? tb.x < ta.x : tb.z < ta.z;
-  const path = flip ? points.slice().reverse() : points;
-  const segment = flip ? points.length - 2 - bestSegment : bestSegment;
-  const t = flip ? 1 - bestT : bestT;
+  const toTile = 2 ** (CATENARY_TILE_ZOOM - frame.zoom);
+  const tileAt = (p) => ({ x: (frame.origin.x + p.x / frame.scale) * toTile, y: (frame.origin.y + p.z / frame.scale) * toTile });
 
   const distances = [0];
-  for (let i = 1; i < path.length; i++) {
-    distances.push(distances[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z));
+  const cuts = [{ s: 0, ...points[0] }];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    const span = Math.hypot(b.x - a.x, b.z - a.z);
+    const from = tileAt(a), to = tileAt(b);
+    const crossings = [];
+    for (const axis of ['x', 'y']) {
+      const low = Math.min(from[axis], to[axis]), high = Math.max(from[axis], to[axis]);
+      for (let edge = Math.floor(low) + 1; edge <= high; edge++) crossings.push((edge - from[axis]) / (to[axis] - from[axis]));
+    }
+    for (const t of crossings.sort((p, q) => p - q)) {
+      cuts.push({ s: distances[i - 1] + span * t, x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
+    }
+    distances.push(distances[i - 1] + span);
   }
-  const length = distances[distances.length - 1];
-  const ref = distances[segment] + (distances[segment + 1] - distances[segment]) * t;
+  cuts.push({ s: distances[distances.length - 1], ...points[points.length - 1] });
 
   const masts = [];
   let i = 0;
-  for (let k = Math.ceil(-ref / CATENARY_SPAN_M); ref + k * CATENARY_SPAN_M <= length; k++) {
-    const at = ref + k * CATENARY_SPAN_M;
-    while (i < path.length - 2 && distances[i + 1] < at) i++;
-    const a = path[i];
-    const b = path[i + 1];
-    const span = distances[i + 1] - distances[i] || 1e-6;
-    const f = Math.min(1, Math.max(0, (at - distances[i]) / span));
-    masts.push({
-      x: a.x + (b.x - a.x) * f,
-      z: a.z + (b.z - a.z) * f,
-      tx: (b.x - a.x) / span,
-      tz: (b.z - a.z) / span,
-      s: at,
-      path,
-      distances,
-    });
+  for (let c = 1; c < cuts.length; c++) {
+    const from = cuts[c - 1], to = cuts[c];
+    const length = to.s - from.s;
+    if (length < CATENARY_SPAN_M / 2) continue;
+    // Sens du tronçon : sa corde, tournée du même côté d'un axe oblique que peu de voies suivent.
+    const sense = (to.x - from.x) + (to.z - from.z) * 0.37 < 0 ? -1 : 1;
+    const count = Math.max(1, Math.round(length / CATENARY_SPAN_M));
+    for (let k = 0; k < count; k++) {
+      const at = from.s + ((k + 0.5) * length) / count;
+      while (i < points.length - 2 && distances[i + 1] < at) i++;
+      const a = points[i], b = points[i + 1];
+      const span = distances[i + 1] - distances[i] || 1e-6;
+      const f = Math.min(1, Math.max(0, (at - distances[i]) / span));
+      masts.push({
+        x: a.x + (b.x - a.x) * f,
+        z: a.z + (b.z - a.z) * f,
+        tx: (sense * (b.x - a.x)) / span,
+        tz: (sense * (b.z - a.z)) / span,
+        s: at,
+        path: points,
+        distances,
+      });
+    }
   }
   return masts;
 }
@@ -173,7 +174,7 @@ function pathBetween(path, distances, from, to, step) {
  * libre, et manque quand aucun ne l'est — une voie médiane de faisceau ; le
  * porteur ne se tend qu'entre deux poteaux posés.
  */
-export function appendCatenary(kit, wires, chain, track, sampleElevation, colors, wireProfile, index = null) {
+export function appendCatenary(kit, wires, chain, track, sampleElevation, colors, wireProfile, frame, index = null) {
   appendProfile(wires, {
     path: track,
     profile: wireProfile,
@@ -184,8 +185,8 @@ export function appendCatenary(kit, wires, chain, track, sampleElevation, colors
 
   let previous = null;
   let previousMessenger = 0;
-  for (const mast of catenaryMasts(chain)) {
-    // Normale à gauche du sens normalisé, comme `pathFrames`.
+  for (const mast of catenaryMasts(chain, frame)) {
+    // Normale à gauche du sens du tronçon, comme `pathFrames`.
     const nx = mast.tz;
     const nz = -mast.tx;
     const side = [1, -1].find((s) => !index?.covers(
@@ -387,7 +388,7 @@ export class RailwayLayer {
     for (const chain of mergeRoadLines(mainLines).chains) {
       const track = resamplePath(chain.points, RAILWAY_SAMPLE_M);
       if (track.length < 2) continue;
-      appendCatenary(masts, railBuffer, chain.points, track, sampleElevation, colors, this.wireProfile, this.index);
+      appendCatenary(masts, railBuffer, chain.points, track, sampleElevation, colors, this.wireProfile, this.bubble.frame, this.index);
       this.tracks.push(track.map((p) => ({ x: p.x, y: sampleElevation(p.x, p.z), z: p.z })));
     }
 

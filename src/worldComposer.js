@@ -1,6 +1,6 @@
 import { collectBridgeRails, collectCrossingRails } from './layers/transportCrossings.js';
 import { GenerationGate } from './core/generationGate.js';
-import { GenerationBudget } from './core/generationBudget.js';
+import { GenerationBudget, pauseBetweenTasks } from './core/generationBudget.js';
 import { DECOR_STEP_M, DETAIL_WALL_BUDGET_M, REACH_MARGIN, REACH_MARGIN_M, budgetedRadius, reachedRadius } from './core/decorReach.js';
 import { GenerationMetrics } from './inspect/generationMetrics.js';
 /*
@@ -101,7 +101,7 @@ import { TrainLayer } from './layers/trainLayer.js';
 import { VectorTileSource, coveringTiles, VECTOR_ZOOM } from './core/vectorTileSource.js';
 import { lngLatToTile, tileSizeMeters } from './core/tileMath.js';
 import { landscapeAt } from './core/landscape.js';
-import { regionById, regionWithWord } from './core/region.js';
+import { regionAt, regionById, regionWithWord } from './core/region.js';
 import { planFaunaCrossing } from './layers/faunaCrossing.js';
 import { planCheer } from './layers/spectatorPlacement.js';
 import { defaultTheme } from './themes/default.js';
@@ -528,10 +528,12 @@ export class WorldComposer {
    */
   async mountAt(lng, lat, { budgetMs = MOUNT_BUDGET_MS } = {}) {
     if (this._refreshTask) await this._refreshTask;
+    const pause = pauseBetweenTasks;
+    this._prefetchTiles(lng, lat);
     // Les tuiles attendent le déblai, qui les remaillerait de toute façon.
-    await this._center(lng, lat, { meshes: false, budgetMs });
-    const built = await this.refresh(lng, lat, { force: true, budgetMs });
-    const budget = new GenerationBudget({ milliseconds: budgetMs, gate: this.generation });
+    await this._center(lng, lat, { meshes: false, budgetMs, pause });
+    const built = await this.refresh(lng, lat, { force: true, budgetMs, pause });
+    const budget = new GenerationBudget({ milliseconds: budgetMs, gate: this.generation, pause });
     while (!this.disposed && this.bubble.processRebuildQueue(budgetMs)) await budget.checkpoint();
     while (!this.disposed && this.vegetation.pending) {
       await budget.checkpoint();
@@ -539,6 +541,16 @@ export class WorldComposer {
     }
     this._syncFar();
     return built;
+  }
+
+  /**
+   * Demande les tuiles vectorielles pendant que le relief se charge : `_refresh`
+   * les retrouve en vol ou en cache. Rien hors des régions couvertes, comme lui.
+   */
+  _prefetchTiles(lng, lat) {
+    if (this.disposed || this.generation?.paused || !this.vectorTiles) return;
+    if (!this.regionOverride && !regionAt(lng, lat)) return;
+    for (const t of this._wantedTiles(lng, lat)) this.vectorTiles.load(t.x, t.y);
   }
 
   /** Le relief lointain n'accompagne que la bulle entière : une portée le retire de l'image. */
@@ -605,13 +617,13 @@ export class WorldComposer {
     return task;
   }
 
-  async _refresh(lng, lat, { force = false, budgetMs } = {}) {
+  async _refresh(lng, lat, { force = false, budgetMs, pause } = {}) {
     await this.generation?.wait();
     if (this.disposed) return false;
     if (this._reachChanged && !this.disposed) {
       this._reachChanged = false;
       // Les tuiles gagnées attendent le déblai, qui les remaillerait de toute façon.
-      await this._center(lng, lat, { meshes: false, budgetMs });
+      await this._center(lng, lat, { meshes: false, budgetMs, pause });
     }
     while (this._centerTask) await this._centerTask;
     if (this.disposed || this._refreshing || this._superseded || !this.vectorTiles || !this.bubble.frame) return false;
@@ -680,6 +692,7 @@ export class WorldComposer {
       const budgetOptions = {
         gate: this.generation,
         ...(budgetMs ? { milliseconds: budgetMs } : {}),
+        ...(pause ? { pause } : {}),
         onPause: ms => this.metrics?.record('attenteGeneration', ms),
       };
       const budget = new GenerationBudget(budgetOptions);
