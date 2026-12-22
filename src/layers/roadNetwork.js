@@ -1,5 +1,6 @@
 import { visitFeatures } from '../core/featureSteps.js';
-import { coloredProfileGeometrySteps, ribbonProfileGeometrySteps } from './profileGeometry.js';
+import { createProfileStore, drainProfileBuffer } from './facetBuffers.js';
+import { ribbonProfileGeometrySteps, storedProfileGeometrySteps } from './profileGeometry.js';
 import { RoadGraphMemo } from './roadGraphMemo.js';
 import { collectTunnelBuildingsSteps, inBuilding, resolveTunnelProfiles } from './transportTunnels.js';
 import { passageMiddle } from './buildingInterpretation.js';
@@ -88,14 +89,14 @@ import { DECOR_STEP_M, reachedRadius } from '../core/decorReach.js';
  * sentier, et une contre-allée de campagne est un objet du paysage.
  */
 
-import { gradeRoadNetwork, smoothRoadProfilesSteps, findRoadSupportsSteps, findEarthFillsSteps, ROAD_MAX_GRADE, ROAD_SUPPORT_DROP_M, ROAD_SUPPORT_LENGTH_M } from './roadProfile.js';
+import { gradeRoadNetwork, gradeRoadNetworkSteps, smoothRoadProfilesSteps, findRoadSupportsSteps, findEarthFillsSteps, ROAD_MAX_GRADE, ROAD_SUPPORT_DROP_M, ROAD_SUPPORT_LENGTH_M } from './roadProfile.js';
 import { resolveTransportCrossings } from './transportCrossings.js';
 import { TransportEarthworks } from '../terrain/transportEarthworks.js';
 import { cutElevationAt, fillElevationAt } from '../terrain/roadCut.js';
 import { RoadContinuity } from './roadContinuity.js';
 import { filterTownRoads } from './townRoads.js';
 import { lngToTileX, latToTileY } from '../core/tileMath.js';
-import { absorbParallelLinesSteps, facingRows } from './roadBundles.js';
+import { absorbParallelLinesSteps, facingRowsSteps } from './roadBundles.js';
 import { fitParallelRoadWidthsSteps } from './roadWidths.js';
 import {
   mergeRoadLinesSteps,
@@ -103,7 +104,7 @@ import {
   CombinedIndex,
   ROAD_INDEX_MARGIN_M,
   knownCoverage,
-  stitchPlatforms,
+  stitchPlatformsSteps,
 } from './roadGraph.js';
 import {
   JunctionAreas,
@@ -132,13 +133,11 @@ import {
 } from './roadMarkings.js';
 import { ROAD_CUT_M, ROAD_CUT_BLEND_M } from '../terrain/roadCut.js';
 import {
-  workCodeFor,
   WORK_NONE,
   WORK_BRIDGE,
   WORK_TUNNEL,
   BRIDGE_MAX_SPAN_M,
   groundedBridgeRuns,
-  roadLevelFor,
   resampleWorks,
   resampleLevels,
   resampleOneway,
@@ -157,7 +156,6 @@ import {
   createProfileBuffer,
   appendRibbon,
   appendSteps,
-  toColoredGeometry,
   pathFrames,
   levelRow,
 } from './ribbonGeometry.js';
@@ -168,6 +166,7 @@ import {
   createRoadCanvas,
   createRoadEdgeCanvas,
 } from '../materials/proceduralTextures.js';
+import { ROAD_RADIUS_M, isPaved, carriagewayProfile, roadStyleFor, roadLines } from './roadStyle.js';
 import { defaultTheme } from '../themes/default.js';
 
 /**
@@ -432,8 +431,6 @@ export function createRoadMaterials(THREE, roads = defaultTheme.roads) {
  * `subdividePath` les garde : le pas réel y est plus serré.
  */
 export const ROAD_SAMPLE_M = 5;
-/** Portée du réseau autour de l'observateur, en mètres. */
-export const ROAD_RADIUS_M = 900;
 /** Marge contre les écarts d’interpolation entre la maille du terrain et le profil routier. */
 export const ROAD_LIFT_M = 0.02;
 /**
@@ -443,11 +440,6 @@ export const ROAD_LIFT_M = 0.02;
  * (`stitchPlatforms`), l'écart de décollement suffit donc à trancher.
  */
 export const UNPAVED_LIFT_M = ROAD_LIFT_M - MARKING_LIFT_M;
-
-/** Vrai si le profil de chaussée est revêtu : tout ce qui n'est pas un sol tassé. Fonction pure. */
-export function isPaved(profile, roads = defaultTheme.roads) {
-  return !roads.surfaces[profile?.surface || 'asphalt']?.trodden;
-}
 
 /** Décollement d'un profil de chaussée, en mètres. Fonction pure. */
 export function roadLiftFor(profile) {
@@ -617,160 +609,6 @@ export function cutIndexFor(roads, roadIndex, rails, margin) {
  * route, est décollé en dessous (`UNPAVED_LIFT_M`).
  */
 export const ROAD_PROFILE_ORDER = ['express', 'major', 'minor', 'lane', 'track', 'cycleway', 'path', 'steps'];
-
-/**
- * Profil par `class` OpenMapTiles. Les valeurs de `class` sont celles que
- * filtrent les styles du projet : motorway, trunk, primary, secondary,
- * tertiary, minor, service, track, path, pedestrian, *_link, rail, transit,
- * ferry. Tout ce qui n'est pas ici n'est pas une chaussée.
- */
-export const ROAD_CLASSES = {
-  motorway: 'express',
-  trunk: 'express',
-  motorway_link: 'major',
-  trunk_link: 'major',
-  primary: 'major',
-  primary_link: 'major',
-  secondary: 'major',
-  secondary_link: 'major',
-  tertiary: 'minor',
-  tertiary_link: 'minor',
-  minor: 'minor',
-  minor_road: 'minor',
-  unclassified: 'minor',
-  residential: 'minor',
-  service: 'lane',
-  pedestrian: 'lane',
-  track: 'track',
-  path: 'path',
-  cycleway: 'cycleway',
-};
-
-/**
- * Sous-classes de `path` qui décrivent une voie **piétonne** au sens strict :
- * un trottoir, une traversée, un cheminement. Le sentier de randonnée
- * (`path` sans sous-classe) n'en est pas — c'est un chemin de campagne.
- */
-export const PEDESTRIAN_SUBCLASSES = new Set(['footway', 'sidewalk', 'crossing']);
-
-/** Classes OpenMapTiles qu'un `surface=unpaved` fait passer en chemin. */
-const UNPAVABLE_CLASSES = new Set(['minor', 'service']);
-
-/** Profils qui ne se dessinent pas en ville, parcs urbains exceptés. */
-export const URBAN_EXCLUDED_PROFILES = new Set(['track', 'path', 'cycleway', 'steps']);
-
-/**
- * Dessertes (`service`) que la ville ne dessine pas : allées de parking,
- * entrées privées, ruelles. OSM les relève toutes et elles font, dans une
- * grande ville, autant de linéaire que les rues ; le moteur veut une ville
- * lisible, pas exhaustive.
- */
-export const URBAN_HIDDEN_SERVICES = new Set(['parking_aisle', 'driveway', 'drive-through', 'alley']);
-
-/**
- * Vrai si l'entité n'est pas dessinée dans l'habitat : voie piétonne, profil
- * exclu ou desserte secondaire. Les tunnels sont jugés à part, en ville
- * seulement (`collectRoadLines`, `filterTownRoads`).
- *
- * Fonction pure ; le lieu (`UrbanMask.covers`) est jugé par l'appelant.
- */
-export function hiddenInTown(properties, style) {
-  return isPedestrianWay(properties)
-    || URBAN_EXCLUDED_PROFILES.has(style.profile)
-    || (properties.class === 'service' && URBAN_HIDDEN_SERVICES.has(properties.service));
-}
-
-/**
- * Vrai si l'entité décrit une voie piétonne.
- *
- * En ville, ces voies-là ne sont **pas** des chaussées et ne doivent pas être
- * dessinées comme telles : un trottoir relevé voie par voie dans OSM devenait
- * ici une desserte de 3,60 m (`pedestrian` était rangé en `lane`), et un
- * cheminement devenait un chemin de terre au milieu du bitume. Le sol de la
- * ville les porte maintenant en entier (voir `groundClassMap`, couverture
- * `pavement`) : les dessiner en plus serait les compter deux fois.
- *
- * Hors ville, rien ne change : une aire piétonne de bourg et un sentier
- * restent ce qu'ils sont. C'est `collectRoadLines` qui tranche, parce que lui
- * seul connaît le lieu.
- *
- * Fonction pure.
- */
-export function isPedestrianWay(properties = {}) {
-  if (properties.class === 'pedestrian') return true;
-  if (properties.class !== 'path') return false;
-  if (properties.bicycle === 'designated') return false;
-  return PEDESTRIAN_SUBCLASSES.has(properties.subclass);
-}
-
-/**
- * Sens de circulation porté par l'entité, compté dans le sens où la tuile
- * livre sa géométrie : `1` interdit le sens inverse, `-1` interdit celui-là,
- * `0` (valeur absente ou illisible) ne dit rien — c'est le cas prudent, pas un
- * double sens affirmé.
- *
- * Fonction pure.
- */
-export function onewayFor(properties = {}) {
-  const raw = properties.oneway;
-  if (raw === 1 || raw === '1' || raw === true) return 1;
-  if (raw === -1 || raw === '-1') return -1;
-  return 0;
-}
-
-/**
- * Le profil d'une chaussée selon qu'elle porte un sens ou les deux : à sens
- * unique, les clés de `profile.oneway` remplacent celles du profil.
- *
- * Fonction pure.
- */
-export function carriagewayProfile(profile, oneway) {
-  return oneway && profile?.oneway ? { ...profile, ...profile.oneway } : profile;
-}
-
-/**
- * Style de chaussée d'une entité, ou `null` si elle ne doit pas être dessinée.
- * `subclass` affine `class` : piste cyclable, sentier et escalier partagent la
- * même classe `path`.
- *
- * Un tunnel conserve son profil de chaussée et porte son code d'ouvrage.
- */
-export function roadStyleFor(properties = {}, profiles = defaultTheme.roads.profiles) {
-  let key = ROAD_CLASSES[properties.class];
-
-  if (properties.class === 'path' || properties.class === 'cycleway') {
-    const subclass = properties.subclass;
-    if (subclass === 'steps') key = 'steps';
-    else if (subclass === 'cycleway' || properties.bicycle === 'designated') key = 'cycleway';
-    else if (subclass === 'track') key = 'track';
-  }
-  // OpenMapTiles ne garde de `surface` que revêtu ou non : sur une petite
-  // route, c'est lui qui tranche entre desserte et chemin. Une route classée
-  // (tertiaire et plus) ou un ouvrage restent revêtus.
-  if (properties.surface === 'unpaved' && UNPAVABLE_CLASSES.has(properties.class) && !workCodeFor(properties.brunnel)) key = 'track';
-  else if (properties.surface === 'paved' && key === 'track') key = 'lane';
-
-  const profile = key ? profiles[key] : null;
-  if (!profile) return null;
-  const oneway = onewayFor(properties);
-
-  return {
-    profile: key,
-    halfWidth: carriagewayProfile(profile, oneway).width / 2,
-    paved: isPaved(profile),
-    works: workCodeFor(properties.brunnel),
-    level: roadLevelFor(properties),
-    oneway,
-  };
-}
-
-/** Extrait les polylignes d'une géométrie GeoJSON de chaussée. */
-export function roadLines(geometry) {
-  if (!geometry) return [];
-  if (geometry.type === 'LineString') return [geometry.coordinates];
-  if (geometry.type === 'MultiLineString') return geometry.coordinates;
-  return [];
-}
 
 /**
  * Découpe une polyligne métrique en tronçons contigus tenant dans un rayon.
@@ -1442,6 +1280,7 @@ export function* collectRoadSegmentsSteps(
     // n'a lieu qu'en ville — un boulevard relevé en six voies est un fait
     // urbain, une contre-allée de campagne est un objet du paysage.
     if (urban?.any) {
+      yield;
       lines = yield* absorbParallelLinesSteps(lines, {
         order: ROAD_PROFILE_ORDER,
         where: (x, z) => urban.covers(x, z),
@@ -1554,12 +1393,14 @@ export function* collectRoadSegmentsSteps(
   const areas = new JunctionAreas([], [], { defer: true });
   yield* areas.buildSteps(junctions, out);
 
+  yield;
   // La couture précède les franchissements : elle ne peut annuler leur déblai.
   const paved = out.filter((segment) => segment.paved);
   const pavedIndex = new RoadIndex(paved);
-  gradeRoadNetwork(paved, paved.map((segment) => bands.get(segment)), { facing: facingRows(paved, pavedIndex), waveStepM: ROAD_SAMPLE_M });
+  const facing = yield* facingRowsSteps(paved, pavedIndex);
+  yield* gradeRoadNetworkSteps(paved, paved.map((segment) => bands.get(segment)), { facing, waveStepM: ROAD_SAMPLE_M });
   // Ce qui se recouvre sans partager de nœud : la voie étroite épouse la large.
-  stitchPlatforms(paved, pavedIndex);
+  yield* stitchPlatformsSteps(paved, pavedIndex);
   if (anyWorks) {
     const abutments = [];
     for (const segment of out) {
@@ -1571,6 +1412,7 @@ export function* collectRoadSegmentsSteps(
       const si = paved.indexOf(segment);
       if (si >= 0) for (const seed of own) abutments.push({ segment: si, ...seed });
     }
+    yield;
     raiseApproaches(paved, abutments, { centres: areas.areas });
   }
   yield;
@@ -1763,7 +1605,7 @@ export class RoadNetwork {
     for (const segment of collected) segment.terrainPlatform = segment.platform.slice();
     this.profileConstraints = yield* smoothRoadProfilesSteps(collected, { crossings });
     yield;
-    areas.updateDecks();
+    yield* areas.updateDecksSteps();
     yield;
     yield* findRoadSupportsSteps(collected, finalElevation, areas);
     // Après les appuis, qui se mesurent sur le sol non remblayé : une portion
@@ -1777,7 +1619,9 @@ export class RoadNetwork {
     const deckIndex = new RoadIndex(collected, { margin: DECK_SHADOW_MARGIN_M, keep: isDeckRow });
 
     const buffers = {};
+    // `markingBuffer` ne porte que le lot en cours, versé dans la réserve au format final.
     const markingBuffer = createProfileBuffer();
+    const markingStore = createProfileStore(this._markingSize);
     const paint = srgb(this.theme.roads.markingColor);
     let segments = 0;
     let junctionsDrawn = 0;
@@ -1826,6 +1670,7 @@ export class RoadNetwork {
         // donc de sa découpe aux carrefours sans règle à lui.
         markings += this._appendMarkings(markingBuffer, segment, run, areas, paint);
       }
+      drainProfileBuffer(markingStore, markingBuffer);
     }
 
     // Les surfaces de carrefour, une fois les plate-formes cousues : chaque
@@ -1838,6 +1683,7 @@ export class RoadNetwork {
       // La rive fait le tour de la surface : posée ici, et non dans
       // `_appendMarkings`, qui ne connaît qu'une plage de ruban.
       markings += this._appendJunctionEdges(markingBuffer, area, paint);
+      drainProfileBuffer(markingStore, markingBuffer);
       const surface = this._surfaceOf(area.profile);
       if (!junctionBuffers[surface]) junctionBuffers[surface] = createRibbonBuffer();
       const buffer = junctionBuffers[surface];
@@ -1878,7 +1724,8 @@ export class RoadNetwork {
       yield* this._applyJunctionBufferSteps(surface, junctionBuffers[surface] || createRibbonBuffer());
       yield;
     }
-    yield* this._applyMarkingsSteps(markingBuffer);
+    this._markingSize = { positions: { length: markingStore.positions.length }, indices: { length: markingStore.indices.length } };
+    yield* this._applyMarkingsSteps(markingStore);
     this._anchor = { x: here.x, z: here.z };
     this._frame = this.bubble.frame;
     this._surface = this.bubble.surfaceGeneration;
@@ -2062,11 +1909,9 @@ export class RoadNetwork {
   }
 
   /** Le marquage au sol, en un maillage : une seule matière pour tout le réseau. */
-  _applyMarkings(buffer) { return finishGeneration(this._applyMarkingsSteps(buffer)); }
-
-  *_applyMarkingsSteps(buffer) {
+  *_applyMarkingsSteps(store) {
     const { THREE } = this;
-    const geometry = yield* coloredProfileGeometrySteps(THREE, buffer);
+    const geometry = yield* storedProfileGeometrySteps(THREE, store);
 
     if (!geometry) {
       if (this.markingMesh) {

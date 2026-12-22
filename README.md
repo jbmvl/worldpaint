@@ -205,6 +205,28 @@ of a treetop on the nearest wood edge (a roost if one is within 450 m, else
 preferably in the direction of `forward`), and returns where it starts from,
 or `null` with no wood nearby.
 
+`world.launchFireworks(lng, lat, options)` fires a fireworks show from a point
+of the map:
+
+```js
+const show = world.launchFireworks(2.2930, 48.8595, {
+  shells: 40,               // 1 to 160, 30 by default
+  durationS: 25,            // how long shells keep going up
+  heightM: [180, 300],      // burst height above the launch point
+  spreadM: 120,             // radius of the launch area
+  colors: ['#4060ff', '#ffffff', '#ff3040'], // the theme's own by default
+});
+show.bursts;                // [{ atS, kind, x, y, z }] — cue your sounds on these
+show.stop();                // puts it out at once; `show.done` tells when it is over
+```
+
+Every option has a default. `altitudeM` launches from a roof, `size` scales
+the bursts, `kinds` picks among `FIREWORK_KINDS`, `finale: false` drops the
+closing barrage, and `seed` replays the same show. It follows `advance`, up to
+six shows run at once (the oldest gives way), and it looks its best at night.
+It returns `null` before the first `setCenter` or without relief at that point.
+The library plays no sound.
+
 Deer, goats and foxes bound; everything else trots. That is decided per species
 (`FAUNA_SPECIES[kind].bound`) and blended in with speed, so a walking deer
 still moves diagonally.

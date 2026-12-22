@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mergeRoadLines } from '../src/layers/roadGraph.js';
 import { junctionSurface, branchYields, areaCovers } from '../src/layers/roadJunctions.js';
 import { networkOf } from './junctionWorld.mjs';
-import { roadStyleFor } from '../src/layers/roadNetwork.js';
+import { roadStyleFor } from '../src/layers/roadStyle.js';
 
 const RAYON = 20;
 const cap = (deg, r) => ({ x: Math.sin((deg * Math.PI) / 180) * r, z: -Math.cos((deg * Math.PI) / 180) * r });

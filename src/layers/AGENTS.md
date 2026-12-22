@@ -14,6 +14,7 @@ son état.
 | `roadProfile.js` | le profil en long : aplanit le réseau au sol comme un seul graphe (`gradeRoadNetwork` — un nœud partagé n'a qu'une cote, les voies qui se longent un plan commun, la chaussée posée sur la tendance du relief lissé en mètres), lisse les ponts sous les contraintes de leurs accès, publie les portions suspendues et les lignes dont le terrain porte le remblai (`earthFill`) |
 | `roadGraphMemo.js` | le graphe d'un jeu de tuiles gardé d'une reconstruction à la suivante : seul ce qui dépend de l'observateur se recalcule |
 | `roadNetwork.js` | les rubans de chaussée, leur plate-forme, l'index publié |
+| `roadStyle.js` | ce qu'une entité `transportation` dit de sa chaussée (profil, largeur, sens, retranchée en ville ou non) : lecture pure, partagée avec la carte du sol, le bâti et `townRoads.js` |
 | `roadJunctions.js` | la surface d'un carrefour : les bandes de ses bras, leurs arrondis et joints, réunis ; ses bouches, la découpe des rubans, ses cotes, qui cède le passage |
 | `junctionPolygons.js` | géométrie plane des surfaces : union d'anneaux (îlots compris) et triangulation de Delaunay |
 | `roadRoundabouts.js` | reconnaît un giratoire (une face du graphe petite et ronde) : il est publié comme **un** carrefour, dont l'anneau entier entre dans la surface |
@@ -27,6 +28,11 @@ son état.
 | `roadMarkings.js`, `roadBundles.js` | marquage au sol, voies qui se longent |
 | `railwayLayer.js` | la voie ferrée et sa caténaire ; publie sa propre emprise et les voies que parcourent les trains |
 | `buildingLayer.js`, `buildingInterpretation.js`, `roofGeometry.js`, `buildingCharacterGeometry.js` | le bâti, la reconnaissance des murailles, les toitures, les baies religieuses et les tours de château |
+| `buildingLooks.js` | l'habillage d'une personnalité en couleurs linéaires, surchargé par le pays ; lu par le bâti proche et la silhouette lointaine |
+| `towerGeometry.js` | proportions et couronnements d'un clocher ou d'un minaret, partagés de même |
+| `panelGeometry.js` | les pans d'un mur versés dans un accumulateur : vertical, en bande, quelconque |
+| `cityBlock.js` | l'immeuble de grande ville, pour une palette qui porte un `block` : ce que regarde chaque pan (rue, cour, mitoyen), comble à la Mansart sur l'empreinte réelle, corniche, balcons filants ; `buildingLayer` l'appelle |
+| `monumentLayer.js` | les monuments qui ont leur propre modèle (`core/monuments.js`, `models/`) ; le bâti, le mobilier et les points nommés laissent leur carré libre |
 | `footprintOverlap.js` | les emprises au sol qui se chevauchent, réglées avant `buildingLayer` : enveloppe creusée par sa partie, la plus basse qui cède, mur mitoyen épargné ; différence de polygones simples (Greiner–Hormann) |
 | `ruinGeometry.js` | les ruines antiques sur leur emprise, ou sur un gabarit dans leur enclos historique (centré sur le point, sans enclos) quand elles n'en ont pas : temple, théâtre, amphithéâtre ou murs arasés, choisis par le nom puis la forme |
 | `farLandmarkGeometry.js` | la silhouette lointaine d'une église, d'un château, d'une mosquée ou d'une ruine (masse seule, gabarit `personalities.<kind>.far` du thème sans emprise, clocher aux proportions du bâti proche), versée dans un tampon à facettes ; aucune couche ne la pose encore — banc `demo/lab/far-landmarks.html` |
@@ -36,6 +42,7 @@ son état.
 | `gardenLayer.js` | clôtures et buissons de maison |
 | `vineGeometry.js` | le rang de vigne taillé, pour un thème qui pose `hedges.vineRow.bare` (aucun thème livré ne le pose) : un cep par lobe d'été — tronc, bras sur le fil, coursons — au budget d'un lobe |
 | `facetBuffers.js` | les tampons des maillages fusionnés à facettes (bâti, fenêtres, jardins, voirie de rue) : accumulés en tableaux typés, normale sur un octet et couleur sur seize bits, pans indexés, copie côté page rendue après l'envoi au GPU — donc **illisibles ensuite** ; le mobilier linéaire (haies, vignes, murets) y passe aussi par `packColoredGeometry` |
+| `geometryBounds.js` | la sphère englobante d'un maillage, calculée par étapes |
 | `cellMeshes.js` | un grand maillage fusionné (bâti, voirie de rue) dessiné par cases de 96 m : l'index est rangé par case, chaque case a son maillage aux tampons **partagés**, et three.js élague hors champ, caméra comme carte d'ombres. La case ne décide que de ce qui part au GPU, jamais de l'image |
 | `vegetationLayer.js`, `cropLayer.js` | arbres, cultures |
 | `standThinning.js` | l'éclaircie qui tient le budget d'arbres d'une tuile sans marche de densité à sa frontière |
@@ -45,6 +52,7 @@ son état.
 | `lighthouseLight.js` | le feu d'un phare : halo et faisceaux tournants, alimentés et avancés par `furnitureLayer` |
 | `obstacleLights.js` | les balises rouges nocturnes des antennes et éoliennes : flash commun, halos occultés par le relief, alimentés et avancés par `furnitureLayer` |
 | `chimneySmoke.js` | la fumée d'une cheminée de toit sur trois : bouffées douces face caméra en une passe, montée et dérive au vent dans le shader, alimentées et avancées par `buildingLayer` |
+| `fireworks.js` | les feux d'artifice lancés par l'application (`World.launchFireworks`) : un programme tiré d'une graine, un maillage instancé par tir, tout le mouvement dans le shader |
 | `cemeteryGhosts.js` | les fantômes nocturnes des cimetières hantés : quads face caméra dessinés dans le shader, flottement sans réécriture de matrice, alimentés et avancés par `furnitureLayer` |
 | `waterSteps.js` | le barrage des retenues (`terrain/waterLips.js`) : un maillage fusionné au matériau du mobilier |
 | `coast.js` | la distance à la mer (nappes `ocean`) — c'est elle qui met des mouettes dans le ciel |
@@ -90,11 +98,11 @@ modules n'importe `furnitureLayer.js` — la dépendance ne remonte jamais.
 
 Deux fichiers restent gros, et volontairement :
 
-- **`furnitureKit.js`** (~1800 lignes) est le **catalogue de formes** : une
+- **`furnitureKit.js`** (~2500 lignes) est le **catalogue de formes** : une
   fonction par objet, aucune décision de placement. On y ajoute une forme, on
   n'y met jamais une condition géographique. Pour qu'elle soit posée, il faut
   aussi une ligne dans `furniture/catalog.js`.
-- **`furniturePlacement.js`** (~1100 lignes) est le **recueil de règles pures** :
+- **`furniturePlacement.js`** (~1450 lignes) est le **recueil de règles pures** :
   qui porte quoi, à quel espacement, avec quelle probabilité, plus les
   utilitaires d'anneau et de semis. Tout y est sans état et testable seul ;
   n'y importe ni `THREE`, ni une couche.

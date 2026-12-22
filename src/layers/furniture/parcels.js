@@ -48,8 +48,7 @@ import {
   FURNITURE_SINK_M,
   PLANTED_TREE,
 } from './catalog.js';
-import { DECOR_STABLE_RADIUS_M, NEAR_M, reachedRadius } from '../../core/decorReach.js';
-import { UNDERSTORY_FAR_M } from '../vegetationLayer.js';
+import { DECOR_STABLE_RADIUS_M, NEAR_M, UNDERSTORY_FAR_M, reachedRadius } from '../../core/decorReach.js';
 import { placeHerd, placeForestGame, placeFauna } from './parcelFauna.js';
 import { buildCemetery } from './cemetery.js';
 import { isPark, isYard, plantTownTrees, PARK_TREES, YARD_TREES } from './townTrees.js';

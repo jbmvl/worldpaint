@@ -77,7 +77,7 @@ import { visitFeatures } from '../core/featureSteps.js';
  * et de ne laisser aucun trou, sans qu'aucune couche n'ait à connaître le
  * contour des bâtiments.
  *
- * Elle est peinte par sa propre passe (`_paintPavement`), à un rang précis :
+ * Elle est peinte par sa propre passe (`_paintPavementSteps`), à un rang précis :
  *
  *     landuse (occupation) → PAVEMENT → vert urbain → landcover
  *
@@ -119,7 +119,7 @@ import {
 } from './surfaceClassification.js';
 import { contourSurfaceSteps, CONTOUR_REACH_TEXELS } from './surfaceContours.js';
 import { ScratchArrays } from '../core/scratchArrays.js';
-import { roadStyleFor, roadLines, ROAD_RADIUS_M } from '../layers/roadNetwork.js';
+import { roadStyleFor, roadLines, ROAD_RADIUS_M } from '../layers/roadStyle.js';
 import { filterTownRoads } from '../layers/townRoads.js';
 import { CORRIDOR_MARGIN_M } from '../layers/roadCorridor.js';
 
@@ -1075,7 +1075,7 @@ export class GroundClassMap {
    *
    * @returns {number} emprises revêtues.
    */
-  _paintPavement(urban, originX, originZ, perMeter) {
+  *_paintPavementSteps(urban, originX, originZ, perMeter) {
     if (!urban?.any || !urban.builtUp?.length) return 0;
     const { ctx } = this;
 
@@ -1110,26 +1110,28 @@ export class GroundClassMap {
       if (Array.isArray(ring) && ring.length >= 3) ringPath(ring, greens);
     }
 
+    const rings = [];
+    for (const ring of urban.builtUp) {
+      if (!Array.isArray(ring) || ring.length < 3) continue;
+      if (rings.length % 32 === 31) yield;
+      rings.push(ringPath(ring));
+    }
+    yield;
+
     ctx.save();
     ctx.clip(discs);
     // Un seul remplissage : le revêtement était une matière dans une carte et
     // une couverture dans l'autre, et il fallait que les deux restent d'accord.
     ctx.fillStyle = surfaceFill('pavement');
-    let painted = 0;
-
-    const rings = urban.builtUp.filter((ring) => Array.isArray(ring) && ring.length >= 3);
     if (rings.length === 1) {
-      const path = ringPath(rings[0]);
-      path.addPath(greens);
-      ctx.fill(path, 'evenodd');
+      rings[0].addPath(greens);
+      ctx.fill(rings[0], 'evenodd');
     } else {
-      for (const ring of rings) ctx.fill(ringPath(ring), 'evenodd');
+      for (const path of rings) ctx.fill(path, 'evenodd');
       ctx.fill(greens, 'evenodd');
     }
-    painted += rings.length;
-
     ctx.restore();
-    return painted;
+    return rings.length;
   }
 
   /**
@@ -1376,8 +1378,9 @@ export class GroundClassMap {
       // `landcover` posera par-dessus la matière réelle — un parc, un bois,
       // une prairie —, ce qui est exactement le rang qu'on veut leur laisser.
       if (sourceLayer === 'landuse') {
-        painted += this._paintPavement(urban, originX, originZ, perMeter);
+        painted += yield* this._paintPavementSteps(urban, originX, originZ, perMeter);
         for (const piece of deferred) {
+          yield;
           ctx.fillStyle = piece.fill;
           ctx.fill(piece.path, 'evenodd');
         }

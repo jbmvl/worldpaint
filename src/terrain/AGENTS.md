@@ -3,6 +3,7 @@
 | Fichier | Ce qu'il fait |
 | --- | --- |
 | `terrainBubble.js` | la bulle de terrain : maillage, anneaux, marche des falaises et déblai de la chaussée |
+| `gridIndices.js` | l'index des triangles d'une tuile, partagé par toutes celles de même découpage |
 | `farRelief.js` | le relief lointain : une nappe grossière au-delà de la bulle, une matière par sommet, en aplat aux lisières coupées dans les mailles, montée seulement là où le relief a de l'amplitude |
 | `farCover.js` | la matière de chaque sommet du lointain : occupation du sol des tuiles au zoom du MNT lointain, sinon le trou du pays par les règles de la carte du sol |
 | `reliefShadow.js` | l'ombre que le relief porte, sur toute l'étendue du lointain : pour chaque sommet de sa grille, la cote au-dessus de laquelle on voit le soleil, lue au fragment par `environment/sunShadowChunks.js` |
@@ -23,12 +24,12 @@
 | `rockFill.js` | quels triangles de la bulle sont de la roche, triangle entier, par la pente de leur facette (et les facettes raides prises entre deux de roche) : marqués à la construction, passés au shader dans `roadMask` au-delà de 1 |
 | `steepGap.js` | le versant que la matrice sèche cède à sa matière de pente : pente du MNT pur, seuil bruité ancré au monde, isoligne peinte par `groundClassMap` |
 
-## Avant de modifier `groundClassMap.js` (~1000 lignes)
+## Avant de modifier `groundClassMap.js` (~1800 lignes)
 
 C'est la source unique de ce dont le sol est fait : le shader, la végétation,
 l'herbe, les cultures et le mobilier lisent tous la même carte au même endroit.
 Elle fait trois choses qui tiennent ensemble et qu'on ne sépare pas à la
-légère — peindre (`rebuild`, `_paintPavement`), encoder et réparer
+légère — peindre (`rebuildSteps`, `_paintPavementSteps`), encoder et réparer
 (`surfaceFill`, `SURFACE_SIGNATURES`, `repairSurfaceEdges`), échantillonner
 (`surfaceAt`, `shareOf`, `woodAt`, `cropAt`…). La signature et la réparation
 sont l'une la raison d'être de l'autre : elles défont le lissage du canevas, et

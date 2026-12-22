@@ -47,6 +47,9 @@ function linearTowns(towns) {
         roofShapes: palette.roofShapes,
         pitch: palette.pitch,
         tints: palette.tints ?? null,
+        block: palette.block
+          ? { ...palette.block, capColor: srgb(palette.block.capColor), potColor: srgb(palette.block.potColor), railColor: srgb(palette.block.railColor), doorColor: srgb(palette.block.doorColor) }
+          : null,
       };
     }
     LINEAR_CACHE.set(towns, out);
@@ -165,7 +168,7 @@ function linearPavement(streets) {
  * @param {Object|null} [region] Dossier de région.
  * @param {Array<number[]>|null} [tints] Nuances de façade, facteurs RVB linéaires.
  * @returns {{wall:number[], roof:number[], shutter:number[], shape:string,
- *           pitch:number|undefined, house:boolean, shutters:boolean, timber:boolean,
+ *           pitch:number|undefined, block:Object|null, house:boolean, shutters:boolean, timber:boolean,
  *           palette:string}}
  */
 export function buildingStyleAt(
@@ -205,6 +208,7 @@ export function buildingStyleAt(
     // Pente propre au pays, ou rien — auquel cas l'appelant garde celle du
     // thème. La silhouette d'un toit se lit de plus loin que sa couleur.
     pitch: palette.pitch,
+    block: palette.block,
     house,
     shutters: house && randomAt(frame, x, z, 173) < SHUTTER_SHARE,
     palette: palette.name,

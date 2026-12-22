@@ -24,6 +24,7 @@ import {
 import { FURNITURE_RADIUS_M } from './catalog.js';
 import { reachedRadius } from '../../core/decorReach.js';
 import { randomAt } from '../../core/groundSeed.js';
+import { monumentCovering, monumentsWithin } from '../../core/monuments.js';
 
 /**
  * Dégagement d'un point d'intérêt au-delà de l'emprise routière, en mètres.
@@ -153,6 +154,7 @@ export function removeExtraFountains(placements) {
 export function buildPointsOfInterest(layer, context, roadSegments, builtUp = null) {
   const { source, tiles, here, placements } = context;
   const { origin, scale, zoom } = layer.bubble.frame;
+  const monuments = monumentsWithin(layer.bubble.frame, here);
 
   source.forEachFeature('poi', tiles, (geometry, properties) => {
     if (geometry.type !== 'Point') return;
@@ -164,7 +166,8 @@ export function buildPointsOfInterest(layer, context, roadSegments, builtUp = nu
     if (Math.hypot(x - here.x, z - here.z) > reachedRadius(FURNITURE_RADIUS_M, layer.bubble)) return;
 
     let item = poiItem(properties);
-    if (!item) return;
+    // Le point d'un monument modelé désigne le monument lui-même.
+    if (!item || monumentCovering(monuments, x, z)) return;
 
     // Écarté de la chaussée. Un arrêt de bus est très souvent porté par le
     // tracé de la route elle-même (`stop_position` sur la voie), et l'abribus

@@ -265,7 +265,7 @@ moteur.
 | Tranche | Ce qu'elle accroche | Comment |
 | --- | --- | --- |
 | `TREE_SPECIES` | les essences | une entrée par mot : ses silhouettes, le peuplement de `FOREST_TYPES` qu'elle forme quand elle domine, et ses cotes une fois plantée (`planted`) |
-| `TOWN_PALETTES` | le bâti | une palette par clé : le pays nomme la sienne |
+| `TOWN_PALETTES` | le bâti | une palette par clé : le pays nomme la sienne ; `block`, l'immeuble de grande ville du pays (comble, corniche, balcons, lucarnes, souches : `layers/cityBlock.js`), absent = terrasse |
 | `SOIL_LOOK` | la matrice | une entrée par matrice : le lavage du sol ; `grassPatch`, les plaques d'une seconde couleur sur l'herbe (albédo absolu, force) ; `gapBushes` et `gapBush`, les arbustes semés dans le trou ; `scatteredTreesPerHa`, les arbres isolés du trou (`furniture/gapTrees.js`) ; `coverBush`, le buisson que le pays sème sur une matière relevée (`{ scrub: 'palmGarrigue' }`). Absent = aucun |
 
 Référence de direction pour les pays secs : *Alba: a Wildlife Adventure*

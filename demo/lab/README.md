@@ -120,6 +120,10 @@ Bancs sans réseau, pilotables depuis la console ou par script. Règles d'emploi
 - `demo/lab/far-landmarks.html` — les silhouettes lointaines des repères bâtis
   (`farLandmarkGeometry`) sur une colline ; `farLandmarksLab.set({ distance,
   yawDeg, pitchDeg, fog, angleDeg, spacing })`.
+- `place.html?lieu=paris-tour-eiffel` et `?lieu=paris-opera` — la grande ville :
+  le monument modelé, les îlots haussmanniens. `fireworks` y tire un feu
+  d'artifice par l'API et le montre à `atS` secondes :
+  `placeLab.set({ hour: 23.5, fireworks: { lng, lat, atS: 12, seed: 7 } })`.
 - `demo/lab/volcano.html` — la vraie `VolcanoFire` de nuit sur un cône
   synthétique ; `volcanoLab.set({ distance, height, orbitDeg, lookDeg,
   pitchDeg, night, time })` (`lookDeg` pivote le regard caméra immobile), ou

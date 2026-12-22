@@ -17,12 +17,13 @@
  */
 
 import { randomAt } from '../core/groundSeed.js';
-import { pushPanel } from './buildingLayer.js';
+import { pushPanel } from './panelGeometry.js';
 import { srgb } from '../core/color.js';
 import { defaultTheme } from '../themes/default.js';
 import { inCorridor } from './roadCorridor.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
-import { createFacetBuffer, facetGeometry } from './facetBuffers.js';
+import { finishGeneration } from '../core/generationSteps.js';
+import { createFacetBuffer, facetGeometrySteps } from './facetBuffers.js';
 import { createFurnitureMaterial } from './furnitureKit.js';
 
 /** Portée des jardins autour du point de reconstruction, en mètres. */
@@ -306,11 +307,13 @@ export class GardenLayer {
    *        une clôture ne traverse pas un trottoir.
    * @returns {boolean} vrai si des jardins ont été posés.
    */
-  rebuild(houses, here, pavement = null) {
+  rebuild(...args) { return finishGeneration(this.rebuildSteps(...args)); }
+
+  *rebuildSteps(houses, here, pavement = null) {
     if (this.disposed || !this.bubble?.frame) return false;
 
     const buffer = createFacetBuffer(this._bufferValues);
-    this.trees = [];
+    const trees = [];
     let built = 0;
 
     const near = (houses || [])
@@ -323,6 +326,7 @@ export class GardenLayer {
     const clear = (x, z) => !inCorridor(index, x, z) && !pavement?.covers(x, z, 0);
 
     for (const { house } of near) {
+      yield;
       if (randomAt(this.bubble.frame, house.x, house.z, 211) >= GARDEN_SHARE) continue;
 
       const drawn =
@@ -332,17 +336,20 @@ export class GardenLayer {
       if (margin == null) continue;
       if (!isDetached(house, neighbours, margin)) continue;
 
-      this._appendGarden(buffer, house, margin);
+      this._appendGarden(buffer, trees, house, margin);
       built++;
     }
 
+    const geometry = buffer.positions.length ? yield* facetGeometrySteps(this.THREE, buffer) : null;
+    if (geometry) this._bufferValues = buffer.positions.length;
+    this.trees = trees;
     this.count = built;
-    this._apply(buffer);
+    this._apply(geometry);
     return built > 0;
   }
 
   /** Un jardin : sa clôture, son portillon, ses buissons. */
-  _appendGarden(buffer, house, margin) {
+  _appendGarden(buffer, trees, house, margin) {
     const { bubble } = this;
     const ground = (x, z) => bubble.surfaceElevationAtLocal(x, z) * bubble.verticalScale;
     const tone = FENCE_TONES[Math.floor(randomAt(bubble.frame, house.x, house.z, 223) * FENCE_TONES.length)];
@@ -394,7 +401,7 @@ export class GardenLayer {
       }
     }
 
-    this._appendBushes(buffer, house, margin);
+    this._appendBushes(trees, house, margin);
   }
 
   /** Une planche : un rectangle et sa pointe. */
@@ -415,7 +422,7 @@ export class GardenLayer {
   }
 
   /** Les buissons du jardin, posés le long de la clôture (pas semés au hasard dans l'enclos). */
-  _appendBushes(buffer, house, margin) {
+  _appendBushes(trees, house, margin) {
     const { bubble } = this;
     const ground = (x, z) => bubble.surfaceElevationAtLocal(x, z) * bubble.verticalScale;
     const { box } = house;
@@ -455,7 +462,7 @@ export class GardenLayer {
       const height = radius * (1.15 + randomAt(bubble.frame, x, z, 257) * 0.7);
       const variants = this.theme.trees.essences.bushy;
       const shade = .88 + randomAt(bubble.frame, x, z, 263) * .24;
-      this.trees.push({ x, y: ground(x, z) - .1, z, height, aspect: radius * 2 / height,
+      trees.push({ x, y: ground(x, z) - .1, z, height, aspect: radius * 2 / height,
         variant: variants[Math.floor(randomAt(bubble.frame, x, z, 269) * variants.length)],
         rotation: randomAt(bubble.frame, x, z, 271) * Math.PI * 2, color: [shade, shade, shade] });
       placed++;
@@ -463,15 +470,12 @@ export class GardenLayer {
   }
 
   /** (Ré)alimente le maillage fusionné. */
-  _apply(buffer) {
+  _apply(geometry) {
     const { THREE } = this;
-    if (buffer.positions.length === 0) {
+    if (!geometry) {
       this._clearMesh();
       return;
     }
-
-    this._bufferValues = buffer.positions.length;
-    const geometry = facetGeometry(THREE, buffer);
 
     if (this.mesh) {
       this.geometry.dispose();

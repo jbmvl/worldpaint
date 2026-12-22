@@ -19,6 +19,10 @@
  *   rend pas avant la fin de la reconstruction.
  */
 
+import { finishGeneration } from '../core/generationSteps.js';
+import { geometryBoundsSteps } from './geometryBounds.js';
+
+const VERTICES_PER_STEP = 6144;
 const NORMAL_SCALE = 127;
 const COLOR_SCALE = 65535;
 // Marge sur la longueur attendue : d'un pas de l'observateur à l'autre, un maillage change peu.
@@ -208,12 +212,24 @@ function moveVertex(positions, normals, colors, from, to) {
  * @returns {{count: number, index: Uint16Array|Uint32Array}} Sommets gardés, et l'index.
  */
 export function indexFacetPairs(positions, normals, colors, vertexCount) {
+  return finishGeneration(indexFacetPairsSteps(positions, normals, colors, vertexCount));
+}
+
+export function* indexFacetPairsSteps(positions, normals, colors, vertexCount) {
   const index = new (vertexCount > 65535 ? Uint32Array : Uint16Array)(vertexCount);
+  const at = { read: 0, written: 0, index: 0 };
+  while (at.read + 2 < vertexCount) {
+    indexPairRun(positions, normals, colors, vertexCount, index, at, at.read + VERTICES_PER_STEP);
+    yield;
+  }
+  return { count: at.written, index: index.subarray(0, at.index) };
+}
+
+/** Avance l'indexation jusqu'au sommet lu `until` ; `at` porte les trois curseurs. */
+function indexPairRun(positions, normals, colors, vertexCount, index, at, until) {
   const shared = [0, 0, 0];
-  let written = 0;
-  let k = 0;
-  let read = 0;
-  while (read + 2 < vertexCount) {
+  let { read, written, index: k } = at;
+  while (read < until && read + 2 < vertexCount) {
     let matches = 0;
     if (read + 5 < vertexCount) {
       for (let b = 0; b < 3; b++) {
@@ -244,22 +260,27 @@ export function indexFacetPairs(positions, normals, colors, vertexCount) {
     written += 4;
     read += 6;
   }
-  return { count: written, index: index.subarray(0, k) };
+  at.read = read;
+  at.written = written;
+  at.index = k;
 }
 
 /** La géométrie indexée d'un accumulateur de `createFacetBuffer`, sphère englobante calculée. */
-export function facetGeometry(THREE, buffer) {
+export function facetGeometry(THREE, buffer) { return finishGeneration(facetGeometrySteps(THREE, buffer)); }
+
+/** `bounds: false` pour une géométrie que `CellMeshes` découpe : chaque case y mesure sa propre sphère. */
+export function* facetGeometrySteps(THREE, buffer, { bounds = true } = {}) {
   const positions = buffer.positions.data;
   const normals = buffer.normals.data;
   const colors = buffer.colors.data;
-  const { count, index } = indexFacetPairs(positions, normals, colors, buffer.positions.length / 3);
+  const { count, index } = yield* indexFacetPairsSteps(positions, normals, colors, buffer.positions.length / 3);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions.subarray(0, count * 3), 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(normals.subarray(0, count * 3), 3, true));
   geometry.setAttribute('color', new THREE.BufferAttribute(colors.subarray(0, count * 3), 3, true));
   geometry.setIndex(new THREE.BufferAttribute(index, 1));
-  geometry.computeBoundingSphere();
-  return releaseAfterUpload(geometry);
+  if (bounds) yield* geometryBoundsSteps(THREE, geometry);
+  return dropAfterUpload(geometry);
 }
 
 /**
@@ -292,6 +313,10 @@ function dropArray() {
 /** Rend la copie côté page de chaque tampon une fois celui-ci envoyé au GPU. */
 export function releaseAfterUpload(geometry) {
   if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+  return dropAfterUpload(geometry);
+}
+
+function dropAfterUpload(geometry) {
   for (const attribute of Object.values(geometry.attributes)) attribute.onUpload(dropArray);
   geometry.index?.onUpload(dropArray);
   return geometry;

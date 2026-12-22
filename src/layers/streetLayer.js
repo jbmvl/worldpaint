@@ -12,9 +12,10 @@ import { CellMeshes } from './cellMeshes.js';
  * Les traversées lisent les deux rives ; les comblements lisent leur emprise.
  */
 import { finishGeneration } from '../core/generationSteps.js';
-import { appendProfile, createProfileBuffer, pathFrames, toColoredGeometry } from './ribbonGeometry.js';
+import { appendProfile, createProfileBuffer, pathFrames } from './ribbonGeometry.js';
 import { NO_JOINT, completerReperes, peindreJoints, reperesJoints } from './streetMasonry.js';
-import { ROAD_LIFT_M, isPaved } from './roadNetwork.js';
+import { ROAD_LIFT_M } from './roadNetwork.js';
+import { isPaved } from './roadStyle.js';
 import { RoadIndex } from './roadGraph.js';
 import { contiguousRuns, crossSlope, STEEP_CROSS_SLOPE } from './furniturePlacement.js';
 import { pointInAreas } from './settlement.js';
@@ -216,7 +217,9 @@ export class StreetLayer {
     this.count = built;
     this._storeSize = { positions: { length: store.positions.length }, indices: { length: store.indices.length } };
     yield* this._applySteps(store);
-    this._applyMarkings(marks);
+    const markStore = createProfileStore();
+    drainProfileBuffer(markStore, marks);
+    this._applyMarkings(yield* storedProfileGeometrySteps(this.THREE, markStore));
     return built > 0 || this.fills > 0;
   }
 
@@ -674,13 +677,12 @@ export class StreetLayer {
     const { THREE } = this;
     const geometry = yield* storedProfileGeometrySteps(THREE, store);
 
-    this.cells.set(geometry);
+    yield* this.cells.setSteps(geometry);
   }
 
   /** Le marquage de la voirie, dans son maillage à lui : ce n'est pas la même matière. */
-  _applyMarkings(buffer) {
+  _applyMarkings(geometry) {
     const { THREE } = this;
-    const geometry = toColoredGeometry(THREE, buffer);
 
     if (!geometry) {
       if (this.markingMesh) {

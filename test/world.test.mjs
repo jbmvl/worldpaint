@@ -196,11 +196,8 @@ import {
 } from '../src/layers/furnitureKit.js';
 import { tileBounds } from '../src/core/vectorTileSource.js';
 import { VergeStrips } from '../src/layers/vergeStrips.js';
+import { roadStyleFor, onewayFor, isPedestrianWay, roadLines, isPaved } from '../src/layers/roadStyle.js';
 import {
-  roadStyleFor,
-  onewayFor,
-  isPedestrianWay,
-  roadLines,
   clipToRadius,
   anchorDistances,
   collectRoadLines,
@@ -220,7 +217,6 @@ import {
   platformSideAt,
   platformSnapAt,
   ROAD_SNAP_RADIUS_M,
-  isPaved,
 } from '../src/layers/roadNetwork.js';
 import {
   mergeRoadLines,
@@ -285,8 +281,6 @@ import {
   BUILDING_DEFAULT_HEIGHT,
   BUILDING_MAX_HEIGHT,
   plinthTopFor,
-  pushPanel,
-  pushBand,
   appendOpenings,
   wallGroundProfile,
   profileHighest,
@@ -295,7 +289,6 @@ import {
   SHUTTER_WIDTH_RATIO,
   buildingPersonalityFor,
   sortPersonalities,
-  personalityLookFor,
   shopfrontTopFor,
   shopfrontEaves,
   streetFacadeIndex,
@@ -303,6 +296,15 @@ import {
   frontageScore,
   SHOPFRONT_HEIGHT_M,
   SHOPFRONT_CLEARANCE_M,
+  chimneyFootFor,
+  CHIMNEY_SHARE,
+  balconyLocalToWorld,
+  balconyGeometryFor,
+  BALCONY_MIN_WALL_M,
+} from '../src/layers/buildingLayer.js';
+import { pushPanel, pushBand } from '../src/layers/panelGeometry.js';
+import { personalityLookFor } from '../src/layers/buildingLooks.js';
+import {
   towerSide,
   towerRise,
   towerFoot,
@@ -311,12 +313,7 @@ import {
   TOWER_SLENDERNESS,
   TOWER_RISE_MIN_M,
   TOWER_RISE_MAX_M,
-  chimneyFootFor,
-  CHIMNEY_SHARE,
-  balconyLocalToWorld,
-  balconyGeometryFor,
-  BALCONY_MIN_WALL_M,
-} from '../src/layers/buildingLayer.js';
+} from '../src/layers/towerGeometry.js';
 import {
   woodDensity,
   standTreesPerCell,
@@ -574,6 +571,7 @@ import {
 import { TerrainMaterialFactory } from '../src/terrain/terrainMaterial.js';
 import { LOW_POLY_GRAIN_DEFAULTS } from '../src/terrain/lowPolyGrain.js';
 import { TerrainBubble } from '../src/terrain/terrainBubble.js';
+import { GridIndices } from '../src/terrain/gridIndices.js';
 import {
   birdAt,
   createBirdGeometry,
@@ -3576,6 +3574,7 @@ function meshHarness({ segments = 192, slope = 0.6, theta = Math.PI / 5, halfWid
 
   const bubble = Object.create(TerrainBubble.prototype);
   bubble.THREE = THREE;
+  bubble.gridIndices = new GridIndices(THREE);
   bubble.segmentsByRing = [segments, segments, 48];
   bubble.blockSize = 3;
   bubble._centerTile = { x: 0, y: 0 };
@@ -9067,6 +9066,21 @@ function stubWorksTHREE() {
     dispose() {}
   }
   return {
+    BufferAttribute: class {
+      constructor(array, itemSize) { this.array = array; this.itemSize = itemSize; }
+      onUpload() { return this; }
+    },
+    Vector3: class {
+      constructor(x = 0, y = 0, z = 0) { Object.assign(this, { x, y, z }); }
+      fromArray(a, i) { this.x = a[i]; this.y = a[i + 1]; this.z = a[i + 2]; return this; }
+      toArray(a, i) { a[i] = this.x; a[i + 1] = this.y; a[i + 2] = this.z; }
+      subVectors(a, b) { this.x = a.x - b.x; this.y = a.y - b.y; this.z = a.z - b.z; return this; }
+      cross({ x, y, z }) { return Object.assign(this, { x: this.y * z - this.z * y, y: this.z * x - this.x * z, z: this.x * y - this.y * x }); }
+      normalize() { const l = Math.hypot(this.x, this.y, this.z) || 1; this.x /= l; this.y /= l; this.z /= l; return this; }
+    },
+    Sphere: class {
+      constructor(center, radius) { Object.assign(this, { center, radius }); }
+    },
     DoubleSide: 2,
     BufferGeometry,
     Float32BufferAttribute: class {

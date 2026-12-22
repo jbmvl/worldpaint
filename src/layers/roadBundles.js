@@ -714,13 +714,16 @@ export function* absorbParallelLinesSteps(
  * @returns {Array<Array<number[]|null>|null>} par tronçon puis par ligne, des
  *          triplets à plat `(tronçon, arête, abscisse sur l'arête)`, ou `null`.
  */
-export function facingRows(segments, roadIndex, { gapMax = BUNDLE_GAP_MAX_M, parallelCos = BUNDLE_PARALLEL_COS } = {}) {
+export function facingRows(...args) { return finishGeneration(facingRowsSteps(...args)); }
+
+export function* facingRowsSteps(segments, roadIndex, { gapMax = BUNDLE_GAP_MAX_M, parallelCos = BUNDLE_PARALLEL_COS } = {}) {
   if (!Array.isArray(segments) || segments.length === 0 || !roadIndex) return [];
   const order = new Map(segments.map((segment, i) => [segment, i]));
 
   // Vis-à-vis de chaque ligne : (tronçon, arête, abscisse sur l'arête), à plat.
   const links = segments.map(() => null);
   for (let si = 0; si < segments.length; si++) {
+    yield;
     const { path, frames, halfWidth, works, levels } = segments[si];
     if (!path || !frames) continue;
     const own = path.map(() => null);

@@ -13,6 +13,7 @@
  * a déjà la bulle sous la main.
  */
 
+import { finishGeneration } from '../../core/generationSteps.js';
 import { FAUNA_SPECIES } from '../../models/fauna/index.js';
 import { behaviourFor, buildCircuit, CROSS_REACH_M } from '../faunaMotion.js';
 import {
@@ -406,7 +407,9 @@ function roadsideSpot(layer, x, z, standoff, accepts) {
  * déjà pris, et c'est un compromis délibéré plutôt qu'un budget à part, que
  * rien ne justifierait tant que la portée reste modeste.
  */
-export function buildOpenPastureFauna(layer, context, builtUp) {
+export function buildOpenPastureFauna(...args) { return finishGeneration(buildOpenPastureFaunaSteps(...args)); }
+
+export function* buildOpenPastureFaunaSteps(layer, context, builtUp) {
   const { frame } = layer.bubble;
   if (!layer.groundClass) return;
   const { here } = context;
@@ -416,7 +419,9 @@ export function buildOpenPastureFauna(layer, context, builtUp) {
   const marshHerds = layer.region?.herds?.length > 0;
   let placed = 0;
 
+  let visited = 0;
   for (const { x, z } of worldCellsAround(frame, here, radius, step)) {
+    if (++visited % 32 === 0) yield;
     if (layer.fauna.length >= FURNITURE_LIMITS.fauna) {
       layer.counts.openPasture = placed;
       return;

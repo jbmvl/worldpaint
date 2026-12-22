@@ -1122,6 +1122,24 @@ export const SURFACE_LOOK = {
 };
 
 // --- Les bourgs ----------------------------------------------------------------
+/** L'immeuble de rapport parisien : cotes en mètres, lues par `layers/cityBlock.js`. */
+const PARIS_BLOCK = {
+  minHeightM: 10,
+  maxHeightM: 38,
+  /** Teinte du terrasson, presque plat sous le ciel ; le brisis garde celle de la palette. */
+  capColor: '#929aa1',
+  /** Mitrons de terre cuite. */
+  potColor: '#b5714f',
+  railColor: '#454a50',
+  /** Porte cochère de bois peint. */
+  doorColor: '#4d5a50',
+  mansard: { lowerM: 3, insetM: 0.95, capM: 0.9, capInsetM: 2.6 },
+  cornice: { heightM: 0.45, outM: 0.45, shade: 1.07 },
+  balcony: { outM: 0.5, slabM: 0.18, railM: 1, barM: 0.5, barWidthM: 0.07, minLengthM: 6, detailRadiusM: 110 },
+  dormer: { widthM: 1.25, heightM: 1.75, sillM: 0.35, setbackM: 0.1 },
+  stack: { lengthM: 2.6, thicknessM: 0.55, riseM: 1.5, potM: 0.45, share: 0.75, sinkM: 1.6 },
+};
+
 /**
  * Les palettes de bâti, une par clé de `region.building` : le dossier d'un pays
  * nomme la sienne, et elle s'applique telle quelle à tout le bâti du pays.
@@ -1140,12 +1158,18 @@ export const SURFACE_LOOK = {
  * le chaume ne pardonne pas la flaque, et le toit-terrasse n'a pas de pluie à
  * évacuer.
  *
+ * `block` décrit l'immeuble de grande ville du pays (`layers/cityBlock.js`) :
+ * comble à la Mansart, corniche, balcons filants, lucarnes et souches. Sans
+ * lui, un bâtiment haut reste en terrasse.
+ *
  * La clé est `<mur>_<couverture>`, dans le vocabulaire de `regions/`.
  */
 export const TOWN_PALETTES = {
   light_stone_flat_tile: { wall: '#e6ddc9', roof: '#b0654a', shutter: '#93a6ab', roofShapes: ['gable', 'hip'] },
   light_stone_curved_tile: { wall: '#e6ddc9', roof: '#c07b4c', shutter: '#93a6ab', roofShapes: ['gable', 'hip', 'flat'], pitch: 0.42 },
   light_stone_slate: { wall: '#e6ddc9', roof: '#5b626b', shutter: '#93a6ab', roofShapes: ['gable', 'pyramid', 'hip'], pitch: 0.75 },
+  // Pierre de taille et zinc : l'immeuble de rapport porte son comble brisé.
+  light_stone_zinc: { wall: '#e4d8be', roof: '#838a8f', shutter: '#c9c6bd', roofShapes: ['flat', 'hip', 'gable'], pitch: 0.45, block: PARIS_BLOCK },
   light_stone_stone_slab: { wall: '#e6ddc9', roof: '#77726a', shutter: '#93a6ab', roofShapes: ['gable', 'hip'], pitch: 0.6 },
   light_stone_thatch: { wall: '#e6ddc9', roof: '#b89a5c', shutter: '#93a6ab', roofShapes: ['gable', 'hip'], pitch: 0.85 },
   // Moellon clair et toit presque plat des plateaux secs.
@@ -1542,7 +1566,7 @@ export const WINDOW_LIT_SHARE = 0.34;
 export const WINDOW_FAMILIES = {
   house: { widthM: 0.9, heightM: 1.35, spacingM: [2.6, 3.1], blindShare: 0.15 },
   townhouse: { widthM: 1.0, heightM: 1.6, sillM: 0.95, spacingM: [3.0, 3.4], blindShare: 0.08, mullion: true, shutterShare: 0.5 },
-  cityBlock: { widthM: 1.1, heightM: 2.15, sillM: 0.45, levelM: 3.3, groundLevelM: 4.2, spacingM: [2.6, 2.9], mullion: true },
+  cityBlock: { widthM: 1.1, heightM: 2.15, sillM: 0.45, groundSillM: 1.05, doorWidthM: 1.9, doorHeightM: 3, levelM: 3.3, groundLevelM: 4.2, spacingM: [2.6, 2.9], mullion: true },
   ribbon: { kind: 'ribbon', heightM: 1.4, sillM: 0.95, levelM: 3.0, mullionM: 1.8, marginM: 1.2 },
   curtain: { kind: 'curtain', levelM: 3.6, sillM: 0.15, heightM: 2.9, mullionM: 3.0, marginM: 0.4 },
   workshop: { kind: 'clerestory', heightM: 1.0, topM: 0.8, mullionM: 2.4, marginM: 2, doorWidthM: 4, doorHeightM: 4.2 },
@@ -1813,6 +1837,22 @@ export const VOLCANO_FIRE = {
   smoke: { dark: [0.12, 0.11, 0.11], light: [0.46, 0.45, 0.44], opacity: 0.6 },
   day: 1,
   night: 1.8,
+};
+
+/** Feux d'artifice (`layers/fireworks.js`) : teintes des bombes, dorure de la poudre, éclat de jour et de nuit. */
+export const FIREWORKS = {
+  colors: ['#ff3b30', '#ff8a1f', '#ffd447', '#49e06b', '#36b9ff', '#4f63ff', '#b35cff', '#ff5fb0', '#fff1d6'].map(srgb),
+  gold: srgb('#ffb347'),
+  glow: { day: 0.55, night: 1.25 },
+};
+
+/** Monuments modélisés (`core/monuments.js`) : palette du modèle, et la lumière de ses projecteurs la nuit. */
+export const MONUMENT_LOOKS = {
+  eiffelTower: {
+    low: srgb('#846a4a'), high: srgb('#a78a62'), dark: srgb('#5a4a37'), stone: srgb('#b9ac93'),
+    glass: srgb('#59646a'), pavilion: srgb('#6a4a3c'),
+    floodlight: { color: [1, 0.5, 0.13], strength: 1.6 },
+  },
 };
 
 /** Antenne triangulée : gabarit en mètres, proportions des équipements le long du fût. */
@@ -2376,6 +2416,8 @@ export const defaultTheme = Object.freeze({
   water: { waterways: WATERWAY_CLASSES, riparianBufferM: RIPARIAN_BUFFER_M, steps: WATER_STEPS },
   furniture: { placeNameSign: PLACE_NAME_SIGN, colors: FURNITURE_COLORS, hedges: HEDGE_SHAPES, hedgeTints: null, vineTints: null, pumpkins: null, snowmen: null, christmas: null, christmasMarket: null, lighthouse: LIGHTHOUSE_LIGHT, radioMast: RADIO_MAST, obstacleLight: OBSTACLE_LIGHT, ghost: CEMETERY_GHOST },
   volcanoes: VOLCANO_FIRE,
+  monuments: MONUMENT_LOOKS,
+  fireworks: FIREWORKS,
   floodlight: LANDMARK_FLOODLIGHT,
   life: LIFE_COLORS,
   fauna: { colors: FAUNA_COLORS, coats: FAUNA_COATS },

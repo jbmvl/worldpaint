@@ -53,6 +53,7 @@ const SMOOTH_PASSES = 2;
 /** Points de chaînes simplifiés, puis traits mesurés, entre deux étapes de `contourSurfaceSteps`. */
 const POINTS_PER_STEP = 40000;
 const SEGMENTS_PER_STEP = 4000;
+const TEXELS_PER_STEP = 1 << 18;
 
 /**
  * Redessine les limites d'une carte d'étiquettes. Voir `contourSurfaceSteps`.
@@ -93,8 +94,10 @@ export function* contourSurfaceSteps(labels, pixels, scratch = new ScratchArrays
 
   const total = pixels * pixels;
   const distance = scratch.take('contourDistance', Float32Array, total, CONTOUR_REACH_TEXELS);
+  yield;
   const side = scratch.take('contourSide', Int16Array, total, -1);
   const across = scratch.take('contourAcross', Int16Array, total, -1);
+  yield;
   const facing = scratch.take('contourFacing', Uint8Array, total);
   for (let s = 0; s < segments.length; s += 6) {
     if (s > 0 && (s / 6) % SEGMENTS_PER_STEP === 0) yield;
@@ -104,6 +107,7 @@ export function* contourSurfaceSteps(labels, pixels, scratch = new ScratchArrays
   yield;
   const other = scratch.take('contourOther', Int16Array, total, -1);
   for (let p = 0; p < total; p++) {
+    if (p % TEXELS_PER_STEP === 0 && p > 0) yield;
     if (side[p] < 0) continue;
     const own = labels[p];
     if (own !== side[p] && own !== across[p]) {

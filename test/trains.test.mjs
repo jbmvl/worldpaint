@@ -120,6 +120,7 @@ test('la voie ferrée publie ses voies recousues, sans les voies de service', as
   const source = { forEachFeature: (_layer, _tiles, fn) => features.forEach(([g, p]) => fn(g, p)) };
   // Sans canevas en Node : on saute la texture du ballast, seule la donnée publiée compte ici.
   const layer = Object.assign(Object.create(RailwayLayer.prototype), {
+    THREE,
     disposed: false,
     bubble,
     theme: (await import('../src/themes/default.js')).defaultTheme,

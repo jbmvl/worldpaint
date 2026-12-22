@@ -63,7 +63,7 @@ export function appendRoadsideCane(layer, clumps, { path, halfWidth, profile, in
 }
 
 /** Massifs sur les berges des cours d'eau linéaires de la portée du mobilier. */
-export function collectWaterwayCanes(layer, context, builtUp) {
+export function* collectWaterwayCanesSteps(layer, context, builtUp) {
   const share = caneBrakeShareFor(layer.region?.matrix, 'water');
   if (share <= 0) return;
   const { source, tiles, here } = context;
@@ -75,7 +75,7 @@ export function collectWaterwayCanes(layer, context, builtUp) {
     z: (latToTileY(lat, zoom) - origin.y) * scale,
   }));
 
-  source.forEachFeature(WATERWAY_SOURCE_LAYER, tiles, (geometry, properties) => {
+  yield* source.forEachFeatureSteps(WATERWAY_SOURCE_LAYER, tiles, (geometry, properties) => {
     if (!CANE_WATERWAYS.has(properties.class) || properties.brunnel === 'tunnel') return;
     const halfWidth = (widths[properties.class] ?? 0) / 2;
     const lines = geometry.type === 'LineString' ? [geometry.coordinates]

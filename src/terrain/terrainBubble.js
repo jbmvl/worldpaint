@@ -46,6 +46,7 @@ import {
 import { REACH_MARGIN, REACH_MARGIN_M, decorStepFor } from '../core/decorReach.js';
 import { DEM_TILE_PIXELS } from '../core/elevationField.js';
 import { TerrainMaterialFactory } from './terrainMaterial.js';
+import { GridIndices } from './gridIndices.js';
 import { defaultTheme } from '../themes/default.js';
 import {
   cutElevationAt,
@@ -122,6 +123,7 @@ export class TerrainBubble {
     this._demScale = Math.pow(2, elevation.zoom - zoom);
     this.blockSize = blockSize % 2 === 0 ? blockSize + 1 : blockSize;
     this.segmentsByRing = segmentsByRing;
+    this.gridIndices = new GridIndices(THREE);
     this.verticalScale = verticalScale;
     /** Portée du monde autour de l'observateur, en mètres (`createWorld({ reach })`, `setReach`). */
     this._reach = Number.isFinite(reach) && reach > 0 ? reach : Infinity;
@@ -1069,30 +1071,12 @@ export class TerrainBubble {
     if (!cached && revision != null) tile.demCache = { signature, samples, source: this.elevation };
     const previousGeometry = tile.mesh?.geometry;
     const reuse = previousGeometry?.getAttribute('position').count === count;
-    const indices = reuse ? previousGeometry.index.array : new (count > 65535 ? Uint32Array : Uint16Array)(n * n * 6);
-    let k = 0;
-    if (!reuse) for (let j = 0; j < n; j++) {
-      for (let i = 0; i < n; i++) {
-        const a = j * (n + 1) + i;
-        const b = a + 1;
-        const c = a + (n + 1);
-        const d = c + 1;
-        // Enroulement anti-horaire vu du dessus → normale géométrique vers +y.
-        indices[k++] = a;
-        indices[k++] = c;
-        indices[k++] = b;
-        indices[k++] = b;
-        indices[k++] = c;
-        indices[k++] = d;
-      }
-    }
-
     const geometry = reuse ? previousGeometry : new THREE.BufferGeometry();
     if (!reuse) {
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-    geometry.setAttribute('roadMask', new THREE.BufferAttribute(roadMask, 1));
-    geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+      geometry.setAttribute('roadMask', new THREE.BufferAttribute(roadMask, 1));
+      geometry.setIndex(this.gridIndices.take(n));
     } else {
       geometry.getAttribute('position').array = positions;
       geometry.getAttribute('normal').array = normals;
@@ -1102,7 +1086,7 @@ export class TerrainBubble {
     geometry.computeBoundingSphere();
 
     if (tile.mesh) {
-      if (!reuse) tile.mesh.geometry.dispose();
+      if (!reuse) this._disposeGeometry(tile);
       tile.mesh.geometry = geometry;
     } else {
       const mesh = new THREE.Mesh(geometry, this.materials.material);
@@ -1145,8 +1129,13 @@ export class TerrainBubble {
     tile.demCache = null;
     if (!tile.mesh) return;
     this.group.remove(tile.mesh);
-    tile.mesh.geometry.dispose();
+    this._disposeGeometry(tile);
     tile.mesh = null;
+  }
+
+  _disposeGeometry(tile) {
+    this.gridIndices.release(tile.mesh.geometry, tile.segments);
+    tile.mesh.geometry.dispose();
   }
 
   _clearTiles() {

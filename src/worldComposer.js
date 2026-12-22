@@ -77,8 +77,12 @@ import { RoofCut } from './terrain/roofCut.js';
 import { GroundClassMap, SURFACE_KINDS } from './terrain/groundClassMap.js';
 import { FarRelief, FAR_DEM_ZOOM_DROP } from './terrain/farRelief.js';
 import { farGapRules } from './terrain/farCover.js';
+import { Fireworks } from './layers/fireworks.js';
+import { MonumentLayer } from './layers/monumentLayer.js';
+import { monumentFootprints, monumentsWithin } from './core/monuments.js';
 import { VolcanoFire } from './layers/volcanoFire.js';
-import { RoadNetwork, createRoadMaterials, ROAD_RADIUS_M } from './layers/roadNetwork.js';
+import { RoadNetwork, createRoadMaterials } from './layers/roadNetwork.js';
+import { ROAD_RADIUS_M } from './layers/roadStyle.js';
 import { RailwayLayer } from './layers/railwayLayer.js';
 import { BridgeLayer } from './layers/bridgeLayer.js';
 import { deckCeilingAt } from './layers/roadWorks.js';
@@ -250,6 +254,11 @@ export class WorldComposer {
     // Les volcans actifs s'appuient sur la nappe lointaine : sans elle, rien à faire couler.
     this.volcanoes = this.far ? new VolcanoFire({ THREE, scene, theme }) : null;
     this._volcanoKey = null;
+    // Posés par leur point, hors du rayon du bâti : la tour Eiffel se voit de tout Paris.
+    this.monuments = new MonumentLayer({ THREE, scene, theme });
+    this.fireworks = new Fireworks({ THREE, scene, theme });
+    this._monumentKey = null;
+    this._decorVersion = 0;
 
     const bubble = this.bubble;
     this.roadMaterials = createRoadMaterials(THREE, theme.roads);
@@ -573,6 +582,22 @@ export class WorldComposer {
     });
   }
 
+  /** Repose les monuments quand le repère, le centre de la bulle ou le décor changent. */
+  _syncMonuments(at) {
+    const { bubble, far } = this;
+    const centre = bubble.centerTile;
+    if (!bubble.frame || !centre) return;
+    const key = `${bubble.frame.originLng}/${bubble.frame.originLat}/${centre.x}/${centre.y}/${far?.shown ? far.version : ''}/${this._decorVersion}`;
+    if (key === this._monumentKey) return;
+    this._monumentKey = key;
+    const vertical = bubble.verticalScale || 1;
+    this.monuments.place({
+      frame: bubble.frame,
+      here: at,
+      elevationAt: (x, z) => (far?.shown ? far.positionAt(x, z)?.y : null) ?? bubble.surfaceElevationAtLocal(x, z, NaN) * vertical,
+    });
+  }
+
   /**
    * Refait le décor autour d'un point si quelque chose l'exige.
    *
@@ -803,13 +828,15 @@ export class WorldComposer {
 
       // 2 bis. Ouvrages d'art — après les chaussées, dont ils habillent les
       //    travées et les têtes de tunnel.
-      this.bridges.rebuild(this.roads.roadSegments, here, { earthworks: this.roads.earthworks, areas: this.roads.junctionAreas, roadIndex: this.roads.elevationIndex });
+      if (!await rebuild(this.bridges, 'ponts', this.roads.roadSegments, here, {
+        earthworks: this.roads.earthworks, areas: this.roads.junctionAreas, roadIndex: this.roads.elevationIndex,
+      })) return false;
       this.bubble.materials.setTunnelMouths?.(this.bridges.tunnelMouths ?? []);
 
       if (!await checkpoint()) return false;
 
       // 2 ter. Voie ferrée — lit le terrain corrigé, publie son emprise et les voies des trains.
-      this.railways.rebuild(this.vectorTiles, near, here);
+      if (!await rebuild(this.railways, 'rails', this.vectorTiles, near, here)) return false;
       this.trains.setTracks(this.bubble.frame, this.railways.tracks, here);
 
       if (!await checkpoint()) return false;
@@ -835,7 +862,9 @@ export class WorldComposer {
       if (!await checkpoint()) return false;
 
       // 4 bis. Voirie — après chaussées et bâti.
-      const fabric = new FabricIndex(this.buildings.footprints);
+      // Le carré d'un monument compte comme bâti : rien n'y pousse, rien ne s'y pose.
+      const standing = monumentFootprints(monumentsWithin(this.bubble.frame, here));
+      const fabric = new FabricIndex([...this.buildings.footprints, ...standing]);
       if (!await rebuild(this.streets, 'rues', this.roads.roadSegments, here, {
         builtUp,
         fabric,
@@ -849,7 +878,7 @@ export class WorldComposer {
       if (!await checkpoint()) return false;
 
       // 4 ter. Jardins — après le bâti (maisons) et la voirie (bande revêtue).
-      this.gardens.rebuild(this.buildings.houses, here, this.streets.index);
+      if (!await rebuild(this.gardens, 'jardins', this.buildings.houses, here, this.streets.index)) return false;
 
       if (!await checkpoint()) return false;
 
@@ -910,6 +939,7 @@ export class WorldComposer {
       this.fauna.setAnimals(this.furniture.fauna, here);
       this.tractors.setTractors(this.furniture.tractors, here);
 
+      this._decorVersion++;
       // Maillages neufs : ils naissent éteints, il faut leur repasser l'heure.
       this._night = null;
       this._vectorSnapshot = wanted.map((t, i) => ({ x: t.x, y: t.y, entry: entries[i] }));
@@ -1076,6 +1106,19 @@ export class WorldComposer {
   }
 
   /**
+   * Tire un feu d'artifice du sol, `altitudeM` mètres au-dessus : un événement,
+   * comme `crossFauna` ; voir `Fireworks.launch`.
+   */
+  launchFireworks({ lng, lat, altitudeM = 0, ...options } = {}) {
+    const { frame } = this.bubble;
+    if (!frame || !Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+    const { x, z } = frame.toLocal(lng, lat);
+    const y = this.groundElevationAt(x, z);
+    if (!Number.isFinite(y)) return null;
+    return this.fireworks.launch({ lng, lat, x, y: y + altitudeM, z }, frame, options);
+  }
+
+  /**
    * Lève un vol d'étourneaux d'une lisière près de `at`. Un événement, comme
    * `crossFauna` ; voir `LifeLayer.raiseStarlings`.
    */
@@ -1112,7 +1155,9 @@ export class WorldComposer {
     }
     this._syncFar();
     this._syncVolcanoes();
+    this._syncMonuments(at);
     this.volcanoes?.advance(delta);
+    this.fireworks.advance(delta, this.bubble.frame);
     // Les rides de l'eau vivent dans le shader de terrain, avec elle.
     this.bubble.materials.advanceWater(delta);
     this._advanceCanopyInside(delta, at);
@@ -1171,6 +1216,8 @@ export class WorldComposer {
     this.tractors.setNight(mix);
     this.trains.setNight(mix);
     this.volcanoes?.setNight(mix);
+    this.monuments.setNight(mix);
+    this.fireworks.setNight(mix);
   }
 
   setWaterLight(light) {
@@ -1256,6 +1303,8 @@ export class WorldComposer {
     this.vectorTiles?.dispose();
     this.groundClass.dispose();
     this.volcanoes?.dispose();
+    this.monuments.dispose();
+    this.fireworks.dispose();
     this.far?.dispose();
     this.bubble.dispose();
     this._scene?.remove(this.root);

@@ -1404,7 +1404,10 @@ export function* mergeRoadLinesSteps(lines, options = {}) {
     });
   }
 
-  const junctions = yield* collectJunctions(graph, nodes, { unpaved, rings: findRoundabouts(edges, nodes, { unpaved }) });
+  const rings = findRoundabouts(edges, nodes, { unpaved });
+  yield;
+  const junctions = yield* collectJunctions(graph, nodes, { unpaved, rings });
+  yield;
   const joined = joinLooseEnds(chains, { join, offset, collinearCos });
 
   // Orientation canonique : deux reconstructions successives doivent parcourir
@@ -2164,7 +2167,9 @@ function dominates(a, indexA, b, indexB) {
  * @param {Object} [options]
  * @returns {number} nombre de tronçons retouchés.
  */
-export function stitchPlatforms(segments, index, { maxStep = STITCH_MAX_STEP_M, rampRows = STITCH_RAMP_ROWS } = {}) {
+export function stitchPlatforms(...args) { return finishGeneration(stitchPlatformsSteps(...args)); }
+
+export function* stitchPlatformsSteps(segments, index, { maxStep = STITCH_MAX_STEP_M, rampRows = STITCH_RAMP_ROWS } = {}) {
   if (!Array.isArray(segments) || segments.length === 0 || !index) return 0;
 
   // De la plus large à la plus étroite : une voie déjà recousue sert de
@@ -2178,6 +2183,7 @@ export function stitchPlatforms(segments, index, { maxStep = STITCH_MAX_STEP_M, 
   let touched = 0;
 
   for (const si of order) {
+    yield;
     const segment = segments[si];
     const path = segment?.path;
     const platform = segment?.platform;

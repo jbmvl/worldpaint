@@ -125,13 +125,16 @@ export function* fitParallelRoadWidthsSteps(chains, junctions = [], near = null)
     ...chain,
     path: (portee && !portee.parcourues[i]) || chain.works?.some(Boolean) ? [] : chain.points,
   }));
+  yield;
   const index = new RoadIndex(segments, { margin: 0 });
+  yield;
   const facteurs = chains.map(() => 1);
   const enCarrefour = disquesDeCarrefour(junctions);
   const contraintes = [];
   const ambigues = new Set();
   const clePaire = (i, j) => Math.min(i, j) * chains.length + Math.max(i, j);
   const cles = chains.map((chain) => chain.points.map(clePoint));
+  yield;
   const sommets = cles.map((liste) => new Set(liste));
   const voisins = new Map();
   const raccordes = (i, j) => {
