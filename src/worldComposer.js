@@ -915,6 +915,7 @@ export class WorldComposer {
       return false;
     } finally {
       this.vectorTiles?.endPass?.();
+      this.dalles.rest();
       this._refreshing = false;
       this._building = false;
     }

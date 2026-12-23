@@ -1402,7 +1402,7 @@ function rowsOverOtherWays(chain, path, chains) {
   return crossed;
 }
 
-function boundsOf(points) {
+export function boundsOf(points) {
   let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
   for (const { x, z } of points) {
     minX = Math.min(minX, x); maxX = Math.max(maxX, x);

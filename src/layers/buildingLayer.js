@@ -521,6 +521,8 @@ export function personalityLookFor(kind, personalities = defaultTheme.personalit
 
 /** Rayon autour de l'observateur au-delà duquel on ignore un bâtiment, en mètres (le brouillard a déjà fondu le décor dans l'horizon). */
 export const BUILDING_RADIUS_M = 1500;
+/** Voisinage d'une dalle dont le bâti se règle avec le sien (chevauchements, enseignes, annexes), en mètres. */
+const NEIGHBOUR_REACH_M = 120;
 /** Hauteur retenue quand la donnée n'en porte aucune. */
 export const BUILDING_DEFAULT_HEIGHT = 7;
 /** Hauteur d'un niveau, quand seule `building:levels` est connue. */
@@ -2407,13 +2409,15 @@ export class BuildingLayer {
    * @param {Object|null} [options.infill] Semis du bâti mal relevé
    *        (`buildingInfill`) : `{streets, builtUpClasses, greens, blocked}`. Absent, seules
    *        les empreintes des tuiles sont bâties.
+   * @param {Object} [options.townMemo] Case où garder ce que ces tuiles disent de la ville.
    * @param {boolean} [options.detail] Faux pour une dalle du lointain, bâtie sans baies.
    * @returns {boolean} vrai si des bâtiments ont été produits.
    */
   rebuild(...args) { return finishGeneration(this.rebuildSteps(...args)); }
 
-  *rebuildSteps(source, tiles, here, { roadIndex = null, builtUp = null, places = null, infill = null, surfaceAt = null, detail = true } = {}) {
+  *rebuildSteps(source, tiles, here, { roadIndex = null, builtUp = null, places = null, infill = null, surfaceAt = null, detail = true, townMemo = null } = {}) {
     if (this.disposed || !this.bubble?.frame || !source) return false;
+    this._townMemo = townMemo;
     this._roadIndex = roadIndex;
     this._surfaceAt = surfaceAt;
     this._builtUp = builtUp;
@@ -2425,7 +2429,7 @@ export class BuildingLayer {
     try {
       yield* this._buildSteps(source, tiles, here);
     } finally {
-      this._kits = null;
+      this._kits = this._townMemo = null;
     }
     this._anchor = { x: here.x, z: here.z };
     this._frame = this.bubble.frame;
@@ -2433,6 +2437,91 @@ export class BuildingLayer {
   }
 
   _build(source, tiles, here) { return finishGeneration(this._buildSteps(source, tiles, here)); }
+
+  /**
+   * Ce que les tuiles disent de la ville : empreintes, points d'intérêt,
+   * enclos, passages. Ne dépend que d'elles et du repère : les dalles qui lisent
+   * les mêmes tuiles se le partagent.
+   */
+  *_readTownSteps(source, tiles) {
+    const { frame } = this.bubble;
+    const { origin, scale, zoom } = frame;
+    // Les empreintes sont découpées par les tuiles : une même bâtisse revient
+    // d'une tuile à l'autre. On dédoublonne sur un centre au demi-mètre, croisé
+    // avec le nombre de sommets — deux bâtisses voisines peuvent partager un
+    // centre arrondi, pas une silhouette.
+    // Le centre se quantifie en coordonnées de tuile, et la copie gardée est la
+    // plus à l'ouest : ni l'origine du repère ni l'ordre des tuiles ne choisissent.
+    const seen = new Map();
+    const perTile = SEED_STEPS * 2 ** (SEED_ZOOM - zoom);
+
+    yield* visitFeatures(source, BUILDING_SOURCE_LAYER, tiles, (geometry, properties) => {
+      for (const ring of outerRings(geometry)) {
+        if (!Array.isArray(ring) || ring.length < 4) continue;
+
+        const [cLng, cLat] = ringCentroid(ring);
+        const tx = lngToTileX(cLng, zoom), ty = latToTileY(cLat, zoom);
+        const x = (tx - origin.x) * scale;
+        const z = (ty - origin.y) * scale;
+
+        const key = `${Math.round(tx * perTile)},${Math.round(ty * perTile)},${ring.length},${isHiddenOutline(properties)}`;
+        const previous = seen.get(key);
+        if (previous && (previous.x < x || (previous.x === x && previous.z <= z))) continue;
+        seen.set(key, { ring, properties, x, z });
+      }
+    });
+    // L’association porte sur les empreintes brutes : la découpe routière
+    // ne doit pas détacher un lieu de son bâtiment.
+    //
+    // Tous les points à portée sont ramassés, puis triés et coupés : c'est le
+    // tri qui décide de ce qui saute, jamais l'ordre des tuiles. Voir
+    // `sortPersonalities`.
+    const collected = [];
+    const stops = [];
+    yield* visitFeatures(source, BUILDING_POI_SOURCE_LAYER, tiles, (geometry, properties) => {
+      if (geometry.type !== 'Point') return;
+      const stop = isTransitStop(properties);
+      const kind = buildingPersonalityFor(properties);
+      if (!kind && !stop) return;
+      const [lng, lat] = geometry.coordinates;
+      if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
+      const x = (lngToTileX(lng, zoom) - origin.x) * scale;
+      const z = (latToTileY(lat, zoom) - origin.y) * scale;
+      if (stop) stops.push({ x, z });
+      if (!kind) return;
+      collected.push({ x, z, kind, name: properties.name || null, class: properties.class || null, subclass: properties.subclass || null });
+    }, (properties) => isTransitStop(properties) || !!buildingPersonalityFor(properties));
+    yield;
+    // Les morceaux d'un même enclos, coupé par les tuiles, se retrouvent par leur nom.
+    const enclosureByKey = new Map();
+    yield* visitFeatures(source, HISTORIC_SOURCE_LAYER, tiles, (geometry, properties) => {
+      for (const ring of outerRings(geometry)) {
+        const local = ring.map(([lng, lat]) => ({ x: (lngToTileX(lng, zoom) - origin.x) * scale, z: (latToTileY(lat, zoom) - origin.y) * scale }));
+        if (local.length < 4 || !local.every((p) => Number.isFinite(p.x) && Number.isFinite(p.z))) continue;
+        const key = properties.name || ring[0].map((v) => v.toFixed(5)).join();
+        if (!enclosureByKey.has(key)) enclosureByKey.set(key, { name: properties.name || null, rings: [] });
+        enclosureByKey.get(key).rings.push(local);
+      }
+    }, (properties) => properties.class === 'historic');
+    const enclosures = [...enclosureByKey.values()].map((e) => ({
+      ...e,
+      area: e.rings.reduce((sum, ring) => sum + ringArea(ring), 0),
+      box: orientedBox(e.rings.flat()),
+    }));
+
+    // Rues qui passent sous un bâtiment. La voirie ne les dessine pas en ville,
+    // le rabotage ne les voit donc pas.
+    const passages = [];
+    yield* visitFeatures(source, 'transportation', tiles, (geometry, properties) => {
+      const style = roadStyleFor(properties, this.theme.roads.profiles);
+      if (!style || hiddenInTown(properties, style)) return;
+      for (const line of geometry.type === 'MultiLineString' ? geometry.coordinates : [geometry.coordinates]) {
+        const middle = passageMiddle(line.map(([lng, lat]) => ({ x: (lngToTileX(lng, zoom) - origin.x) * scale, z: (latToTileY(lat, zoom) - origin.y) * scale })));
+        if (middle) passages.push(middle);
+      }
+    }, (properties) => properties.brunnel === 'tunnel');
+    return { empreintes: [...seen.values()], stops, collected, enclosures, passages };
+  }
 
   *_buildSteps(source, tiles, here) {
     const { THREE, bubble } = this;
@@ -2466,59 +2555,15 @@ export class BuildingLayer {
     // (`labels`, ci-dessus) est de toute façon intégralement refaite dans
     // cette même passe — voir l'en-tête de `LabelAtlas`.
     if (!dalle) this.labelAtlas.reset();
-    // Les empreintes sont découpées par les tuiles : une même bâtisse revient
-    // d'une tuile à l'autre. On dédoublonne sur un centre au demi-mètre, croisé
-    // avec le nombre de sommets — deux bâtisses voisines peuvent partager un
-    // centre arrondi, pas une silhouette.
-    // Le centre se quantifie en coordonnées de tuile, et la copie gardée est la
-    // plus à l'ouest : ni l'origine du repère ni l'ordre des tuiles ne choisissent.
-    const seen = new Map();
-    const perTile = SEED_STEPS * 2 ** (SEED_ZOOM - zoom);
-
-    yield* visitFeatures(source, BUILDING_SOURCE_LAYER, tiles, (geometry, properties) => {
-      for (const ring of outerRings(geometry)) {
-        if (!Array.isArray(ring) || ring.length < 4) continue;
-
-        const [cLng, cLat] = ringCentroid(ring);
-        const tx = lngToTileX(cLng, zoom), ty = latToTileY(cLat, zoom);
-        const x = (tx - origin.x) * scale;
-        const z = (ty - origin.y) * scale;
-        const distance = Math.hypot(x - here.x, z - here.z);
-        if (distance > radius) continue;
-
-        const key = `${Math.round(tx * perTile)},${Math.round(ty * perTile)},${ring.length},${isHiddenOutline(properties)}`;
-        const previous = seen.get(key);
-        if (previous && (previous.x < x || (previous.x === x && previous.z <= z))) continue;
-        seen.set(key, { ring, properties, distance, x, z });
-      }
-    });
+    const town = this._townMemo?.town ?? (yield* this._readTownSteps(source, tiles));
+    if (this._townMemo) this._townMemo.town = town;
+    const { stops, enclosures, passages } = town;
+    const inReach = (list) => list
+      .map((c) => ({ ...c, distance: Math.hypot(c.x - here.x, c.z - here.z) }))
+      .filter((c) => c.distance <= radius);
     const candidates = [], outlines = [];
-    for (const c of seen.values()) (isHiddenOutline(c.properties) ? outlines : candidates).push(c);
-
-    // L’association porte sur les empreintes brutes : la découpe routière
-    // ne doit pas détacher un lieu de son bâtiment.
-    //
-    // Tous les points à portée sont ramassés, puis triés et coupés : c'est le
-    // tri qui décide de ce qui saute, jamais l'ordre des tuiles. Voir
-    // `sortPersonalities`.
-    const collected = [];
-    const stops = [];
-    yield* visitFeatures(source, BUILDING_POI_SOURCE_LAYER, tiles, (geometry, properties) => {
-      if (geometry.type !== 'Point') return;
-      const stop = isTransitStop(properties);
-      const kind = buildingPersonalityFor(properties);
-      if (!kind && !stop) return;
-      const [lng, lat] = geometry.coordinates;
-      if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
-      const x = (lngToTileX(lng, zoom) - origin.x) * scale;
-      const z = (latToTileY(lat, zoom) - origin.y) * scale;
-      if (stop) stops.push({ x, z });
-      if (!kind) return;
-      const distance = Math.hypot(x - here.x, z - here.z);
-      if (distance > radius) return;
-      collected.push({ x, z, kind, distance, name: properties.name || null, class: properties.class || null, subclass: properties.subclass || null });
-    }, (properties) => isTransitStop(properties) || !!buildingPersonalityFor(properties));
-    yield;
+    for (const c of inReach(town.empreintes)) (isHiddenOutline(c.properties) ? outlines : candidates).push(c);
+    const collected = inReach(town.collected);
     // Les bâtiments tenus à la main passent avant tout point d'intérêt : leur
     // allure est celle qu'on veut reconnaître, pas celle du café qu'ils abritent.
     const named = [];
@@ -2529,35 +2574,6 @@ export class BuildingLayer {
       if (distance <= radius) named.push({ x, z, kind: b.kind, distance, name: b.name, class: null, subclass: null, named: true });
     }
     const personalities = [...named, ...sortPersonalities(mergeTwinPersonalities(collected))];
-
-    // Les morceaux d'un même enclos, coupé par les tuiles, se retrouvent par leur nom.
-    const enclosureByKey = new Map();
-    yield* visitFeatures(source, HISTORIC_SOURCE_LAYER, tiles, (geometry, properties) => {
-      for (const ring of outerRings(geometry)) {
-        const local = ring.map(([lng, lat]) => ({ x: (lngToTileX(lng, zoom) - origin.x) * scale, z: (latToTileY(lat, zoom) - origin.y) * scale }));
-        if (local.length < 4 || !local.every((p) => Number.isFinite(p.x) && Number.isFinite(p.z))) continue;
-        const key = properties.name || ring[0].map((v) => v.toFixed(5)).join();
-        if (!enclosureByKey.has(key)) enclosureByKey.set(key, { name: properties.name || null, rings: [] });
-        enclosureByKey.get(key).rings.push(local);
-      }
-    }, (properties) => properties.class === 'historic');
-    const enclosures = [...enclosureByKey.values()].map((e) => ({
-      ...e,
-      area: e.rings.reduce((sum, ring) => sum + ringArea(ring), 0),
-      box: orientedBox(e.rings.flat()),
-    }));
-
-    // Rues qui passent sous un bâtiment. La voirie ne les dessine pas en ville,
-    // le rabotage ne les voit donc pas.
-    const passages = [];
-    yield* visitFeatures(source, 'transportation', tiles, (geometry, properties) => {
-      const style = roadStyleFor(properties, this.theme.roads.profiles);
-      if (!style || hiddenInTown(properties, style)) return;
-      for (const line of geometry.type === 'MultiLineString' ? geometry.coordinates : [geometry.coordinates]) {
-        const middle = passageMiddle(line.map(([lng, lat]) => ({ x: (lngToTileX(lng, zoom) - origin.x) * scale, z: (latToTileY(lat, zoom) - origin.y) * scale })));
-        if (middle) passages.push(middle);
-      }
-    }, (properties) => properties.brunnel === 'tunnel');
 
     // Le tri est ce qui rend le plafond acceptable : ce qui saute est toujours
     // le plus lointain, jamais ce qui est sous les yeux.
@@ -2589,6 +2605,16 @@ export class BuildingLayer {
       candidate.maxX = Math.max(...footprint.map((q) => q.x));
       candidate.minZ = Math.min(...footprint.map((q) => q.z));
       candidate.maxZ = Math.max(...footprint.map((q) => q.z));
+    }
+    // Au-delà de ce qui peut disputer le sol à une bâtisse d'ici, une empreinte
+    // ne sert plus qu'à compter le bâti. Le comblement, lui, lit toute la marge.
+    const outlying = [];
+    if (dalle && !this._infill) {
+      const isNear = (c) => dalle.touches(c, NEIGHBOUR_REACH_M);
+      outlying.push(...candidates.filter((c) => !isNear(c)));
+      candidates.splice(0, Infinity, ...candidates.filter(isNear));
+      outlines.splice(0, Infinity, ...outlines.filter(isNear));
+      personalities.splice(0, Infinity, ...personalities.filter((p) => dalle.touches({ minX: p.x, maxX: p.x, minZ: p.z, maxZ: p.z }, NEIGHBOUR_REACH_M)));
     }
     const twinless = (yield* dropTwinFootprintsSteps(candidates)).filter((candidate) => !isTransitShelter(candidate, stops));
     // Les empreintes qui se disputent le sol sont réglées avant d'être bâties.
@@ -2667,7 +2693,6 @@ export class BuildingLayer {
     let built = 0;
     let panes = 0;
     const footprints = [];
-    const outskirts = [];
     for (const candidate of candidates) {
       yield;
       // Un point d'intérêt fait d'une petite emprise une chapelle ou une échoppe.
@@ -2675,8 +2700,6 @@ export class BuildingLayer {
       if (crossed.has(candidate)) continue;
       if (dalle && !dalle.holds(candidate.x, candidate.z)) {
         footprints.push({ x: candidate.x, z: candidate.z, ring: candidate.footprint ?? null });
-        const box = candidate.footprint ? orientedBox(candidate.footprint) : null;
-        if (box) outskirts.push({ x: box.cx, z: box.cz, box });
         continue;
       }
       // Deux portées, et elles ne sont pas les mêmes : de jour la baie n'est
@@ -2711,11 +2734,12 @@ export class BuildingLayer {
       if (openings) panes += openings.panes;
     }
 
+    for (const c of outlying) footprints.push({ x: c.x, z: c.z, ring: c.footprint });
+
     this.count = built;
     this.paneCount = panes;
     this.windowCount = lamps.positions.length / 9;
     this.houses = houses;
-    this.outskirts = outskirts;
     this.garlandFacades = garlandFacades;
     this._garlands = null;
     this.footprints = footprints;

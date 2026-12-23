@@ -29,6 +29,7 @@ import { CombinedIndex } from './layers/roadGraph.js';
 import { RoadGraphMemo } from './layers/roadGraphMemo.js';
 import { FabricIndex, readSettlement } from './layers/settlement.js';
 import { splitEntityView } from './layers/tileEntities.js';
+import { boundsOf } from './layers/roadNetwork.js';
 import { DalleRoads } from './layers/dalleRoads.js';
 import { keepWithin } from './layers/furniture/lot.js';
 
@@ -41,6 +42,8 @@ export const DALLE_MARGIN_M = 300;
 const DOSSIER_MARGIN_M = 650;
 /** Dossiers gardés : assez pour qu'un va-et-vient ne relise pas ses tuiles. */
 const DOSSIERS_KEPT = 8;
+/** Au-delà de cette distance, rien de ce qui borde une route n'atteint la dalle, en mètres. */
+const ROADSIDE_REACH_M = 40;
 /** Matière sous la chaussée au-delà de laquelle un point est dans l'eau — sonde de `waterRelief`. */
 const WATER_PROBE = {};
 
@@ -194,6 +197,7 @@ export class DalleComposer {
       waterRelief: waterRelief.count ? waterRelief : null,
       lips: waterRelief.lakes.length ? findWaterLips(waterRelief, readLipHints(source, tiles, frame)) : [],
       graphMemo: new RoadGraphMemo(),
+      townMemo: {},
     };
     this._dossiers.set(key, dossier);
     while (this._dossiers.size > DOSSIERS_KEPT) this._dossiers.delete(this._dossiers.keys().next().value);
@@ -240,7 +244,7 @@ export class DalleComposer {
     }
   }
 
-  async _buildFar(content, { tiles, settlement }, source, run) {
+  async _buildFar(content, { tiles, settlement, townMemo }, source, run) {
     content.buildings = this._buildingsView(content.ground, content.group);
     return run('batiments', content.buildings.rebuildSteps(source, tiles, content.dalle.centre, {
       roadIndex: null,
@@ -249,6 +253,7 @@ export class DalleComposer {
       infill: null,
       surfaceAt: (x, z) => this.groundClass.surfaceAt(x, z),
       detail: false,
+      townMemo,
     }));
   }
 
@@ -311,14 +316,17 @@ export class DalleComposer {
         blocked: (x, z) => { const s = groundClass.surfaceAt(x, z); return s === 'water' || s === 'wetland'; },
       } : null,
       surfaceAt: (x, z) => groundClass.surfaceAt(x, z),
+      townMemo: dossier.townMemo,
     }))) return false;
 
     const fabric = new FabricIndex(buildings.footprints);
+    // Les index gardent le réseau et sa marge ; ce qui borde une route ne suit que celles d'ici.
+    const passing = roads.roadSegments.filter(({ path }) => dalle.touches(boundsOf(path), ROADSIDE_REACH_M));
     const streets = content.streets = this._view(layers.streets, ground, continuous, {
       cells: new CellMeshes({ THREE, scene: group, material: layers.streets.material, name: 'streets' }),
       markingMesh: null, index: null,
     });
-    if (!await run('rues', streets.rebuildSteps(roads.roadSegments, here, {
+    if (!await run('rues', streets.rebuildSteps(passing, here, {
       builtUp, fabric, urban, roadIndex: roads.index, areas: roads.junctionAreas,
     }))) return false;
 
@@ -341,7 +349,7 @@ export class DalleComposer {
     let lot = null;
     let meshes = [];
     if (!await run('mobilier', (function* () {
-      lot = yield* furniture.composeSteps(cover, tiles, here, roads.roadSegments, roads.index, roads.junctions,
+      lot = yield* furniture.composeSteps(cover, tiles, here, passing, roads.index, roads.junctions,
         builtUp, fabric, railways.index, places,
         { areas: roads.junctionAreas, houses: buildings.houses, garlandFacades: buildings.garlandFacades, part: 'proche' });
       if (!lot) return;
@@ -422,6 +430,11 @@ export class DalleComposer {
     this.layers.buildings.floodSlots.drop(key);
     this.bubble.dropGround(key);
     this.roads.revision++;
+  }
+
+  /** Fin d'une passe : l'inventaire de la ville, lourd et vite relu, ne se garde pas entre deux. */
+  rest() {
+    for (const { townMemo } of this._dossiers.values()) townMemo.town = null;
   }
 
   /** Rend tout : changement de repère, ou fin du monde. */
