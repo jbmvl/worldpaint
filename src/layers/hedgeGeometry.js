@@ -176,8 +176,8 @@ const TALL_RANGE = [0.76 * 0.8 * 0.86, 1.24 * 1.14];
  * 8 octets chacune jusqu'à la conversion. Les tableaux naissent à la première
  * face : une relève sans haie ne paie rien.
  */
-export function createFoliageBuffer() {
-  return { positions: null, colors: null, indices: null };
+export function createFoliageBuffer(within = null) {
+  return { positions: null, colors: null, indices: null, within };
 }
 
 /** Un triangle disjoint, d'une seule couleur. */
@@ -263,6 +263,8 @@ export function appendFoliageRow(buffer, { frame, path, profile, foliage, salt, 
   for (let n = 0; n < centres.length; n++) {
     const { x, z, tx, tz, index } = centres[n];
     const grain = centres[n].stride ?? 1;
+    // Chaque lobe a sa propre graine : en sauter un ne change pas les autres.
+    if (buffer.within && !buffer.within.touches({ minX: x, maxX: x, minZ: z, maxZ: z }, 2 * lengthM * grain + 4 * half)) continue;
     const odd = (index / grain) % 2 !== 0;
     const draw = randomStream(positionSeed(frame, x, z, salt + LOBE_SALT_OFFSET));
     // Houppes en quinconce, hautes et basses : un amas, pas un chapelet.

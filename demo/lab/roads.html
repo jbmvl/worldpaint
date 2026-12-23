@@ -278,7 +278,9 @@ const roads = new RoadNetwork({ THREE, scene, bubble, materials: roadMaterials, 
 const bridges = new BridgeLayer({ THREE, scene, bubble, theme });
 // Tant que la maille est reprise, la plate-forme se redresse : on reconstruit
 // jusqu'à ce que le réseau ne demande plus rien, comme le fait le compositeur.
-for (let pass = 0; pass < 4 && roads.needsRebuild(here.x, here.z); pass++) {
+let surface = null;
+for (let pass = 0; pass < 4 && surface !== bubble.surfaceGeneration; pass++) {
+  surface = bubble.surfaceGeneration;
   roads.rebuild(source, [], here, { railwaySegments: collectCrossingRails(source, [], frame,
     (x, z) => bubble.naturalElevationAtLocal(x, z, 0) * bubble.verticalScale) });
   while (bubble.processRebuildQueue());

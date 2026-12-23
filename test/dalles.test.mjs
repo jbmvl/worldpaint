@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createLocalFrame } from '../src/core/tileMath.js';
 import { Dalle, dalleIndexAt, dalleKey, pathAhead, wantedDalles, DALLE_HYSTERESIS_M } from '../src/core/dalles.js';
-import { clipGeometry } from '../src/core/clipRect.js';
+import { clipGeometry, clipTriangles, trimTriangles } from '../src/core/clipRect.js';
 
 const frame = createLocalFrame(4.835, 45.767, 15);
 
@@ -120,4 +120,22 @@ test('sur un aller-retour, on reste dans le sens où l’on court', () => {
   const back = pathAhead(line, { x: 400, z: 0 }, { horizon: 100, maxOff: 50, along: 1580 });
   assert.equal(outward.ahead.at(-1).x, 500);
   assert.equal(back.ahead.at(-1).x, 300);
+});
+
+test('écarter avant la coupe ne change pas ce qui reste dans le carré', () => {
+  const positions = [], colors = [], indices = [];
+  for (let x = -200; x < 300; x += 10) {
+    const v = positions.length / 3;
+    positions.push(x, 1, 5, x + 10, 2, 5, x, 3, 15);
+    colors.push(...Array(9).fill((x + 200) / 500));
+    indices.push(v, v + 1, v + 2);
+  }
+  const rect = { minX: 0, minZ: 0, maxX: 100, maxZ: 100 };
+  const cut = (b) => clipTriangles([
+    { array: Float32Array.from(b.positions), itemSize: 3 },
+    { array: Float32Array.from(b.colors), itemSize: 3 },
+  ], b.indices, b.indices.length, rect);
+  const trimmed = trimTriangles({ positions, colors, indices }, rect);
+  assert.ok(trimmed.indices.length < indices.length);
+  assert.deepEqual(cut(trimmed), cut({ positions, colors, indices }));
 });

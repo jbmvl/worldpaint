@@ -402,11 +402,11 @@ export class DalleComposer {
     if (!await run('mobilier', (function* () {
       lot = yield* furniture.composeSteps(cover, tiles, here, passing, roads.index, roads.junctions,
         builtUp, fabric, railways.index, places,
-        { areas: roads.junctionAreas, houses: buildings.houses, garlandFacades: buildings.garlandFacades, part: 'proche' });
+        { areas: roads.junctionAreas, houses: buildings.houses, garlandFacades: buildings.garlandFacades, part: 'proche', within: dalle });
       if (!lot) return;
       keepWithin(lot, (x, z) => dalle.holds(x, z));
       yield;
-      meshes = yield* furniture.linearMeshesSteps(lot);
+      meshes = yield* furniture.linearMeshesSteps(lot, dalle);
       lot.buffers = null;
       lot.site = null;
     })())) return false;

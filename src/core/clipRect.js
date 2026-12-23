@@ -119,6 +119,42 @@ export function clipTriangles(attributes, index, count, rect) {
   return { arrays, index: newIndex, vertexCount: order.length };
 }
 
+/** Au-delà du bord, ce qui donne encore leur normale aux sommets de la coupe, en mètres. */
+const TRIM_MARGIN_M = 30;
+
+/**
+ * Écarte d'un tampon les triangles qui ne touchent pas le carré, avant qu'on en
+ * calcule normales et encodage. La coupe elle-même reste à `clipGeometry`.
+ *
+ * @param {{positions, colors, indices}} buffer
+ * @param {{minX, minZ, maxX, maxZ}} rect
+ */
+export function trimTriangles({ positions, colors, indices }, rect) {
+  const rename = new Int32Array(positions.length / 3).fill(-1);
+  const out = { positions: [], colors: colors ? [] : null, indices: [] };
+  const beyond = (v) => {
+    const x = positions[v * 3];
+    const z = positions[v * 3 + 2];
+    return (x < rect.minX - TRIM_MARGIN_M ? 1 : 0) | (x > rect.maxX + TRIM_MARGIN_M ? 2 : 0)
+      | (z < rect.minZ - TRIM_MARGIN_M ? 4 : 0) | (z > rect.maxZ + TRIM_MARGIN_M ? 8 : 0);
+  };
+  for (let i = 0; i + 2 < indices.length; i += 3) {
+    if (beyond(indices[i]) & beyond(indices[i + 1]) & beyond(indices[i + 2])) continue;
+    for (let k = i; k < i + 3; k++) {
+      const v = indices[k];
+      if (rename[v] < 0) {
+        rename[v] = out.positions.length / 3;
+        for (let c = v * 3; c < v * 3 + 3; c++) {
+          out.positions.push(positions[c]);
+          if (colors) out.colors.push(colors[c]);
+        }
+      }
+      out.indices.push(rename[v]);
+    }
+  }
+  return out;
+}
+
 /**
  * Coupe une `BufferGeometry` sur place.
  *

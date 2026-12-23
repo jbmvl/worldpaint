@@ -36,6 +36,7 @@ import { collectWaterwayCanes, placeCaneClumps } from './furniture/caneBrakes.js
 import { placeRoadsideWild } from './furniture/roadsideWild.js';
 import { defaultTheme } from '../themes/default.js';
 import { stoneTintFor } from '../core/regionInterpretation.js';
+import { trimTriangles } from '../core/clipRect.js';
 import { coloredProfileGeometrySteps } from './profileGeometry.js';
 import {
   createProfileBuffer,
@@ -560,7 +561,8 @@ export class FurnitureLayer {
   /**
    * Décide le mobilier autour de `here` sans rien fabriquer, et rend un lot
    * (`furniture/lot.js`). `part` : `'proche'` sans les repères qui se voient
-   * de loin, `'lointain'` eux seuls, sinon tout.
+   * de loin, `'lointain'` eux seuls, sinon tout. `within` : la dalle hors de
+   * laquelle un feuillage en rang ne se fabrique pas.
    */
   *composeSteps(
     source,
@@ -573,7 +575,7 @@ export class FurnitureLayer {
     fabric = null,
     railIndex = null,
     places = null,
-    { areas = null, houses = null, garlandFacades = null, part = null } = {}
+    { areas = null, houses = null, garlandFacades = null, part = null, within = null } = {}
   ) {
     if (this.disposed || !this.bubble?.frame || !source) return null;
 
@@ -603,7 +605,7 @@ export class FurnitureLayer {
         this.bubble.naturalElevationAtLocal(x, z, 0) * this.bubble.verticalScale;
 
       const buffers = {};
-      for (const kind of LINEAR_KINDS) buffers[kind] = FOLIAGE_LINEAR_KINDS.has(kind) ? createFoliageBuffer() : createProfileBuffer();
+      for (const kind of LINEAR_KINDS) buffers[kind] = FOLIAGE_LINEAR_KINDS.has(kind) ? createFoliageBuffer(within) : createProfileBuffer();
       const placements = new Map();
       for (const item of POINT_ITEMS) placements.set(item, []);
 
@@ -762,10 +764,11 @@ export class FurnitureLayer {
    * Maille le mobilier filé d'un lot, sans le poser : les mailles sont à qui
    * les demande. Celle marquée `userData.nightOnly` ne se montre que la nuit.
    */
-  *linearMeshesSteps(lot) {
+  *linearMeshesSteps(lot, dalle = null) {
     const meshes = [];
     for (const kind of LINEAR_KINDS) {
-      const mesh = yield* this._linearMeshSteps(kind, lot.buffers[kind]);
+      const buffer = dalle ? trimTriangles(lot.buffers[kind], dalle) : lot.buffers[kind];
+      const mesh = yield* this._linearMeshSteps(kind, buffer);
       if (mesh) meshes.push(mesh);
       if (mesh && kind === 'garland') {
         const glow = new this.THREE.Mesh(mesh.geometry, this.lampGlassMaterial);
