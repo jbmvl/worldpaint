@@ -218,8 +218,11 @@ export class TerrainBubble {
    *
    * @param {Dalle} dalle
    * @param {number} reachM Portée de ses couches autour de son centre.
+   * @param {boolean} [fine] Vrai si la tuile, une fois posée, garde la maille
+   *        la plus fine quel que soit son anneau. Les couches, elles, lisent
+   *        toujours la plus fine : leur contenu ne dépend pas de l'observateur.
    */
-  openGround(dalle, reachM) {
+  openGround(dalle, reachM, fine = true) {
     const ground = Object.create(this);
     ground.dalle = dalle;
     ground.terrain = this;
@@ -242,6 +245,8 @@ export class TerrainBubble {
     ground.setWaterRelief = (index) => { ground._waterRelief = index || null; };
     ground.setRoofCut = (index) => { ground._roofCut = index || null; };
     ground.processRebuildQueue = () => false;
+    ground.fine = fine;
+    ground.segmentsForTile = () => this.segmentsForRing(0);
     return ground;
   }
 
@@ -249,12 +254,19 @@ export class TerrainBubble {
   layGround(ground) {
     const { key } = ground.dalle;
     this._grounds.set(key, ground);
-    this._queueFirst(key);
+    this._queueAround(ground.dalle);
   }
 
   /** Retire le terrassement d'une dalle rendue ; sa tuile revient au relief nu si elle est encore montée. */
   dropGround(key) {
-    if (this._grounds.delete(key) && this.tiles.has(key)) this._queueFirst(key);
+    const ground = this._grounds.get(key);
+    if (this._grounds.delete(key)) this._queueAround(ground.dalle);
+  }
+
+  /** La tuile en tête de file, puis ses voisines : leurs coutures suivent sa finesse. */
+  _queueAround({ x, y, key }) {
+    for (const [i, j] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) this._queueFirst(tileKey(this.zoom, x + i, y + j));
+    this._queueFirst(key);
   }
 
   _queueFirst(key) {
@@ -290,7 +302,13 @@ export class TerrainBubble {
 
   /** Finesse de maille d'une tuile donnée. */
   segmentsForTile(x, y) {
+    if (this._grounds?.size && this._grounds.get(tileKey(this.zoom, x, y))?.fine) return this.segmentsForRing(0);
     return this.segmentsForRing(this.ringOf(x, y));
+  }
+
+  /** Finesse de la maille affichée, terrassement de dalle ou non. */
+  _meshSegments(x, y) {
+    return (this.terrain ?? this).segmentsForTile(x, y);
   }
 
   /**
@@ -942,17 +960,17 @@ export class TerrainBubble {
   /** Résolution retenue sur chaque bord : celle du voisin s'il est plus grossier, la nôtre sinon. */
   _edgeSegmentsFor(tile, n) {
     return {
-      north: Math.min(n, this.segmentsForTile(tile.x, tile.y - 1)),
-      south: Math.min(n, this.segmentsForTile(tile.x, tile.y + 1)),
-      west: Math.min(n, this.segmentsForTile(tile.x - 1, tile.y)),
-      east: Math.min(n, this.segmentsForTile(tile.x + 1, tile.y)),
+      north: Math.min(n, this._meshSegments(tile.x, tile.y - 1)),
+      south: Math.min(n, this._meshSegments(tile.x, tile.y + 1)),
+      west: Math.min(n, this._meshSegments(tile.x - 1, tile.y)),
+      east: Math.min(n, this._meshSegments(tile.x + 1, tile.y)),
     };
   }
 
   /** Vrai si la géométrie d'une tuile ne correspond plus à ce qu'elle devrait être (anneau, finesse, ou couture de bord). */
   _meshOutdated(tile) {
     if (!tile.mesh || !tile.edgeSegments) return true;
-    const n = this.segmentsForTile(tile.x, tile.y);
+    const n = this._meshSegments(tile.x, tile.y);
     if (tile.segments !== n) return true;
     // Un nouvel index de chaussées périme le terrassement déjà creusé.
     if (tile.cutGeneration !== this._cutGeneration) return true;
@@ -1028,7 +1046,7 @@ export class TerrainBubble {
   /** `_buildMesh` en étapes, une par ligne de sommets ; la tuile n'est touchée qu'à la dernière. */
   *_buildMeshSteps(tile) {
     const { THREE } = this;
-    const n = this.segmentsForTile(tile.x, tile.y);
+    const n = this._meshSegments(tile.x, tile.y);
     const count = (n + 1) * (n + 1);
 
     const edge = this._edgeSegmentsFor(tile, n);

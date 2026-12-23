@@ -244,7 +244,7 @@ export class BridgeLayer {
       this._buildJunctionSupport(buffer, area, sampleElevation);
     }
     this._apply(buffer);
-    this.lighting?.rebuild(this.tunnelFixtures);
+    if (!bubble.dalle) this.lighting?.rebuild(this.tunnelFixtures);
     return this.counts.spans > 0 || this.counts.portals > 0;
   }
 

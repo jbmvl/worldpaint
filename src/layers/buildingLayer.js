@@ -3604,7 +3604,6 @@ export class BuildingLayer {
     }
   }
 
-  /** (Ré)alimente le maillage des fenêtres allumées. */
   /**
    * Pose ce que le bâti a d'unique au monde, pour l'ensemble des dalles.
    * @param {Object[]} smokes Cheminées qui fument.
@@ -3627,6 +3626,7 @@ export class BuildingLayer {
     this.windowGeometry = null;
   }
 
+  /** (Ré)alimente le maillage des fenêtres allumées. */
   _applyWindows(windows) {
     const { THREE } = this;
 

@@ -1589,6 +1589,11 @@ export function* collectRoadSegmentsSteps(
   };
 }
 
+/** Débord d'un ruban au-delà de sa demi-largeur (rive, pointe), en mètres. */
+const DALLE_EDGE_M = 4;
+/** Rayon au-delà duquel une surface de carrefour ne touche plus une dalle, en mètres. */
+const JUNCTION_EDGE_M = 80;
+
 export class RoadNetwork {
   /**
    * @param {Object} options
@@ -1784,9 +1789,14 @@ export class RoadNetwork {
     let junctionsDrawn = 0;
     let markings = 0;
 
+    // Le réseau s'analyse avec sa marge ; une dalle n'en maille que ce qui la touche.
+    const { dalle } = bubble;
+    const drawn = (points, margin) => !dalle || dalle.touches(boundsOf(points), margin);
+
     const profiles = this.theme.roads.profiles;
     for (const segment of collected) {
       yield;
+      if (!drawn(segment.path, segment.halfWidth + DALLE_EDGE_M)) continue;
       const spec = profiles[segment.profile];
       if (!buffers[segment.profile]) {
         buffers[segment.profile] = createRibbonBuffer({ tips: spec.ragged > 0 });
@@ -1837,6 +1847,7 @@ export class RoadNetwork {
     for (const area of areas.areas) {
       yield;
       if (!Number.isFinite(area.deck)) continue;
+      if (dalle && !dalle.touches({ minX: area.x, maxX: area.x, minZ: area.z, maxZ: area.z }, JUNCTION_EDGE_M)) continue;
       // La rive fait le tour de la surface : posée ici, et non dans
       // `_appendMarkings`, qui ne connaît qu'une plage de ruban.
       markings += this._appendJunctionEdges(markingBuffer, area, paint);
@@ -1869,7 +1880,7 @@ export class RoadNetwork {
     // L'emprise entaillée, c'est la chaussée entière : les rubans et les dalles
     // de carrefour, qui débordent d'eux. La voie ferrée s'y ajoute dans le même
     // appel : un second remettrait toute la bulle proche en reconstruction.
-    this.bubble.setRoadCut(cutIndexFor(segments > 0 ? collected : [], index, railwaySegments, bubble.cutBenchM + ROAD_CUT_BLEND_M), areas, earthworks);
+    this.bubble.setRoadCut(cutIndexFor(segments > 0 || dalle ? collected : [], index, railwaySegments, bubble.cutBenchM + ROAD_CUT_BLEND_M), areas, earthworks);
     this.transportCrossings = crossings;
     this.earthworks = earthworks;
     // Tous les profils sont visités, y compris ceux sans géométrie cette fois : leur ancien maillage doit disparaître.
