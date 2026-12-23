@@ -382,7 +382,7 @@ export class DalleComposer {
     }))) return false;
 
     const gardens = content.gardens = this._view(layers.gardens, ground, group, {
-      mesh: null, geometry: null, trees: [], count: 0,
+      mesh: null, trees: [], count: 0,
       roads: { index: new CombinedIndex([roads.index, railways.index]) },
     });
     if (!await run('jardins', gardens.rebuildSteps(buildings.houses, here, streets.index))) return false;

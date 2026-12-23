@@ -22,8 +22,8 @@ const NODES_PER_STEP = 1500;
 const TRANSFORM = ['px', 'py', 'pz', 'qx', 'qy', 'qz', 'qw', 'sx', 'sy', 'sz'];
 const NODE_KEYS = ['name', 'visible', 'castShadow', 'receiveShadow', 'frustumCulled', 'renderOrder', 'matrixAutoUpdate', 'userData', 'children', ...TRANSFORM];
 const MESH_KEYS = [...NODE_KEYS, 'geometry', 'material', 'customDepthMaterial', 'customDistanceMaterial'];
-const GEOMETRY_KEYS = ['attributes', 'index', 'groups', 'sphere', 'box', 'userData', 'drawStart', 'drawCount'];
-const ATTRIBUTE_KEYS = ['array', 'itemSize', 'normalized', 'gpuType', 'onUploadCallback'];
+const GEOMETRY_KEYS = ['attributes', 'index', 'groups', 'sphere', 'box', 'userData', 'drawStart', 'drawCount', 'instanceCount'];
+const ATTRIBUTE_KEYS = ['array', 'itemSize', 'normalized', 'gpuType', 'onUploadCallback', 'meshPerAttribute'];
 
 const fromTransform = ({ position: p, quaternion: q, scale: s }) => [p.x, p.y, p.z, q.x, q.y, q.z, q.w, s.x, s.y, s.z];
 
@@ -93,18 +93,18 @@ function describeThree(o) {
   if (o.isBufferGeometry) {
     const { boundingSphere: s, boundingBox: b } = o;
     return {
-      type: '#geometry', keys: GEOMETRY_KEYS,
+      type: o.isInstancedBufferGeometry ? '#instanced-geometry' : '#geometry', keys: GEOMETRY_KEYS,
       values: [
         { ...o.attributes }, o.index, o.groups,
         s ? [s.center.x, s.center.y, s.center.z, s.radius] : null,
         b ? [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z] : null,
-        o.userData, o.drawRange.start, o.drawRange.count,
+        o.userData, o.drawRange.start, o.drawRange.count, o.isInstancedBufferGeometry ? o.instanceCount : null,
       ],
     };
   }
-  if (o.isBufferAttribute && !o.isInstancedBufferAttribute) {
+  if (o.isBufferAttribute) {
     const upload = Object.hasOwn(o, 'onUploadCallback') ? o.onUploadCallback : null;
-    return { type: '#attribute', keys: ATTRIBUTE_KEYS, values: [o.array, o.itemSize, o.normalized, o.gpuType, upload] };
+    return { type: o.isInstancedBufferAttribute ? '#instanced-attribute' : '#attribute', keys: ATTRIBUTE_KEYS, values: [o.array, o.itemSize, o.normalized, o.gpuType, upload, o.meshPerAttribute ?? null] };
   }
   return null;
 }
@@ -201,7 +201,9 @@ function create(THREE, type, protos) {
     case '#group': return new THREE.Group();
     case '#mesh': return new THREE.Mesh(undefined, null);
     case '#geometry': return new THREE.BufferGeometry();
+    case '#instanced-geometry': return new THREE.InstancedBufferGeometry();
     case '#attribute': return new THREE.BufferAttribute(new Uint8Array(0), 1);
+    case '#instanced-attribute': return new THREE.InstancedBufferAttribute(new Uint8Array(0), 1);
     default: {
       const known = protos.get(type);
       if (!known) throw new Error(`classe inconnue à la relecture : ${type}`);
@@ -213,12 +215,13 @@ function create(THREE, type, protos) {
 }
 
 function fillThree(THREE, o, type, v) {
-  if (type === '#attribute') {
+  if (o.isBufferAttribute) {
     [o.array, o.itemSize, o.normalized, o.gpuType] = v;
     o.count = o.array.length / o.itemSize;
     if (v[4]) o.onUpload(v[4]);
-  } else if (type === '#geometry') {
-    const [attributes, index, groups, sphere, box, userData, start, count] = v;
+    if (v[5]) o.meshPerAttribute = v[5];
+  } else if (o.isBufferGeometry) {
+    const [attributes, index, groups, sphere, box, userData, start, count, instanceCount] = v;
     o.attributes = attributes;
     o.index = index;
     o.groups = groups;
@@ -226,6 +229,7 @@ function fillThree(THREE, o, type, v) {
     if (box) o.boundingBox = new THREE.Box3(new THREE.Vector3(box[0], box[1], box[2]), new THREE.Vector3(box[3], box[4], box[5]));
     o.userData = userData;
     o.setDrawRange(start, count);
+    if (instanceCount !== null) o.instanceCount = instanceCount;
   } else {
     [o.name, o.visible, o.castShadow, o.receiveShadow, o.frustumCulled, o.renderOrder, o.matrixAutoUpdate, o.userData] = v;
     for (const child of v[8]) { child.parent = o; o.children.push(child); }

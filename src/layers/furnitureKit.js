@@ -24,6 +24,7 @@
  * l'avant, mètres réels.
  */
 
+import { BAY_DEFAULTS, installBays } from './bayGeometry.js';
 import { srgb } from '../core/color.js';
 import { MARKET_CHALET_ITEMS } from './furniture/catalog.js';
 import { defaultTheme } from '../themes/default.js';
@@ -2172,6 +2173,7 @@ export function createFurnitureMaterial(THREE, { foliage = false, groundOrigin =
     installGroundGrain(shader, THREE, { perInstance: true, origin: groundOrigin });
     installFoliageWind(shader, wind, { weightAttribute: WIND_SWAY_ATTRIBUTE });
     if (foliage) installFoliageLighting(shader, THREE);
+    installBays(shader);
   };
   // Les rangs de feuillage (haies, vignes) s'éclairent comme les buissons.
   if (foliage) {
@@ -2179,7 +2181,7 @@ export function createFurnitureMaterial(THREE, { foliage = false, groundOrigin =
     material.customProgramCacheKey = () => 'furniture-foliage';
   }
   // Sans l'attribut, une géométrie ne prend ni grain ni vent, quelle que soit la valeur générique laissée par un autre programme.
-  material.defaultAttributeValues = { [GROUND_GRAIN_ATTRIBUTE]: [0, 0], [WIND_SWAY_ATTRIBUTE]: [0] };
+  material.defaultAttributeValues = { [GROUND_GRAIN_ATTRIBUTE]: [0, 0], [WIND_SWAY_ATTRIBUTE]: [0], ...BAY_DEFAULTS };
   return material;
 }
 

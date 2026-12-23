@@ -7,9 +7,9 @@
  * voisinage) : poser une clôture autour de chaque façade en centre-bourg
  * donnerait une grille de barrières traversant les murs des voisines.
  *
- * Un piquet est un pentagone (quadrilatère + pointe, trois triangles), tout
- * fusionné dans un seul maillage refait avec le bâti. Matériau `DoubleSide` :
- * une planche n'a pas d'épaisseur modélisée mais se voit des deux côtés.
+ * La clôture est une suite de travées (`bayGeometry.js`) : une planche pointue
+ * et la lisse qui rejoint la suivante. Matériau `DoubleSide` : une planche n'a
+ * pas d'épaisseur modélisée mais se voit des deux côtés.
  *
  * Tirages ancrés au lieu : un jardin garde sa clôture, sa porte et ses
  * buissons d'une reconstruction à l'autre. Ils sont publiés dans `trees` ;
@@ -18,12 +18,11 @@
 
 import { finishGeneration } from '../core/generationSteps.js';
 import { randomAt } from '../core/groundSeed.js';
-import { pushPanel } from './buildingLayer.js';
 import { srgb } from '../core/color.js';
 import { defaultTheme } from '../themes/default.js';
 import { inCorridor } from './roadCorridor.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
-import { createFacetBuffer, facetGeometry } from './facetBuffers.js';
+import { BayBuffer, bayGeometry, createBayShadowMaterial } from './bayGeometry.js';
 import { createFurnitureMaterial } from './furnitureKit.js';
 
 /** Portée des jardins autour du point de reconstruction, en mètres. */
@@ -183,26 +182,12 @@ function blend(a, b, t) {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 }
 
-/**
- * Pousse un panneau vertical dont les deux bouts ne sont pas à la même cote
- * (contrairement à `pushPanel`) : pour une lisse qui relie deux piquets
- * plantés sur une pente et doit la suivre.
- */
-function pushSlopedPanel(buffer, a, b, thickness, nx, nz, color) {
-  const corners = [
-    [a.x, a.bottom, a.z],
-    [b.x, b.bottom + thickness, b.z],
-    [b.x, b.bottom, b.z],
-    [a.x, a.bottom, a.z],
-    [a.x, a.bottom + thickness, a.z],
-    [b.x, b.bottom + thickness, b.z],
-  ];
-  for (const [x, y, z] of corners) {
-    buffer.positions.push(x, y, z);
-    buffer.normals.push(nx, 0, nz);
-    buffer.colors.push(color[0], color[1], color[2]);
-  }
-}
+const HALF_PICKET = PICKET_WIDTH_M / 2;
+/** Une travée : la planche, sa pointe, et la lisse, derrière donc plus sombre. */
+const FENCE_BAY = [
+  { points: [[-HALF_PICKET, 0, 0], [HALF_PICKET, 0, 0], [HALF_PICKET, PICKET_HEIGHT_M, 0], [0, PICKET_HEIGHT_M + PICKET_CAP_M, 0], [-HALF_PICKET, PICKET_HEIGHT_M, 0]] },
+  { points: [[0, RAIL_Y_M, 0], [0, RAIL_Y_M, 1], [0, RAIL_Y_M + RAIL_HEIGHT_M, 1], [0, RAIL_Y_M + RAIL_HEIGHT_M, 0]], shade: 0.88 },
+];
 
 /** Pousse un triangle et sa normale de face dans un accumulateur. */
 function pushTriangle(buffer, a, b, c, color, normal = null) {
@@ -288,7 +273,6 @@ export class GardenLayer {
     this.roads = roads;
     this.disposed = false;
     this.mesh = null;
-    this.geometry = null;
     this.count = 0;
     this.trees = [];
 
@@ -296,6 +280,7 @@ export class GardenLayer {
     // d'épaisseur) : les deux couches partagent un seul programme GPU.
     this.material = createFurnitureMaterial(THREE);
     this.material.name = 'gardens';
+    this.shadowMaterial = createBayShadowMaterial(THREE);
   }
 
   /**
@@ -314,7 +299,7 @@ export class GardenLayer {
   *rebuildSteps(houses, here, pavement = null, neighbours = houses || []) {
     if (this.disposed || !this.bubble?.frame) return false;
 
-    const buffer = createFacetBuffer(this._bufferValues);
+    const fence = new BayBuffer();
     const trees = [];
     let built = 0;
 
@@ -336,23 +321,22 @@ export class GardenLayer {
       if (margin == null) continue;
       if (!isDetached(house, neighbours, margin)) continue;
 
-      this._appendGarden(buffer, trees, house, margin);
+      this._appendGarden(fence, trees, house, margin);
       built++;
       yield;
     }
 
     this.count = built;
     this.trees = trees;
-    this._apply(buffer);
+    this._apply(fence);
     return built > 0;
   }
 
   /** Un jardin : sa clôture, son portillon, ses buissons. */
-  _appendGarden(buffer, trees, house, margin) {
+  _appendGarden(fence, trees, house, margin) {
     const { bubble } = this;
     const ground = (x, z) => bubble.surfaceElevationAtLocal(x, z) * bubble.verticalScale;
     const tone = FENCE_TONES[Math.floor(randomAt(bubble.frame, house.x, house.z, 223) * FENCE_TONES.length)];
-    const railTone = tone.map((c) => c * 0.88); // la lisse est derrière, plus sombre
 
     const corners = gardenCorners(house.box, margin);
     // Portillon sur un seul côté, tiré une fois pour tout le jardin.
@@ -368,8 +352,6 @@ export class GardenLayer {
 
       const ux = dx / length;
       const uz = dz / length;
-      const nx = uz;
-      const nz = -ux;
 
       const gate =
         side === gateSide
@@ -377,47 +359,20 @@ export class GardenLayer {
           : null;
 
       const pickets = picketOffsets(length, PICKET_SPACING_M, gate);
-      let previous = null;
-      for (const picket of pickets) {
-        const px = a.x + ux * picket.along;
-        const pz = a.z + uz * picket.along;
-        const foot = ground(px, pz) - PICKET_SINK_M;
-        this._appendPicket(buffer, { px, pz, ux, uz, nx, nz, foot, tone });
-
+      const feet = pickets.map(({ along }) => {
+        const x = a.x + ux * along;
+        const z = a.z + uz * along;
+        return { x, y: ground(x, z) - PICKET_SINK_M, z };
+      });
+      const direction = { x: ux, z: uz };
+      pickets.forEach(({ along, gap }, i) => {
+        const next = gap ? null : pickets[i + 1];
         // La lisse suit le sol : à l'horizontale elle flotterait dès la moindre pente.
-        if (previous && !previous.gap) {
-          pushSlopedPanel(
-            buffer,
-            { x: previous.x, z: previous.z, bottom: previous.foot + RAIL_Y_M },
-            { x: px, z: pz, bottom: foot + RAIL_Y_M },
-            RAIL_HEIGHT_M,
-            nx,
-            nz,
-            railTone
-          );
-        }
-        previous = { x: px, z: pz, foot, gap: picket.gap };
-      }
+        fence.push(feet[i], direction, next ? next.along - along : 0, next ? feet[i + 1].y - feet[i].y : 0, tone);
+      });
     }
 
     this._appendBushes(trees, house, margin);
-  }
-
-  /** Une planche : un rectangle et sa pointe. */
-  _appendPicket(buffer, { px, pz, ux, uz, nx, nz, foot, tone }) {
-    const half = PICKET_WIDTH_M / 2;
-    const left = { x: px - ux * half, y: pz - uz * half };
-    const right = { x: px + ux * half, y: pz + uz * half };
-    const top = foot + PICKET_HEIGHT_M;
-    pushPanel(buffer, left, right, foot, top, nx, nz, tone, tone);
-    pushTriangle(
-      buffer,
-      [left.x, top, left.y],
-      [px, top + PICKET_CAP_M, pz],
-      [right.x, top, right.y],
-      tone,
-      [nx, 0, nz]
-    );
   }
 
   /** Les buissons du jardin, posés le long de la clôture (pas semés au hasard dans l'enclos). */
@@ -468,45 +423,26 @@ export class GardenLayer {
     }
   }
 
-  /** (Ré)alimente le maillage fusionné. */
-  _apply(buffer) {
+  _apply(fence) {
     const { THREE } = this;
-    if (buffer.positions.length === 0) {
-      this._clearMesh();
-      return;
-    }
+    this._clearMesh();
+    if (fence.count === 0) return;
 
-    this._bufferValues = buffer.positions.length;
-    const geometry = facetGeometry(THREE, buffer);
-
-    if (this.mesh) {
-      this.geometry.dispose();
-      this.mesh.geometry = geometry;
-    } else {
-      const mesh = new THREE.Mesh(geometry, this.material);
-      mesh.name = 'gardens';
-      mesh.matrixAutoUpdate = false;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.updateMatrix();
-      this.scene.add(mesh);
-      this.mesh = mesh;
-    }
-    this.geometry = geometry;
+    const mesh = new THREE.Mesh(bayGeometry(THREE, fence, FENCE_BAY), this.material);
+    mesh.name = 'gardens';
+    mesh.matrixAutoUpdate = false;
+    mesh.castShadow = true;
+    mesh.customDepthMaterial = this.shadowMaterial;
+    mesh.receiveShadow = true;
+    this.scene.add(mesh);
+    this.mesh = mesh;
   }
 
   _clearMesh() {
     if (!this.mesh) return;
     this.scene.remove(this.mesh);
-    this.geometry?.dispose();
+    this.mesh.geometry.dispose();
     this.mesh = null;
-    this.geometry = null;
-  }
-
-  /** Lâche les mailles construites sans les détruire : elles sont à qui les range. */
-  release() {
-    this.mesh = null;
-    this.geometry = null;
   }
 
   dispose() {
@@ -514,5 +450,6 @@ export class GardenLayer {
     this.disposed = true;
     this._clearMesh();
     this.material.dispose();
+    this.shadowMaterial.dispose();
   }
 }
