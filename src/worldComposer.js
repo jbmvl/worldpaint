@@ -123,6 +123,13 @@ export const WORLD_ATTRIBUTION =
 export { FAUNA_CROSS_AHEAD_M } from './layers/faunaCrossing.js';
 
 /**
+ * Détail bâti avant la première image d'un montage à portée réduite, en
+ * mètres : la dalle où l'on est et celles qu'on touche presque. Les autres y
+ * sont en bâti de masse et se détaillent ensuite.
+ */
+const OPENING_RADIUS_M = 60;
+
+/**
  * Temps CPU entre deux pauses du montage, même avant la première image.
  */
 const MOUNT_BUDGET_MS = 8;
@@ -540,7 +547,13 @@ export class WorldComposer {
     this._prefetchTiles(lng, lat);
     // Les tuiles attendent le déblai, qui les remaillerait de toute façon.
     await this._center(lng, lat, { meshes: false, budgetMs, pause });
-    const built = await this.refresh(lng, lat, { force: true, budgetMs, pause });
+    this._opening = Number.isFinite(this.bubble.reachMeters);
+    let built;
+    try {
+      built = await this.refresh(lng, lat, { force: true, budgetMs, pause });
+    } finally {
+      this._opening = false;
+    }
     const budget = new GenerationBudget({ milliseconds: budgetMs, gate: this.generation, pause });
     while (!this.disposed && this.bubble.processRebuildQueue(budgetMs)) await budget.checkpoint();
     while (!this.disposed && this.vegetation.pending) {
@@ -627,8 +640,9 @@ export class WorldComposer {
 
   /** Dalles à bâtir et à rendre autour d'un point — voir `DalleComposer.plan`. */
   _planDalles(here) {
+    const near = reachedRadius(DETAIL_RADIUS_M, this.bubble);
     return this.dalles.plan(this.vectorTiles, here, {
-      near: reachedRadius(DETAIL_RADIUS_M, this.bubble),
+      near: this._opening ? Math.min(near, OPENING_RADIUS_M) : near,
       far: reachedRadius(BUILDING_RADIUS_M, this.bubble),
     });
   }
