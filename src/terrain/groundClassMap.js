@@ -1094,8 +1094,8 @@ export class GroundClassMap {
 
     const ringPath = (ring, into = new Path2D()) => {
       for (let i = 0; i < ring.length; i++) {
-        const px = (ring[i].x - originX) * perMeter;
-        const pz = (ring[i].z - originZ) * perMeter;
+        const px = toTexel(ring[i].x, originX, perMeter);
+        const pz = toTexel(ring[i].z, originZ, perMeter);
         if (i === 0) into.moveTo(px, pz);
         else into.lineTo(px, pz);
       }
@@ -1108,8 +1108,8 @@ export class GroundClassMap {
     const discs = new Path2D();
     for (const disc of urban.discs) {
       discs.arc(
-        (disc.x - originX) * perMeter,
-        (disc.z - originZ) * perMeter,
+        toTexel(disc.x, originX, perMeter),
+        toTexel(disc.z, originZ, perMeter),
         disc.radius * perMeter,
         0,
         Math.PI * 2
@@ -1177,7 +1177,7 @@ export class GroundClassMap {
     for (const ring of builtUp || []) {
       if (!Array.isArray(ring) || ring.length < 3) continue;
       const path = new Path2D();
-      ring.forEach((p, i) => path[i ? 'lineTo' : 'moveTo']((p.x - originX) * perMeter, (p.z - originZ) * perMeter));
+      ring.forEach((p, i) => path[i ? 'lineTo' : 'moveTo'](toTexel(p.x, originX, perMeter), toTexel(p.z, originZ, perMeter)));
       path.closePath();
       ctx.fill(path);
     }
@@ -1194,8 +1194,8 @@ export class GroundClassMap {
           if (!Array.isArray(ring) || ring.length < 3) continue;
           const path = new Path2D();
           ring.forEach(([lng, lat], i) => {
-            const px = ((lngToTileX(lng, zoom) - origin.x) * scale - originX) * perMeter;
-            const pz = ((latToTileY(lat, zoom) - origin.y) * scale - originZ) * perMeter;
+            const px = toTexel((lngToTileX(lng, zoom) - origin.x) * scale, originX, perMeter);
+            const pz = toTexel((latToTileY(lat, zoom) - origin.y) * scale, originZ, perMeter);
             path[i ? 'lineTo' : 'moveTo'](px, pz);
           });
           path.closePath();
@@ -1342,8 +1342,8 @@ export class GroundClassMap {
               if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
               const localX = (lngToTileX(lng, zoom) - origin.x) * scale;
               const localZ = (latToTileY(lat, zoom) - origin.y) * scale;
-              if (i === 0) path.moveTo((localX - originX) * perMeter, (localZ - originZ) * perMeter);
-              else path.lineTo((localX - originX) * perMeter, (localZ - originZ) * perMeter);
+              if (i === 0) path.moveTo(toTexel(localX, originX, perMeter), toTexel(localZ, originZ, perMeter));
+              else path.lineTo(toTexel(localX, originX, perMeter), toTexel(localZ, originZ, perMeter));
               // Centre = graine de la culture ; seul l'anneau extérieur compte.
               if (ring === rings[0]) {
                 sumX += localX;
@@ -1449,8 +1449,8 @@ export class GroundClassMap {
               if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
               const localX = (lngToTileX(lng, zoom) - origin.x) * scale;
               const localZ = (latToTileY(lat, zoom) - origin.y) * scale;
-              const px = (localX - originX) * perMeter;
-              const pz = (localZ - originZ) * perMeter;
+              const px = toTexel(localX, originX, perMeter);
+              const pz = toTexel(localZ, originZ, perMeter);
               if (!started) {
                 path.moveTo(px, pz);
                 started = true;
@@ -1513,8 +1513,8 @@ export class GroundClassMap {
               if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
               const localX = (lngToTileX(lng, zoom) - origin.x) * scale;
               const localZ = (latToTileY(lat, zoom) - origin.y) * scale;
-              if (i === 0) path.moveTo((localX - originX) * perMeter, (localZ - originZ) * perMeter);
-              else path.lineTo((localX - originX) * perMeter, (localZ - originZ) * perMeter);
+              if (i === 0) path.moveTo(toTexel(localX, originX, perMeter), toTexel(localZ, originZ, perMeter));
+              else path.lineTo(toTexel(localX, originX, perMeter), toTexel(localZ, originZ, perMeter));
             }
             path.closePath();
           }
@@ -1818,6 +1818,18 @@ export function poolEdgeGain(pool) {
     return t * t * (3 - 2 * t);
   };
   return Math.max(0, smooth(0, 0.35, pool) - smooth(0.4, 0.9, pool));
+}
+
+/** Finesse des tracés du canevas, en parts de texel. */
+const TEXEL_PARTS = 16;
+
+/**
+ * Coordonnée de scène dans le canevas, arrondie à une part de texel : un bord
+ * qui tombe au milieu d'un texel le remplit ou non, et l'erreur d'arrondi d'une
+ * soustraction en décidait selon l'origine de la carte. Pure.
+ */
+export function toTexel(value, origin, perMeter) {
+  return Math.round((value - origin) * perMeter * TEXEL_PARTS) / TEXEL_PARTS;
 }
 
 /** Cale une coordonnée de scène sur la grille du monde de pas `step` ; `start` : où tombe l'origine de la scène. Pure. */

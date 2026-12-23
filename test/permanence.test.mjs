@@ -8,7 +8,7 @@ import { catenaryMasts } from '../src/layers/railwayLayer.js';
 import { abscissesVoirie } from '../src/layers/streetMasonry.js';
 import { junctionSurface } from '../src/layers/roadJunctions.js';
 import { snowOrigin } from '../src/terrain/snowCover.js';
-import { CLASS_AREA_M, CLASS_PIXELS, poolShareAt, snapToGround } from '../src/terrain/groundClassMap.js';
+import { CLASS_AREA_M, CLASS_PIXELS, poolShareAt, snapToGround, toTexel } from '../src/terrain/groundClassMap.js';
 
 const ZOOM = 14;
 const here = createLocalFrame(4.832, 45.757, ZOOM);
@@ -101,5 +101,17 @@ test('un texel de la carte du sol couvre le même sol d’un repère à l’autr
       return snapped + start;
     });
     near(a, b, 1e-5);
+  }
+});
+
+test('un bord tombe sur la même part de texel, quelle que soit l’origine de la carte', () => {
+  const perMeter = CLASS_PIXELS / CLASS_AREA_M;
+  const start = here.origin.x * here.scale;
+  const [a, b] = [-2107.3, -1548.9].map((x) => snapToGround(x, start, 1 / perMeter));
+  const texels = Math.round((b - a) * perMeter);
+  for (let k = 0; k < 200; k++) {
+    // Milieux de texel : là où l'arrondi décide de ce qui est peint.
+    const x = a + (900 + k + 0.5) / perMeter;
+    assert.equal(toTexel(x, a, perMeter) - toTexel(x, b, perMeter), texels);
   }
 });
