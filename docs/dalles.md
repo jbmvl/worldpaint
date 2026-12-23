@@ -74,6 +74,13 @@ au bord des dalles, et une recette ne se coupe pas au milieu d'une travée.
   grille mondiale. Passer par `world.frame.toLocal(lng, lat)` et
   `world.frame.toLngLat(x, z)`, jamais par l'hypothèse d'une origine sous
   l'observateur.
+- **Le zoom du terrain ne se règle pas.** Un carreau de terrain est une dalle,
+  toujours au zoom 16 ; `createWorld` refuse une autre valeur de `view.zoom`.
+  Trois carreaux de zoom 15 subdivisés en 192, 96 et 48 se redemandent par
+  `{ blockSize: 5, segmentsByRing: [96, 48, 48] }`.
+- **Le détail se demande par sa distance, et se rend par dalles entières.** Il
+  va jusqu'où le sol fin est garanti autour de l'observateur, où qu'il se tienne
+  dans sa dalle, donc parfois moins loin que `detail.radius`.
 - **`refresh` ne refait que ce qui manque.** `{ force: true }` relance un tour
   sans attendre, mais garde les dalles déjà posées ; seul un changement de
   région, de portée ou de repère en écarte.

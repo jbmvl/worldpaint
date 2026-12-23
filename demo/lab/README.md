@@ -66,6 +66,8 @@ Bancs sans réseau, pilotables depuis la console ou par script. Règles d'emploi
   `await costsLab.mount()`, `await costsLab.move({ turnFrames, runFrames,
   speed, height })`, ou `node scripts/costs-bench.mjs`. `?cache=<version>` garde
   les dalles sur le disque : recharger la page mesure une deuxième visite.
+  `?jeu=1` (`--jeu`) prend les réglages d'une course réelle : c'est lui qui juge
+  un changement de coût.
 
 - `demo/lab/palette.html?lieu=<lieu>&opt=<JSON>` — un lieu enregistré rendu
   comme la démo (tonemapping, « grand beau »), thème retouché : `exposure`,
