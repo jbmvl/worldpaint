@@ -172,7 +172,7 @@ export const BRIDGE_CROSSING_COS = 0.87;
 /**
  * Portée au-delà de laquelle on renonce à tendre une corde. Un `brunnel` posé
  * sur des kilomètres (une route de corniche, ça existe) lancerait sinon un
- * viaduc à travers toute la bulle : `groundedBridgeRuns` n'y garde l'ouvrage
+ * viaduc à travers toute la scène : `groundedBridgeRuns` n'y garde l'ouvrage
  * que sur les creux qu'il franchit, et ce qui reste pont se tend alors d'une
  * corde, quelle que soit sa portée.
  */

@@ -58,7 +58,7 @@ dans `index.html` — la démo n'a pas de `node_modules/three` à installer.
   <kbd>Espace</kbd>/<kbd>Maj</kbd> : ils se maintiennent enfoncés et écrivent
   dans le même état de déplacement que le clavier.
 - **Téléportation au clic** : un clic simple (sans glisser) sur le sol
-  raycaste contre la bulle de terrain et pose la caméra à cet endroit.
+  raycaste contre le terrain et pose la caméra à cet endroit.
 - **Case « afficher le nom des objets »** : appelle
   `collectSceneLabels` (`src/inspect/objectLabels.js`) à intervalle régulier
   et projette chaque étiquette à l'écran.
@@ -110,7 +110,7 @@ dans `index.html` — la démo n'a pas de `node_modules/three` à installer.
   vision, court, et s'arrête de l'autre côté. C'est la brique d'un événement
   aléatoire de jeu, montée ici sur un bouton pour qu'on puisse la regarder.
 - **Champ de recherche** : géocode le texte tapé via Nominatim
-  (OpenStreetMap) et déplace la bulle (`setCenter` + `refresh`) sur le
+  (OpenStreetMap) et déplace le terrain (`setCenter` + `refresh`) sur le
   résultat.
 - **Mode afficheur** : impose un seul mot du vocabulaire fermé de région
   (`src/core/regionInterpretation.js`, intitulés français dans

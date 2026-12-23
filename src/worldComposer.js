@@ -3,66 +3,36 @@ import { GenerationBudget, pauseBetweenTasks } from './core/generationBudget.js'
 import { DECOR_STEP_M, DETAIL_WALL_BUDGET_M, REACH_MARGIN, REACH_MARGIN_M, budgetedRadius, reachedRadius } from './core/decorReach.js';
 import { GenerationMetrics } from './inspect/generationMetrics.js';
 /*
- * worldComposer — l'orchestrateur du décor. Toutes les couches dépendent les
- * unes des autres (occupation du sol → terrain, arbres, cultures ; chaussée →
- * terrain, mobilier) ; ce module est le seul endroit où
- * l'ordre de construction est écrit, et n'expose que trois verbes :
+ * worldComposer — l'orchestrateur du décor. Il dit quelles dalles vivent
+ * autour de l'observateur et le long de son parcours, laquelle se fabrique
+ * d'abord, et réunit ce qu'elles publient. Trois verbes :
  *
- *   setCenter(lng, lat)   déplace la bulle    (relief, tuiles montées)
- *   refresh(lng, lat)     refait le décor     (tout ce qui vient du vectoriel)
- *   advance(delta, at)    fait vivre l'image  (file de plantation, cultures, vie)
+ *   setCenter(lng, lat)   recentre le terrain   (relief, tuiles montées)
+ *   refresh(lng, lat)     accorde le décor      (dalles à bâtir, dalles à rendre)
+ *   advance(delta, at)    fait vivre l'image    (file de plantation, cultures, vie)
  *
- * Ordre de génération : « sommes-nous en ville ? » (`settlement.UrbanMask` :
- * ni une couche ni un thème, un prédicat de lieu, lu par la carte du sol qui y
- * peint son trottoir et par les chaussées qui y retranchent voies piétonnes et
- * voies redondantes) → niveaux d’eau → occupation du sol (tout le monde la lit — l'eau en
- * fait partie, c'est une matière du sol) → profils ferroviaires naturels
- * → chaussées (calculent les franchissements et façonnent le terrain,
- * posent la surface des carrefours, publient l'emprise routière que le reste
- * du décor ne franchit pas) → ouvrages d'art (tabliers, piles, têtes de
- * tunnel : lisent les tronçons et le terrain final) → voie ferrée
- * (suit le terrain corrigé, voir `railwayLayer.js`) →
- * bâti (lit l'emprise, qui rabote ce qu'une empreinte pose sur la voie, et
- * l'emprise habitée, qui distingue une maison de ville — balcon, cheminée de
- * toit — d'une maison isolée ; publie maisons et empreintes) → voirie (après
- * chaussées et bâti, un trottoir a besoin des deux ; borde aussi les coins de rue des carrefours et
- * comble les vides de faisceau, dans cet ordre — là où un trottoir tient, il
- * vaut mieux qu'un zébra ; publie sa bande revêtue) → jardins (tirent clôtures et buissons des
- * maisons, lisent emprise et bande revêtue) → mobilier (tronçons + index des
- * chaussées, compte de bâtiments, emprise ferroviaire, lieux nommés) →
- * arbres (reçoivent aussi les plantations publiées par mobilier et jardins ;
- * une tuile semée hors de portée de l'index des chaussées se resème quand il
- * va jusqu'à elle) → cultures → dortoirs, bêtes et tracteurs (publiés par
- * le mobilier et le bâti, animés par `lifeLayer`, `faunaLayer` et
- * `tractorLayer`).
+ * L'ordre de construction d'une dalle est dans `dalleComposer.js`. Ici ne se
+ * fait que ce qui n'appartient à aucune : la carte du sol, les niveaux d'eau,
+ * les repères lointains, les arbres (par tuile), les cultures.
  *
- * Ces trois derniers sont la même figure et méritent qu'on la nomme : une
- * couche reconstruite tous les 250 mètres décide **ce qui existe** — elle
- * seule a lu les tuiles —, et une couche animée par image ne fait plus que le
- * jouer. C'est la seule façon d'avoir du mouvement dans un décor par ailleurs
- * entièrement figé sans payer une reconstruction par image.
+ * Une couche posée décide **ce qui existe** — elle seule a lu les tuiles —, et
+ * une couche animée par image (`lifeLayer`, `faunaLayer`, `tractorLayer`,
+ * `trainLayer`) ne fait que jouer ce qu'elle publie.
  *
- * Avant la première couche, le compositeur pose le rayon du détail d'après la
- * densité bâtie du lieu (`core/decorReach.js`) : en ville il se resserre, et
- * le pas de relève avec lui.
+ * Avant les dalles, le rayon du détail se pose d'après la densité bâtie du
+ * lieu (`core/decorReach.js`) : en ville il se resserre.
  *
- * La génération rend la main entre les étapes après son budget CPU. Les
- * couches sont publiées progressivement dans cet ordre ; les semis par image
- * attendent la fin pour ne pas lire des emprises en cours de reconstruction.
- * Une couche qui manque ne casse rien : elle se contente de ne rien poser.
+ * La génération rend la main entre les étapes après son budget CPU ; les semis
+ * par image attendent la fin pour ne pas lire des emprises incomplètes. Une
+ * couche qui manque ne casse rien : elle ne pose rien.
  *
  * ## Le profil de paysage
  *
- * Avant tout ça, le compositeur répond pour tout le monde à une question que
- * personne ne se posait : **où sur la Terre sommes-nous ?** `refresh` recevait
- * une longitude et une latitude depuis toujours et les jetait après en avoir
- * tiré des mètres ; il en tire maintenant aussi un `landscape` — la région
+ * `refresh` tire de la longitude et de la latitude un `landscape` : la région
  * naturelle (`core/region.js`), l'altitude et la pente sous l'observateur.
- *
- * Ce n'est pas une couche et ça ne pose rien : c'est une **entrée**, lue par
- * celles qui choisissent un contenu dans une liste — peuplements, palettes de
- * bourg, cultures, bétail, couleur du sol. La lecture elle-même est dans
- * `core/landscape.js` ; le compositeur ne fait que la distribuer
+ * C'est une **entrée**, lue par celles qui choisissent un contenu dans une
+ * liste — peuplements, palettes de bourg, cultures, bétail, couleur du sol. La
+ * lecture elle-même est dans `core/landscape.js` ; le compositeur la distribue
  * (`_distributeRegion`).
  */
 
@@ -164,7 +134,7 @@ export class WorldComposer {
    * @param {Object} options.THREE
    * @param {Object} options.scene
    * @param {Object} options.elevation       Instance `ElevationField`.
-   * @param {number} options.zoom            Zoom des tuiles de la bulle.
+   * @param {number} options.zoom            Zoom des tuiles de terrain.
    * @param {number} options.blockSize       Côté du bloc, en tuiles (impair).
    * @param {number[]} options.segmentsByRing Finesse de maille par anneau.
    * @param {{tiles: string[], maxZoom: number}|null} [options.vectorConfig]
@@ -176,7 +146,7 @@ export class WorldComposer {
    *        `resolveTheme`. Le compositeur la distribue sans la lire.
    * @param {{budget?: number, radius?: number, level?: 'full'|'light'}} [options.detail] Voir `createWorld`.
    * @param {{elevation: Object, blockSize: number}|null} [options.far] Relief lointain :
-   *        son `ElevationField` et son côté en tuiles. Absent, rien au-delà de la bulle.
+   *        son `ElevationField` et son côté en tuiles. Absent, rien au-delà du terrain maillé.
    *        Il n'est à l'image que sans portée.
    * @param {string|null} [options.archiveVersion] Voir `createWorld`.
    */
@@ -244,7 +214,7 @@ export class WorldComposer {
     /** Dernier mouillé appliqué. Survit à une reconstruction. */
     this._wetness = null;
 
-    // La carte de classes précède la bulle : les matériaux de terrain la reçoivent à leur construction.
+    // La carte de classes précède le terrain : les matériaux de terrain la reçoivent à leur construction.
     this.groundClass = new GroundClassMap({ THREE, theme, reach });
 
     this.generation = new GenerationGate();
@@ -417,7 +387,7 @@ export class WorldComposer {
     ]) this.metrics.watch(object,method,label);
   }
 
-  /** Repère local de la bulle, ou `null` avant le premier centrage. */
+  /** Repère de la scène, ou `null` avant le premier centrage. */
   get frame() {
     return this.bubble.frame;
   }
@@ -503,14 +473,14 @@ export class WorldComposer {
     return true;
   }
 
-  /** Déplace la bulle de terrain. @returns {Promise<boolean>} vrai si elle a bougé. */
+  /** Recentre le terrain. @returns {Promise<boolean>} vrai si elle a bougé. */
   setCenter(lng, lat) {
     if (this._refreshTask) return this._refreshTask.then(() => this._center(lng, lat));
     return this._center(lng, lat);
   }
 
   /**
-   * Recentre la bulle et garde en vue tous les recentrages en vol : le décor
+   * Recentre le terrain et garde en vue tous les recentrages en vol : le décor
    * ne se bâtit pas sur un relief encore en chargement (`_refresh` les attend).
    */
   async _center(lng, lat, options) {
@@ -524,14 +494,14 @@ export class WorldComposer {
   }
 
   /**
-   * Portée du monde, en mètres ; `null` ou `Infinity` : la bulle entière. Elle
+   * Portée du monde, en mètres ; `null` ou `Infinity` : la portée entière. Elle
    * borne tout ce qui se bâtit autour de l'observateur — tuiles de terrain et
    * vectorielles, carte du sol, arbres, couches — et le suit : terrain à
-   * chaque `setCenter`, décor à chaque relève. Le relief lointain n'est à
+   * chaque `setCenter`, décor à chaque `refresh`. Le relief lointain n'est à
    * l'image que sans portée.
    *
-   * Prend effet au prochain `refresh` ou `mountAt` : la bulle y est recentrée
-   * sur la nouvelle portée et le décor refait, même si l'observateur n'a pas bougé.
+   * Prend effet au prochain `refresh` ou `mountAt`, même si l'observateur n'a pas
+   * bougé : les dalles qui manquent se bâtissent, celles déjà posées restent.
    *
    * @returns {boolean} vrai si la portée a changé.
    */
@@ -546,7 +516,7 @@ export class WorldComposer {
   }
 
   /**
-   * Monte le monde d'un trait : bulle, décor, puis les files (mailles, semis)
+   * Monte le monde d'un trait : terrain, décor, puis les files (mailles, semis)
    * vidées avant de rendre la main. Les mailles ne se construisent qu'une
    * fois, après le déblai des chaussées.
    *
@@ -587,7 +557,7 @@ export class WorldComposer {
     for (const t of this._wantedTiles(lng, lat)) this.vectorTiles.load(t.x, t.y);
   }
 
-  /** Le relief lointain n'accompagne que la bulle entière : une portée le retire de l'image. */
+  /** Le relief lointain n'accompagne que la portée entière : une portée le retire de l'image. */
   _syncFar() {
     if (!this.far) return;
     if (Number.isFinite(this.bubble.reachMeters)) this.far.hide();
@@ -596,7 +566,7 @@ export class WorldComposer {
 
   /**
    * Recale les volcans sur la nappe lointaine quand elle change : ils lisent
-   * son relief là où la bulle n'en a pas, et la bulle ailleurs.
+   * son relief là où le terrain n'est pas maillé, et le terrain ailleurs.
    */
   _syncVolcanoes() {
     const { volcanoes, far, bubble } = this;
@@ -790,10 +760,10 @@ export class WorldComposer {
     this.life.setRelief(this.landscape?.relief ?? null);
     const wanted = this._wantedTiles(lng, lat);
     // Tuiles des couches d'objets : celles qui touchent leur rayon (`detail.radius`).
-    // La carte du sol et les cotes d'eau gardent toute la bulle.
+    // La carte du sol et les cotes d'eau gardent toute leur portée.
     const near = this._tilesWithin(wanted, lng, lat, this.bubble.sowingReachMeters);
 
-    // La végétation suit les tuiles de la bulle, pas le vectoriel : se resynchronise même sans autre changement.
+    // La végétation suit les tuiles de terrain, pas le vectoriel : se resynchronise même sans autre changement.
     this.vegetation.sync();
 
     // Le décor est fait de dalles permanentes : on ne bâtit que celles qui
@@ -1016,7 +986,7 @@ export class WorldComposer {
     return (this.landscape?.region ?? null) !== before;
   }
 
-  /** Tuiles vectorielles couvrant la bulle autour d'un point. */
+  /** Tuiles vectorielles à lire autour d'un point. */
   _wantedTiles(lng, lat) {
     const center = lngLatToTile(lng, lat, this.bubble.zoom);
     const half = Math.floor(this.bubble.blockSize / 2);
@@ -1310,7 +1280,7 @@ export class WorldComposer {
     this.railways.dispose();
     this.bridges.dispose();
     this.waterSteps?.dispose();
-    this.roadLayer.dispose(); // avant la bulle : retire son déblai en partant
+    this.roadLayer.dispose(); // avant le terrain : retire son déblai en partant
     this.roadMaterials.dispose();
     this.vectorTiles?.dispose();
     this.groundClass.dispose();

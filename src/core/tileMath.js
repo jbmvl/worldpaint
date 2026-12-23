@@ -1,5 +1,5 @@
 /*
- * tileMath — géométrie Web Mercator pour la bulle 3D de l'observateur.
+ * tileMath — géométrie Web Mercator pour la scène 3D.
  * Fonctions pures, testables sous Node (`npm test`).
  *
  * La scène vit dans un repère métrique local centré sur l'observateur :

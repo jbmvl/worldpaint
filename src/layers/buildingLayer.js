@@ -4,7 +4,7 @@ import { finishGeneration } from '../core/generationSteps.js';
  * La génération cède entre les bâtiments ; les maillages sont publiés à la
  * fin. Le compositeur fixe les pauses, la sélection reste triée par distance.
  * buildingLayer — le bâti, extrudé depuis les tuiles vectorielles. Les
- * empreintes viennent de la couche `building`, chargées pour la bulle (pas
+ * empreintes viennent de la couche `building`, chargées pour la dalle (pas
  * une carte 2D voisine) : la portée du décor ne dépend que du décor. Là où le
  * pays dit son bâti mal relevé, `buildingInfill` y ajoute des empreintes
  * semées, traitées ensuite comme les autres.
@@ -2352,7 +2352,6 @@ export class BuildingLayer {
     this.labelGeometry = null;
   }
 
-  /** Vrai si l'observateur s'est assez éloigné pour justifier une reconstruction. */
   /**
    * Pose la région du lieu. Le bâti se refait de toute façon quand elle change
    * (le compositeur périme le décor), donc il n'y a rien à invalider ici.

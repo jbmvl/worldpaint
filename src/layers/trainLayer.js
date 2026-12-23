@@ -370,7 +370,7 @@ export class TrainLayer {
   /**
    * Reçoit les voies reconstruites : remet chaque train sur sa voie, puis en
    * fait naître un sur chaque voie proche qui n'en porte pas.
-   * @param {Object} frame Repère local de la bulle.
+   * @param {Object} frame Repère de la scène.
    * @param {Array<Array<{x,y,z}>>} tracks Publiées par `railwayLayer.tracks`.
    * @param {{x:number,z:number}} here Position locale de l'observateur.
    * @param {number} [chance] Part des voies qui font naître un train.

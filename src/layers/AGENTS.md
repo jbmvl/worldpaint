@@ -12,7 +12,9 @@ son état.
 | --- | --- |
 | `roadGraph.js` | recoud les chaussées, arrondit leurs brisures, relève les carrefours (un carrefour est un **nœud**, pas une image) |
 | `roadProfile.js` | le profil en long : aplanit le réseau au sol comme un seul graphe (`gradeRoadNetwork` — un nœud partagé n'a qu'une cote, les voies qui se longent un plan commun, la chaussée posée sur la tendance du relief lissé en mètres), lisse les ponts sous les contraintes de leurs accès, publie les portions suspendues et les lignes dont le terrain porte le remblai (`earthFill`) |
-| `roadGraphMemo.js` | le graphe d'un jeu de tuiles gardé d'une reconstruction à la suivante : seul ce qui dépend de l'observateur se recalcule |
+| `roadGraphMemo.js` | le graphe d'un jeu de tuiles, gardé pour les dalles qui lisent le même |
+| `dalleRoads.js` | les chaussées de toutes les dalles posées, lues comme un seul réseau ; `revision` change quand l'une se pose ou se retire |
+| `bayGeometry.js`, `facadeBays.js` | les recettes : une ligne par travée (fenêtre, terrasse, clôture), un modèle partagé que la carte graphique déroule |
 | `roadNetwork.js` | les rubans de chaussée, leur plate-forme, l'index publié |
 | `roadJunctions.js` | la surface d'un carrefour : les bandes de ses bras, leurs arrondis et joints, réunis ; ses bouches, la découpe des rubans, ses cotes, qui cède le passage |
 | `junctionPolygons.js` | géométrie plane des surfaces : union d'anneaux (îlots compris) et triangulation de Delaunay |
@@ -55,8 +57,9 @@ son état.
 `furnitureLayer.js` **coordonne** : il tient les accumulateurs (une géométrie
 fusionnée par matière linéaire, un `InstancedMesh` par forme ponctuelle),
 l'emprise routière, la pose d'un objet (`_place`, `_placeBeside`), les haies,
-le rendu et les animations. Il appelle chaque famille dans l'ordre, dans
-`rebuild`.
+le rendu et les animations. Il appelle chaque famille dans l'ordre, pour une
+dalle à la fois : ce que la dalle possède et ce qu'elle rend est son **lot**
+(`furniture/lot.js`).
 
 **Ne lui ajoute pas une règle de famille.** Pour un nouveau type de mobilier,
 identifie d'abord sa famille :

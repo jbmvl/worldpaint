@@ -22,7 +22,7 @@ really verified by looking at it there, or in a consuming application.
 src/
   core/         geography and low-level primitives (tiles, elevation, natural
                 regions, the landscape profile of a place)
-  terrain/      the ground mesh: bubble, material, ground-class map, road cut,
+  terrain/      the ground mesh: tiles, material, ground-class map, road cut,
                 and what a tile feature says about the ground
   layers/       everything built on the terrain — roads, bridges and tunnels,
                 kerbing, buildings, gardens, vegetation, crops, animals, and
@@ -34,7 +34,9 @@ src/
   environment/  sky, sun, shadows, fog
   inspect/      debug helpers for labelling what's on screen
   themes/       the art direction — see below
-  worldComposer.js   orchestrates the layers in a fixed build order
+  worldComposer.js   decides which ground tiles live, and in what order
+  dalleComposer.js   builds one ground tile: every layer, in a fixed order
+  dalleArchive.js    keeps finished ground tiles on disk
   world.js           createWorld() and the five verbs
   index.js           the public surface
 ```
@@ -42,7 +44,8 @@ src/
 `src/layers/AGENTS.md` and `src/terrain/AGENTS.md` map those two directories
 file by file, and say what not to add to the big ones. `docs/` explains what
 the landscape contains (`inventaire.md`), how the ground is read
-(`surfaces.md`), and how a place decides its content (`regions.md`).
+(`surfaces.md`), how a place decides its content (`regions.md`), and the
+permanent ground tiles it is built in (`dalles.md`).
 
 ## Adding or changing a layer
 
@@ -71,6 +74,14 @@ performance budgets, which tile plants what, how field edges are read out of the
 ground-class map — is engine, not theme, and stays out of `themes/default.js`.
 
 ## Architecture invariants
+
+- **A ground tile (*dalle*) depends on the place, the data and the theme, never
+  on the viewer.** A layer builds for the tile it is handed, on its square
+  widened by 300 m, then keeps its own share: a continuous surface is clipped
+  at the edge (`core/clipRect.js`), an object belongs whole to the tile holding
+  its centre. Nothing in there reads the viewer's position, a load order or
+  what another tile did. `scripts/permanence-audit.mjs` checks it; see
+  `docs/dalles.md`.
 
 Breaking one of these needs a very good reason, stated in the PR description.
 

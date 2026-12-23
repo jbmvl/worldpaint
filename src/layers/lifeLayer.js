@@ -1,8 +1,8 @@
 /*
  * lifeLayer — ce qui bouge dans le ciel.
  * --------------------------------------
- * Tout le reste du décor est reconstruit tous les 250 mètres parcourus et
- * immobile entre deux reconstructions : c'est ce qui le rend abordable, et c'est
+ * Tout le reste du décor est posé par dalles, une fois, et
+ * immobile ensuite : c'est ce qui le rend abordable, et c'est
  * aussi ce qui lui donne son aspect de maquette. Une campagne juste mais
  * parfaitement figée se lit comme une photographie en volume.
  *

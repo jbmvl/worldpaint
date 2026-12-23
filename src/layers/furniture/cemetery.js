@@ -157,7 +157,7 @@ export function buildCemetery(layer, context, ring, centre) {
   // Un site n'épuise pas à lui seul le budget partagé de l'espèce
   // (`FURNITURE_LIMITS.points`) : au-delà, un cimetière hors norme cesse
   // simplement de se remplir, il ne prive pas les autres sites du reste de
-  // la bulle.
+  // la scène.
   const tombCap = 500;
   let tombs = 0;
   for (let v = minV + wallMargin; v <= maxV - wallMargin && tombs < tombCap; v += rowSpacing) {

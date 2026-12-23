@@ -68,7 +68,7 @@ export const SIGN_ITEMS = [
 
 /**
  * Plafonds. Ils ne sont pas décoratifs : une commune de bocage dense peut
- * offrir plusieurs centaines de contours dans la bulle, et rien n'oblige à les
+ * offrir plusieurs centaines de contours dans une dalle, et rien n'oblige à les
  * dessiner tous pour que le paysage se lise.
  */
 
@@ -82,7 +82,7 @@ export const FURNITURE_LIMITS = {
   points: 1100,
   farmBuildings: 32,
   landmarks: 12,
-  // Machines de tous les parcs éoliens de la bulle (`buildWindFarms`).
+  // Machines de tous les parcs éoliens d’une dalle (`buildWindFarms`).
   windTurbines: 16,
   // Un feu tricolore ne se voit qu'aux carrefours d'une agglomération, et une
   // agglomération traversée n'en compte pas vingt-quatre. Le plafond précédent
@@ -106,7 +106,7 @@ export const FURNITURE_LIMITS = {
   // sur `ORCHARD_RADIUS_M` ; garde-fou, qu'un pays de vergers n'atteint pas.
   orchardTrees: 40000,
   /**
-   * Bêtes posées sur toute la bulle. Plus haut que ce que `faunaLayer` anime
+   * Bêtes posées par dalle. Plus haut que ce que `faunaLayer` anime
    * (`FAUNA_ANIMATED_MAX`), et c'est voulu : la couche garde les plus proches
    * de l'observateur, et elle ne peut le faire que si on lui en propose plus
    * qu'elle n'en retient. Chaque bête coûte ici son circuit — quelques
@@ -135,14 +135,14 @@ export const FURNITURE_LIMITS = {
   // Chalets des marchés de Noël (`christmasMarket.js`), les marchés les plus proches d'abord.
   marketChalets: 96,
   // Antennes de sommet : posées sur les vrais sommets relevés dans les
-  // tuiles (`mountain_peak`), donc bornées par leur rareté propre — la bulle
+  // tuiles (`mountain_peak`), donc bornées par leur rareté propre — une dalle
   // n'en contient jamais des dizaines.
   peakLandmarks: 6,
   // Phares : plus rares encore. Un littoral n'en porte pas un tous les
-  // kilomètres, et la bulle ne montre jamais plus qu'un tronçon de côte.
+  // kilomètres, et une dalle ne montre jamais plus qu'un tronçon de côte.
   coastLandmarks: 3,
   // Arbres de crête : de vrais repères, pas un boisement — une poignée dans
-  // toute la bulle, jamais un semis.
+  // toute une dalle, jamais un semis.
   ridgeTrees: 40,
   // Arbres isolés du trou (`gapTrees.js`) : le semis s'arrête au bord de la
   // portée atteinte, les plus proches d'abord.
@@ -157,7 +157,7 @@ export const FURNITURE_LIMITS = {
   // Repères urbains posés sur une emprise landuse (cimetière, zone
   // industrielle, stade, foire) : un par polygone, donc rarement nombreux.
   urbanLandmarks: 14,
-  // Tracteurs au travail, posés sur toute la bulle. Plus haut que ce que
+  // Tracteurs au travail, posés par dalle. Plus haut que ce que
   // `tractorLayer` anime (`TRACTOR_ANIMATED_MAX`), même raison que `fauna` :
   // la couche garde les plus proches, et ne peut le faire que si on lui en
   // propose plus qu'elle n'en retient.

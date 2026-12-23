@@ -5,7 +5,7 @@ import { finishGeneration } from '../../core/generationSteps.js';
  * panneau d'entrée d'agglomération, alignement d'arbres et haies de bas-côté.
  *
  * Le contexte est lu **ligne par ligne** et non au milieu du tronçon : une
- * chaîne traverse la bulle de part en part, entre dans le bourg et en ressort.
+ * chaîne traverse la scène de part en part, entre dans le bourg et en ressort.
  * Les emprises habitées (`settlement.js`) servent d'interrupteur — en ville
  * une rue est éclairée et n'a ni poteau ni haie, dehors c'est l'inverse.
  *
@@ -117,7 +117,7 @@ export function alignmentTreeSpeciesFor(frame, x, z, words = null, trees = defau
  * des poteaux, des bornes, des panneaux, de l'alignement et de la haie.
  *
  * La portée se mesure ligne par ligne et non au milieu du tronçon. Depuis que
- * les chaussées sont fusionnées, une chaîne traverse la bulle de part en part :
+ * les chaussées sont fusionnées, une chaîne traverse la scène de part en part :
  * juger au milieu poserait du mobilier à neuf cents mètres, derrière le
  * brouillard — ou, pire, en écarterait une chaîne qui passe juste à côté 
  * de l'observateur mais dont le milieu tombe au loin.

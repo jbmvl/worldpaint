@@ -1,7 +1,7 @@
 import { GenerationBudget } from '../core/generationBudget.js';
 import { finishGeneration } from '../core/generationSteps.js';
 /*
- * terrainBubble — la « bulle » de terrain qui suit l'observateur. Bloc carré
+ * terrainBubble — le terrain maillé autour de l’observateur, la « bulle » dans ce qui suit. Bloc carré
  * de tuiles centré sur l'observateur (geometry clipmap, Losasso & Hoppe,
  * SIGGRAPH 2004), rechargé tuile par tuile au franchissement d'une frontière.
  *

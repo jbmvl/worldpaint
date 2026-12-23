@@ -4,7 +4,7 @@ import { RoadGraphMemo } from './roadGraphMemo.js';
 import { collectTunnelBuildingsSteps, resolveTunnelProfiles } from './transportTunnels.js';
 import { passageMiddle } from './buildingInterpretation.js';
 import { finishGeneration } from '../core/generationSteps.js';
-import { DECOR_STEP_M, reachedRadius } from '../core/decorReach.js';
+import { reachedRadius } from '../core/decorReach.js';
 /*
  * La reconstruction expose des étapes entre tronçons et carrefours. Le
  * compositeur fixe les pauses ; index et maillages sont publiés ensemble.
@@ -216,7 +216,7 @@ function isTrodden(profile, roads) {
  * tait, fourni par le compositeur), et la couleur sort des albédos du terrain, lavage du pays compris.
  * Sur un sol minéral, la même matière éclaircie de `tread` ; ailleurs, la
  * terre nue. Calculée au sommet, elle se fond d'une matière à l'autre.
- * Sous la neige (`ground.snow`, uniformes de la bulle), il n'est pas déneigé :
+ * Sous la neige (`ground.snow`, uniformes du terrain), il n'est pas déneigé :
  * sa couleur vire au blanc selon la part de neige du sol, jusqu'à `snow.pathShare`.
  */
 function treadGround(material, tread, ground) {
@@ -1300,7 +1300,7 @@ function pickPlatform(index, hits, follows, y) {
  * @param {Object} source Instance `VectorTileSource`.
  * @param {Array} tiles   Tuiles à parcourir.
  * @param {{x:number,z:number}} here Position locale de l'observateur.
- * @param {Object} frame  Repère local de la bulle (`bubble.frame`).
+ * @param {Object} frame  Repère de la scène (`bubble.frame`).
  * @param {Function} sampleElevation `(x, z) => altitude en mètres`. Doit lire le
  *        terrain **naturel** : la plate-forme décide du déblai, elle ne peut
  *        donc pas être lue sur un terrain déjà entaillé.
@@ -1666,15 +1666,6 @@ export class RoadNetwork {
     return reachedRadius(ROAD_RADIUS_M, this.bubble);
   }
 
-  /** Vrai si l'observateur s'est assez éloigné pour justifier une reconstruction. */
-  needsRebuild(x, z) {
-    if (this._frame !== this.bubble?.frame) return true;
-    // Une maille de terrain qui s'affine remonte sous une plate-forme dressée à l'ancienne résolution.
-    if (this._surface !== this.bubble?.surfaceGeneration) return true;
-    if (!this._anchor) return true;
-    return Math.hypot(x - this._anchor.x, z - this._anchor.z) >= (this.bubble?.decorStepMeters ?? DECOR_STEP_M);
-  }
-
   /**
    * Reconstruit le réseau depuis les tuiles déjà décodées.
    * @param {Object} source Instance `VectorTileSource`.
@@ -1879,7 +1870,7 @@ export class RoadNetwork {
     this.markings = markings;
     // L'emprise entaillée, c'est la chaussée entière : les rubans et les dalles
     // de carrefour, qui débordent d'eux. La voie ferrée s'y ajoute dans le même
-    // appel : un second remettrait toute la bulle proche en reconstruction.
+    // appel : un second remettrait tout le terrain proche en reconstruction.
     this.bubble.setRoadCut(cutIndexFor(segments > 0 || dalle ? collected : [], index, railwaySegments, bubble.cutBenchM + ROAD_CUT_BLEND_M), areas, earthworks);
     this.transportCrossings = crossings;
     this.earthworks = earthworks;

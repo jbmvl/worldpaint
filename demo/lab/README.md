@@ -63,7 +63,8 @@ Bancs sans réseau, pilotables depuis la console ou par script. Règles d'emploi
 
 - `demo/lab/costs.html` — les trois coûts (voir la règle absolue ci-dessus) ;
   `await costsLab.mount()`, `await costsLab.move({ turnFrames, runFrames,
-  speed, height })`, ou `node scripts/costs-bench.mjs`.
+  speed, height })`, ou `node scripts/costs-bench.mjs`. `?cache=<version>` garde
+  les dalles sur le disque : recharger la page mesure une deuxième visite.
 
 - `demo/lab/palette.html?lieu=<lieu>&opt=<JSON>` — un lieu enregistré rendu
   comme la démo (tonemapping, « grand beau »), thème retouché : `exposure`,
@@ -75,7 +76,7 @@ Bancs sans réseau, pilotables depuis la console ou par script. Règles d'emploi
 - `demo/lab/mount.html` — chronomètre une scène figée (`createWorld({ reach })`
   + `mountAt`) sur un lieu enregistré, de la création à la première image ;
   `await mountLab.run({ reach, lieu, budgetMs })` rend les temps par phase,
-  les couches les plus lentes et ce qui a été bâti (`reach: null` : la bulle
+  les couches les plus lentes et ce qui a été bâti (`reach: null` : la portée
   complète, pour comparer).
 
 - `demo/lab/permanence.html` — la permanence : un même lieu monté directement,

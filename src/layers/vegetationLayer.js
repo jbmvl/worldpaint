@@ -30,7 +30,7 @@ import { installCanopyRide } from '../terrain/canopyRise.js';
  * dominante, sinon d'une autre essence du pays au prorata de sa part
  * (`groveAt`), dans le peuplement de la maille.
  *
- * Le pays est celui de l'observateur pour toute la bulle, qui en montagne
+ * Le pays est celui de l'observateur pour toute la scène, qui en montagne
  * couvre fond de vallée et haut de versant. Une essence ne domine donc un
  * bosquet que sous son plafond d'altitude (`ceilingM`, à un écart près propre
  * au bosquet) : le vectoriel dit où est le bois, l'altitude lesquelles des
@@ -603,7 +603,7 @@ export function forestAt(frame, composition, x, z) {
  * Le bosquet d'un point du sol — son essence, son peuplement, ses
  * silhouettes. Le bosquet est le bloc de rendu qui contient le point ; son
  * centre décide de la maille dominante et porte le tirage. Ancré au lieu : un
- * bois garde ses essences quand la bulle se déplace. `altitudeAt` (mètres
+ * bois garde ses essences quand l’observateur se déplace. `altitudeAt` (mètres
  * locaux → altitude du MNT) retire les essences au-dessus de leur plafond ;
  * le tirage reste celui de la maille, seules les parts changent.
  */
@@ -908,7 +908,7 @@ export class VegetationLayer {
 
   /**
    * Limite le semis au disque `{ x, z, radius }` (mètres locaux) : un monde
-   * borné n'a pas besoin des arbres de toute la bulle. `null` lève la limite.
+   * borné n'a pas besoin des arbres de toute la scène. `null` lève la limite.
    * Les cellules gardées sont celles qu'on aurait semées de toute façon — le
    * tirage ne dépend que de leur position.
    *
@@ -961,7 +961,7 @@ export class VegetationLayer {
   }
 
   /**
-   * Accorde le peuplement sur l'état de la bulle : met en file les tuiles
+   * Accorde le peuplement sur l’état du terrain : met en file les tuiles
    * proches pas encore semées et celles qui en savent maintenant plus qu'en
    * semant, retire celles qui sont sorties. Idempotent, et assez bon marché
    * pour être appelé à chaque recentrage.
@@ -978,7 +978,7 @@ export class VegetationLayer {
 
     for (const key of [...this._planted]) {
       const tile = this.bubble.tiles.get(key);
-      // Sortie de bulle, anneau devenu trop lointain, ou replantation forcée.
+      // Sortie du terrain, anneau devenu trop lointain, ou replantation forcée.
       if (replant || !tile || tile.ring > this.maxRing || this._tileBeyondReach(tile)) {
         this.remove(key);
         continue;

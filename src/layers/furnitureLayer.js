@@ -26,7 +26,7 @@ import { finishGeneration } from '../core/generationSteps.js';
  * Ce qui bouge n'est pas posé ici : le mobilier publie les bêtes (`fauna`)
  * pour `faunaLayer`, et les arbres (`trees`) pour `vegetationLayer`. Le
  * compositeur transmet ces listes ; chaque rendu les anime
- * par image — cette couche, elle, ne se refait que tous les 250 m.
+ * par image — cette couche, elle, ne pose qu’une fois par dalle.
  */
 
 import { plantedTree, seafrontPalms, SEAFRONT_PALM_M } from './plantedTrees.js';
@@ -218,7 +218,6 @@ export class FurnitureLayer {
     this.bubble = bubble;
     this.groundClass = groundClass;
     this.disposed = false;
-    this._anchor = null;
     this._frame = null;
     this._fabric = null;
     this._railIndex = null;
@@ -386,8 +385,8 @@ export class FurnitureLayer {
     this._signals = [];
     this._signalClock = 0;
     /**
-     * Bêtes posées, publiées pour `faunaLayer`. Ce qui est animé par image n'a rien à faire dans une couche reconstruite
-     * tous les 250 mètres.
+     * Bêtes posées, publiées pour `faunaLayer`. Ce qui est animé par image n'a rien à faire dans une couche
+     * posée une fois par dalle.
      *
      * Ce que la couche de mobilier garde, c'est le seul travail qui demande
      * les tuiles : **où** est un pré, **qui** y paît, et quel circuit y tient
@@ -445,7 +444,6 @@ export class FurnitureLayer {
     this._churches = null;
   }
 
-  /** Vrai si l'observateur s'est assez éloigné pour justifier une reconstruction. */
   /**
    * Pose la région du lieu. Le mobilier se refait quand elle change (le
    * compositeur périme le décor), donc il n'y a rien à invalider ici — hormis
@@ -825,7 +823,6 @@ export class FurnitureLayer {
     this.ghosts.set(this._ghosts);
     this._applyLabels();
 
-    this._anchor = { x: site.here.x, z: site.here.z };
     this._frame = this.bubble.frame;
     this._placements = placements;
     this._extraSite = site;

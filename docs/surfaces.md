@@ -405,7 +405,7 @@ altitude lue par le CPU ne la connaît.
 ## La neige, et ce qui la suit
 
 La part de neige (`terrain/snowCover.js`) vient de l'altitude et de la pente,
-au GLSL pour le sol (bulle et lointain) et au CPU (`snowShareAt`) pour ce qui
+au GLSL pour le sol (proche et lointain) et au CPU (`snowShareAt`) pour ce qui
 prend la couleur du sol. Seul le sol se fond dans la transition : ce qui se
 pose dessus — toits, chemins de terre, glace, bourrelets, bonshommes, plantes
 ensevelies — lit `snowSettled`/`snowSettledAt`, nulle tant que le sol n'est
@@ -419,7 +419,7 @@ buissons de jardin et rangs de lavande ; arbres et grands buissons dépassent.
 Les parois trop raides pour retenir la neige restent à nu, talus compris.
 Les chaussées revêtues sont déneigées ; les chemins de terre (track, path,
 steps) ne le sont pas : leur couleur de sommet (`treadGround`, `roadNetwork.js`)
-vire au blanc là où le sol est tout blanc, sur les uniformes de la bulle.
+vire au blanc là où le sol est tout blanc, sur les uniformes du terrain.
 
 ## Ce qui n'est pas lu, et ce que ça donne à l'écran
 

@@ -96,7 +96,7 @@ export class SpectatorLayer {
   /**
    * @param {number} delta
    * @param {{x:number, z:number}|null} at Position de l'observateur.
-   * @param {Object|null} frame Repère courant de la bulle.
+   * @param {Object|null} frame Repère de la scène.
    */
   advance(delta, at = null, frame = null) {
     this.time += delta;

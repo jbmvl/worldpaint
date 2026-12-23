@@ -1,23 +1,21 @@
 /*
- * decorReach — les distances qui règlent l'apparition du décor.
+ * decorReach — jusqu'où porte le détail, et à quel pas se redessine ce qui
+ * suit l'observateur.
  *
- * Le décor se refait d'un bloc, toutes couches ensemble, à chaque pas de
- * `DECOR_STEP_M` de l'observateur (`worldComposer`). Ce qui est peint à moins
- * de `NEAR_M` ne doit pas changer à la relève : chaque couche construit donc
- * son détail sur au moins `DECOR_STABLE_RADIUS_M` autour du point de
- * reconstruction, et un plafond ne retire jamais rien en deçà. La même donnée
- * reconstruite deux fois donnant le même résultat, la relève y est invisible.
+ * Les dalles ne se refont pas en chemin (`core/dalles.js`). Restent la carte
+ * du sol et les repères lointains, relus tous les `DECOR_STEP_M` : ils sont
+ * calés sur le monde et couvrent au moins `DECOR_STABLE_RADIUS_M`, si bien que
+ * rien ne change à moins de `NEAR_M`.
  *
  * En ville, le détail se resserre : son rayon s'arrête là où le cumul des murs
- * bâtis autour du point de reconstruction atteint `DETAIL_WALL_BUDGET_M`
- * (`budgetedRadius`), et en rase campagne il garde toute sa portée. Le pas de
- * relève et la zone stable se resserrent avec lui, dans les mêmes proportions
- * (`decorStepFor`) : l'observateur ne s'approche jamais du bord du détail.
+ * bâtis autour de l'observateur atteint `DETAIL_WALL_BUDGET_M`
+ * (`budgetedRadius`). Le pas et la zone stable se resserrent dans les mêmes
+ * proportions (`decorStepFor`).
  */
 
 /** Zone proche : ce qui y est peint ne se repeint pas. */
 export const NEAR_M = 500;
-/** Déplacement de l'observateur avant de refaire le décor. */
+/** Déplacement de l'observateur avant de relire ce qui le suit. */
 export const DECOR_STEP_M = 250;
 /** Portée minimale du détail de chaque couche (marge de 50 m pour l'observateur qui avance pendant la relève). */
 export const DECOR_STABLE_RADIUS_M = NEAR_M + DECOR_STEP_M + 50;
@@ -56,7 +54,7 @@ export function budgetedRadius(rings, budget = DETAIL_WALL_BUDGET_M) {
 }
 
 /**
- * Pas de relève d'un détail de rayon `radius` : celui qui garde entre le
+ * Pas de relecture d'un détail de rayon `radius` : celui qui garde entre le
  * rayon, la zone stable et le pas les proportions de `DECOR_STABLE_RADIUS_M`,
  * `NEAR_M` et `DECOR_STEP_M`. Jamais plus long que `DECOR_STEP_M`.
  */
@@ -72,7 +70,7 @@ export const REACH_MARGIN_M = 60;
 
 /**
  * Rayon d'une couche, plafonné à la portée du monde (`createWorld({ reach })`,
- * `setReach`) et au rayon du budget de murs. Sans portée, ou face à une bulle qui n'en déclare pas,
+ * `setReach`) et au rayon du budget de murs. Sans portée, ou face à un terrain qui n'en déclare pas,
  * le rayon propre de la couche reste intact : la portée ne rallonge jamais rien.
  *
  * @param {number} radius Rayon propre de la couche, en mètres.

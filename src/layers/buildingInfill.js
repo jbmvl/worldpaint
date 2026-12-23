@@ -286,7 +286,7 @@ function ringIndex(rings) {
  * vaut la personnalité du point d'intérêt pour un bâtiment de fonction.
  *
  * @param {Object} context
- * @param {Object} context.frame Repère de la bulle (graines).
+ * @param {Object} context.frame Repère de la scène (graines).
  * @param {Array} context.streets Tronçons (`RoadNetwork.roadSegments`).
  * @param {Array} context.builtUp Emprises habitées (`collectBuiltUpAreas`).
  * @param {Array<string>} context.builtUpClasses Classe `landuse` de chaque emprise, au même rang.

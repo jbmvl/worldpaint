@@ -22,7 +22,7 @@ import { WORK_TUNNEL } from './roadWorks.js';
  * @param {Object} options
  * @param {Object|null} options.urban `UrbanMask` de la voirie, où les voies piétonnes, chemins et dessertes secondaires disparaissent.
  * @param {Object} options.profiles `theme.roads.profiles`.
- * @param {Object} options.frame Repère local de la bulle.
+ * @param {Object} options.frame Repère de la scène.
  * @param {Object|null} [options.tunnelUrban] `UrbanMask` de la ville, où les tunnels disparaissent aussi.
  * @returns {Object} la même source si aucun masque ne s'applique.
  */

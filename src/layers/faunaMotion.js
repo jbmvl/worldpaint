@@ -1,8 +1,8 @@
 /*
  * faunaMotion — ce qu'une bête fait de son temps.
  * -----------------------------------------------
- * Tout le décor est reconstruit tous les 250 mètres et immobile entre deux
- * reconstructions. Les bêtes en sont sorties : elles sont les seules choses
+ * Tout le décor est posé par dalles, une fois, et reste immobile.
+ * Les bêtes en sont sorties : elles sont les seules choses
  * posées au sol qui bougent d'une image à l'autre. Ce module dit **comment**,
  * et rien d'autre — il ne connaît ni three, ni la scène, ni les tuiles.
  *

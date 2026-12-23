@@ -2,7 +2,7 @@
  * faunaLayer — les bêtes, et le peu de travail qu'elles coûtent par image.
  * ------------------------------------------------------------------------
  * Les animaux étaient du mobilier : posés une fois, immobiles jusqu'à la
- * reconstruction suivante, à deux cent cinquante mètres de là. Un pré en
+ * pose suivante. Un pré en
  * était crédible sur une photo et faux dès qu'on s'arrêtait de pédaler.
  *
  * Cette couche les en sort. Elle est la sœur au sol de `lifeLayer` : même
@@ -34,7 +34,7 @@
  *
  * Ce qui coûte, dans une bête, ce n'est
  * pas de l'animer : c'est de la placer — et ça, `furnitureLayer` le fait une
- * fois tous les 250 mètres, avec le reste du décor.
+ * fois par dalle, avec le reste du décor.
  *
  * ## Le temps ne se replie pas
  *
@@ -77,7 +77,7 @@ import { faunaStateAt, buildFleeCircuit, hashUnit } from './faunaMotion.js';
  * Bêtes animées au plus, les plus proches d'abord.
  *
  * Ce n'est pas le nombre de bêtes du décor — `furnitureLayer` en pose
- * davantage sur les 700 mètres de sa bulle —, c'est le nombre de celles qui
+ * davantage sur les 700 mètres de sa portée —, c'est le nombre de celles qui
  * bougent. Une bête écartée par ce plafond n'est pas invisible : elle est
  * hors de sa portée, donc à plus de trois cents mètres, où le mouvement ne se
  * lit plus de toute façon.
@@ -243,7 +243,7 @@ export class FaunaLayer {
    * L'appelant fournit une bête déjà tracée — espèce, circuit, robe, taille —
    * exactement comme le mobilier en publie : cette couche ne connaît ni le
    * terrain ni les routes, et ce n'est pas ici qu'on décide où passe la
-   * traversée (voir `WorldComposer.crossFauna`, qui a la bulle sous la main).
+   * traversée (voir `WorldComposer.crossFauna`, qui a le terrain sous la main).
    *
    * La bête est jouée **depuis maintenant** : c'est la seule du décor dont
    * l'origine des temps ne soit pas celle du monde.
@@ -393,8 +393,8 @@ export class FaunaLayer {
    * @param {Function} [sampleY] `(x, z) => altitude`, nécessaire pour tracer
    *        la fuite d'une bête surprise (voir `_checkFlee`). Omis, aucune
    *        fuite ne se déclenche — le terrain n'est lisible que là où
-   *        `worldComposer` a la bulle sous la main.
-   * @param {Object} [frame] Repère local de la bulle, qui ancre les tirages de la fuite.
+   *        `worldComposer` a le terrain sous la main.
+   * @param {Object} [frame] Repère de la scène, qui ancre les tirages de la fuite.
    */
   advance(delta, at = null, sampleY = null, frame = null) {
     if (this.disposed || !Number.isFinite(delta)) return;

@@ -69,7 +69,7 @@ consumes it, such as the `createWorld` example below.
 src/
   core/         geography and low-level primitives — lng/lat ↔ tile/metre
                 conversion, elevation field, vector-tile fetching, colour
-  terrain/      the ground mesh: the terrain bubble, its material, the
+  terrain/      the ground mesh: the terrain mesh around the viewer, its material, the
                 ground-class map, cutting roads into it
   layers/       everything built on top of the terrain — roads, bridges and
                 tunnels, street kerbing, buildings, gardens, vegetation,
@@ -148,8 +148,9 @@ le cache de données décodées reste propre à chaque source.
 
 | | |
 |---|---|
-| `setCenter(lng, lat)` | move the terrain bubble |
-| `refresh(lng, lat, {force})` | rebuild everything that comes from vector data |
+| `setCenter(lng, lat)` | recentre the terrain mesh |
+| `refresh(lng, lat, {force})` | build the ground tiles that are missing here, drop the ones left behind; what is already laid stays |
+| `setPath([{lng, lat}, …])` | the route ahead: detail is then built along it first. `null` removes it |
 | `advance(delta, at)` | one frame of work: planting queues, crops, animation |
 | `tunnelAt(x, z, y)` | road floor and vault crown at a scene point, or `null` outside any covered structure — what a chase camera needs to stay under the roof. The floor is the road `roadPositionAt` reads; `y`, the subject's scene height, picks the level where two structures overlap |
 | `setSightline(from, to, {fromRadius, toRadius})` | dither away the trees between the camera and the followed subject; call every frame, `null` turns it off. Street furniture carries the dithering shader (a `discard`) only on meshes the line crosses |
@@ -317,7 +318,7 @@ const world = createWorld({ THREE, scene, reach: 120, sky: { Sky, fogRadius: 120
 world.setVector({ tiles, maxZoom: 14 });
 await world.mountAt(lng, lat);
 
-// A small world that follows someone: recentre it like a full bubble.
+// A small world that follows someone: recentre it like a full world.
 await world.setCenter(lng, lat);
 await world.refresh(lng, lat);
 
@@ -328,7 +329,7 @@ world.setReach(null);
 world.refresh(lng, lat, { force: true });
 ```
 
-Without `reach`, the whole bubble is built. `mountAt` meshes the terrain once,
+Without `reach`, the full reach is built. `mountAt` meshes the terrain once,
 after the roads have carved it, and the returned promise resolves on a complete
 scene: tiles meshed, trees sown. `mountAt(lng, lat, { budgetMs })` yields to the
 browser every `budgetMs` (8 ms by default; `Infinity` never yields). With a
@@ -357,35 +358,47 @@ mount followed by a full rebuild repeats work in the area already built.
 
 On a recorded place (`demo/lab/mount.html`), a 120 m scene takes about half a
 second from `createWorld` to the first frame in headless Chrome, against four
-seconds for the full bubble. Shader compilation, on the first render, is a large
+seconds for the full reach. Shader compilation, on the first render, is a large
 share of that: an application that knows it will mount a scene can warm it with
 `renderer.compileAsync`.
 
 ### Seeing further in the mountains (`view.farBlockSize`)
 
-Beyond the bubble, a coarse sheet of relief — 15 bubble tiles wide by default,
+Beyond the terrain mesh, a coarse sheet of relief — 15 of its tiles wide by default,
 about 6.5 km of radius, one flat colour, no decor — carries the silhouette of
 the slopes. It is only built where the elevations under it span more than
 200 m, and the fog then moves out towards its edge (fully from 500 m of
-relief); on flat land nothing is built and the fog stays on the bubble. Pass
+relief); on flat land nothing is built and the fog stays on the mesh. Pass
 `view: { farBlockSize: 0 }` to remove it, or `sky.fogRadius` to keep the fog
 where you put it. It is only shown without a `reach`. The camera's far plane
 must reach the sheet.
+
+### Ground tiles kept on disk (`cache`)
+
+The scenery is made of permanent ground tiles of about 425 m: what one holds
+depends only on the place, the data and the theme. `createWorld({ cache: {
+version: 'my-app-1.4.0' } })` keeps the finished ones in the browser
+(IndexedDB) and reads them back on the next visit. Change `version` with every
+release of the application, of WorldPaint or of its data: the engine's code is
+not part of the key. Without `cache`, nothing is stored.
+
+`docs/dalles.md` describes these tiles, the corridor `setPath` opens, and what
+an application must know — first of all that the starting point is **not** at
+(0, 0): go through `world.frame.toLocal(lng, lat)`.
 
 ### Towns (`detail.budget`)
 
 Without any setting, the detail tightens in towns: the layers' radius stops
 where the built walls around the viewer add up to `detail.budget` metres
-(60 km by default, never under 300 m), and the rebuild step shrinks with it. A
+(60 km by default, never under 300 m). A
 village never reaches the budget and keeps its full reach. `budget: Infinity`
 turns this off.
 
 ### Objects within a fixed radius (`detail.radius`)
 
 `createWorld({ detail: { radius: 375 } })` bounds the objects — roads,
-buildings, furniture, trees — to that radius everywhere, and the rebuild step
-shrinks with it. Unlike `reach`, the terrain, the ground map (fields, woods,
-water painted on the ground) and the far relief keep the whole bubble: the
+buildings, furniture, trees — to that radius everywhere. Unlike `reach`, the terrain, the ground map (fields, woods,
+water painted on the ground) and the far relief keep their full reach: the
 landscape stays on the horizon, only the costly generation is bounded. The wall
 budget still tightens buildings further in towns.
 
@@ -465,7 +478,8 @@ paint anything convinces nobody.
 tree, building, road fitting, animal, landmark — it says whether it is **read**
 from the tiles, **inferred** from what was read, or **invented** under stated
 conditions, with the actual thresholds and regional tables. `docs/surfaces.md`
-covers the ground in detail, `docs/regions.md` the natural regions.
+covers the ground in detail, `docs/regions.md` the natural regions,
+`docs/dalles.md` the ground tiles the scenery is built in.
 
 Attribution for whatever you display is your responsibility;
 `world.attribution` gives the string for the defaults. WorldPaint expects

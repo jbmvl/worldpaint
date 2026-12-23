@@ -115,7 +115,7 @@ export const DETAIL_LEVELS = ['full', 'light'];
  *        chaque couche (jamais au-delà du sien) — et la suit quand il avance. Le
  *        relief lointain n'est à l'image que sans portée, et le brouillard reste
  *        à l'application (`sky.fogRadius`, `environment.setFogRadius`). Absente, la
- *        bulle entière. Elle se change en cours de route : voir `World.setReach`.
+ *        portée entière. Elle se change en cours de route : voir `World.setReach`.
  * @param {Object} [options.detail] `budget` est la longueur
  *        de murs bâtis, en mètres, que le détail s'autorise autour de l'observateur
  *        (`DETAIL_WALL_BUDGET_M` par défaut) : en ville le rayon des couches se
@@ -123,7 +123,7 @@ export const DETAIL_LEVELS = ['full', 'light'];
  *        d'autant ; `Infinity` garde partout tout le détail. `radius` borne en
  *        outre, partout, les objets (voirie, bâti, mobilier, arbres) à ce rayon,
  *        en mètres : contrairement à `reach`, le terrain, la carte du sol et le
- *        relief lointain gardent toute la bulle. La relève se rapproche d'autant.
+ *        relief lointain gardent toute leur portée.
  *        `level` règle le coût d'une image : `'full'` (le défaut) ou `'light'`,
  *        pour un appareil sur batterie. `'light'` simplifie les arbres plus tôt
  *        (`VEGETATION_DETAIL_LIGHT_M`), éteint le sous-étage plus près
@@ -142,7 +142,7 @@ export const DETAIL_LEVELS = ['full', 'light'];
  *        `three/examples/jsm/objects/Sky.js`.
  * @param {Object} [options.sky.Sky]
  * @param {{fog: string, nightZenith: string, nightHorizon: string}} [options.sky.palette]
- * @param {number} [options.sky.fogRadius] Défaut : le demi-côté de la bulle, que
+ * @param {number} [options.sky.fogRadius] Défaut : le demi-côté du terrain, que
  *        le relief lointain écarte en pays de relief. Fixé, il ne bouge plus.
  * @param {number} [options.sky.shadowMapSize]
  * @param {number} [options.sky.toneMappingExposure] Celle du renderer. Défaut : `TONE_MAPPING.exposure`
@@ -271,7 +271,7 @@ export class World {
     this.disposed = false;
   }
 
-  /** Repère local de la bulle, ou `null` avant le premier centrage. */
+  /** Repère de la scène, ou `null` avant le premier centrage. */
   get frame() {
     return this.composer.frame;
   }
@@ -287,7 +287,7 @@ export class World {
   }
 
   /**
-   * Numéro des chaussées publiées : change à chaque reconstruction du réseau.
+   * Numéro des chaussées publiées : change à chaque dalle posée ou retirée.
    * Qui garde ce qu'il a lu par `roadLaneAt` (une trajectoire calculée sans
    * chaussée) ne le relit que s'il a changé.
    */
@@ -662,7 +662,7 @@ export class World {
     return this.environment ? this.environment.clearColor : null;
   }
 
-  /** Déplace la bulle de terrain. @returns {Promise<boolean>} vrai si elle a bougé. */
+  /** Recentre le terrain. @returns {Promise<boolean>} vrai si elle a bougé. */
   setCenter(lng, lat) {
     return this.composer.setCenter(lng, lat);
   }
@@ -753,12 +753,12 @@ export class World {
   }
 
   /**
-   * Portée du monde, en mètres ; `null` : la bulle entière. Prend effet au
+   * Portée du monde, en mètres ; `null` : la portée entière. Prend effet au
    * prochain `refresh` ou `mountAt`.
    *
    * Une seule option pour tous les mondes restreints : une scène fixe (petite
    * portée, montée une fois), un observateur suivi de près (petite portée,
-   * recentrée comme une bulle), ou le proche d'abord — monter avec une portée
+   * recentrée au fil des pas), ou le proche d'abord — monter avec une portée
    * courte pour une première image rapide, puis `setReach(null)` et `refresh` :
    * le reste se bâtit pendant qu'on rend.
    *
@@ -775,7 +775,7 @@ export class World {
   }
 
   /**
-   * Monte le décor en un appel : centre la bulle puis refait tout, d'office.
+   * Monte le décor en un appel : centre le terrain puis bâtit tout ce qui manque.
    * Mailles et semis sont achevés quand la promesse se résout : la première
    * image est complète. Suffit à une scène fixe ; un observateur qui avance
    * recentre ensuite (`setCenter`, `refresh`).

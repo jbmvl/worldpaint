@@ -1,7 +1,7 @@
 import { finishGeneration } from './generationSteps.js';
 /*
- * vectorTileSource — tuiles vectorielles chargées pour la bulle. Le chargement
- * est piloté par la bulle ; l'application fournit les URL, le zoom maximal et
+ * vectorTileSource — tuiles vectorielles chargées autour de l’observateur. Le chargement
+ * est piloté par `worldComposer` ; l'application fournit les URL, le zoom maximal et
  * peut partager son transport. Décodage via `@mapbox/vector-tile`, dont `toGeoJSON` rend
  * directement la géométrie en longitude/latitude. Les marges des routes et
  * bâtiments sont retirées pour ne pas construire deux fois leurs surfaces.

@@ -40,7 +40,7 @@ Cette mesure concerne le terrain CPU et ne prédit pas le gain de FPS global.
 Le premier calcul reste autour de 80 ms sur cette machine.
 
 Le profilage navigateur montre aussi des appels lourds de routes, bâtiments
-et mobilier lors d'une reconstruction complète. Leurs temps doivent être
+et mobilier à la fabrication d'une dalle. Leurs temps doivent être
 mesurés sur les parcours et appareils cibles ; le cache DEM ne les supprime
 pas. Vérifier les images lentes et la mémoire pendant une session longue,
 pas seulement les FPS moyens à l'arrêt.
@@ -78,11 +78,10 @@ de chaque brin. La préparation est invalidée par le terrain, les paramètres
 de grain, la carte du sol ou le repère. Sans cible flottante disponible, le
 calcul direct reste utilisé. Les ressources sont libérées avec l’atlas.
 
-La reconstruction vectorielle se fait d'un bloc, toutes couches ensemble, à
-chaque pas de 250 m de l'observateur ou à l'arrivée de données nouvelles
-(`core/decorReach.js`). En ville, le rayon du détail est borné par un budget
-de murs bâtis (60 km) et le pas de relève se resserre avec lui : le coût d'une
-reconstruction suit la densité du lieu, pas sa seule étendue. Une tentative de téléchargement sans nouvelle donnée
+Le décor se fabrique dalle par dalle (`docs/dalles.md`) : un déplacement ne
+paie que celles qui entrent. En ville, le rayon du détail est borné par un
+budget de murs bâtis (60 km) : le coût suit la densité du lieu, pas sa seule
+étendue. Une tentative de téléchargement sans nouvelle donnée
 ne relance pas la génération. Le compositeur cède après un
 budget CPU de 8 ms, entre couches et entre étapes des routes, bâtiments, jardins et
 familles de mobilier. Une vue entière à rebâtir (`refresh({ force: true })`,
@@ -96,7 +95,7 @@ aux événements sans attendre l'image suivante (`pauseBetweenTasks`), et les
 tuiles vectorielles se demandent en même temps que le relief.
 Le budget est un seuil de cession, pas une durée maximale garantie : la
 collecte/décodage des entités, le graphe routier ou une famille de mobilier
-peuvent encore le dépasser. Un recentrage attend la reconstruction en cours ;
+peuvent encore le dépasser. Un recentrage attend la fabrication en cours ;
 une destruction interrompt les étapes restantes.
 
 Pour un relevé reproductible, ouvrir la démo avec `?mesure=1`. L’heure est
@@ -111,10 +110,10 @@ ne pas naviguer pendant la mesure. Ce parcours ne remplace pas un essai sur
 iPhone et ne constitue pas une mesure du temps GPU.
 
 Le relief lointain (`terrain/farRelief.js`) se recale quand la tuile centrale
-de la bulle change ou qu'une de ses tuiles vient d'être maillée, jamais par
+du terrain change ou qu'une de ses tuiles vient d'être maillée, jamais par
 image. Sur le banc `demo/lab/far.html`, la lecture des 58 081 altitudes prend
 4 à 7 ms et le maillage (111 000 triangles, un seul appel de dessin) 2 à 8 ms.
-Il charge une à quatre tuiles de MNT au zoom 11, et la bulle une marge de MNT
+Il charge une à quatre tuiles de MNT au zoom 11, et le terrain une marge de MNT
 autour de son bloc — jusqu'à cinq tuiles de plus au zoom 14 — pour que les
 normales de son bord, que le brouillard ne cache plus, soient justes. Monté, il
 lit aussi une à quatre tuiles vectorielles au zoom 10 (100 à 150 Ko chacune) ;
@@ -155,7 +154,7 @@ le moment des collectes : le volume alloué est le chiffre qui se compare.
 ## Le coût d'une image
 
 `node scripts/frame-bench.mjs --lieu lyon` mesure ce que le GPU dessine depuis
-une caméra de poursuite, bulle montée et immobile (`demo/lab/frame.html`), sur
+une caméra de poursuite, décor complet et immobile (`demo/lab/frame.html`), sur
 le GPU de la machine : temps d'image par cap, puis, sur le cap le plus cher,
 appels et triangles par couche (passe d'ombre à part) et temps gagné en
 éteignant chaque couche. Le temps est pris file GPU vidée, par la relecture
@@ -218,21 +217,16 @@ derrière un écran de chargement a intérêt à faire de même.
 
 `--cpu 3` ralentit le processeur par le protocole DevTools : la génération y
 prend à peu près ce qu'un iPhone en économie d'énergie met à monter le même
-lieu. `--near 0` monte la bulle d'un trait au lieu du proche d'abord.
+lieu. `--near 0` monte tout d'un trait au lieu du proche d'abord.
 
 ### Le proche d'abord
 
 `setReach(300)` avant `mountAt(lng, lat)` ne bâtit que ce qui tient dans
 300 mètres, puis `setReach(null)` et `refresh(lng, lat, { force: true })`
-bâtissent le reste comme une relève ordinaire, avec ses pauses : on rend
+bâtissent les dalles manquantes comme en déplacement, avec ses pauses : on rend
 pendant ce temps. C'est la portée du monde, la même option qu'une scène figée. La démo monte
-ainsi à 300 m. Le reste de la bulle coûte plus cher qu'un montage d'un trait
-(le proche est bâti deux fois), mais la main est rendue bien plus tôt.
-
-La bulle élargie n'est pas identique à la bulle montée d'un trait :
-`RoadContinuity` garde l'origine des routes déjà vues, et l'élargissement est
-pour elle une extension de fenêtre, comme un déplacement. Haies, poteaux et
-panneaux le long des routes peuvent donc se poser un peu autrement.
+ainsi à 300 m. Les dalles déjà posées restent : rien n'est bâti deux fois, et
+le résultat est le même que d'un trait.
 
 ### Ce qui pèse sur un téléphone
 
@@ -290,7 +284,7 @@ d'écran, qui appartient à l'application.
 
 `detail: { radius: 375 }` borne voirie, bâti, mobilier et arbres sans toucher
 au terrain, à la carte du sol ni au relief lointain. Relevé du banc des trois
-coûts (SwiftShader, `--near 0`, médianes de 2 à 3 passes), bulle complète →
+coûts (SwiftShader, `--near 0`, médianes de 2 à 3 passes), portée complète →
 rayon de 375 m :
 
 | Lieu | génération initiale | triangles | appels | tas retenu |

@@ -768,7 +768,7 @@ export const PLACE_MAX = 10;
  * @param {Array<{x:number,y:number}>} options.tiles Tuiles à parcourir, au
  *        zoom de `source`.
  * @param {{toLocal(lng:number, lat:number):{x:number,z:number}}} options.frame
- *        Repère local de la bulle (`world.frame`).
+ *        Repère de la scène (`world.frame`).
  * @param {{x:number,z:number}} options.eye
  * @param {Function} options.groundAt `(x, z) => number` altitude de scène.
  * @param {number} [options.radius]

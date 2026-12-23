@@ -10,7 +10,7 @@
  * endroit, faisant cela, de cette couleur — et `faunaLayer` ne fait plus que
  * le jouer. Le circuit interroge le relief une fois par station et plus jamais
  * ensuite, ce qui est la raison pour laquelle il se trace dans une couche qui
- * a déjà la bulle sous la main.
+ * a déjà le terrain sous la main.
  */
 
 import { FAUNA_SPECIES } from '../../models/fauna/index.js';
@@ -227,7 +227,7 @@ export function roadwardFocus(layer, ring, centre) {
  *
  * Le circuit interroge le relief une fois par station et plus jamais
  * ensuite : c'est la raison pour laquelle cette fonction vit dans une
- * couche qui a déjà la bulle sous la main.
+ * couche qui a déjà le terrain sous la main.
  *
  * @param {boolean} [options.flee] Voir `faunaLayer._checkFlee` : la bête
  *        s'échappe quand l'observateur passe à portée, au lieu de suivre son

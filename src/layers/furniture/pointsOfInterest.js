@@ -223,7 +223,7 @@ export function poiItem(properties = {}) {
  *
  * @param {Object} source Instance `VectorTileSource`.
  * @param {Array} tiles   Tuiles à parcourir.
- * @param {Object} frame  Repère local de la bulle.
+ * @param {Object} frame  Repère de la scène.
  * @returns {Array<{x:number,z:number}>}
  */
 export function collectChurches(source, tiles, frame) {

@@ -72,7 +72,7 @@ function tileWalls(entry) {
  *
  * @param {Object} source Instance `VectorTileSource`.
  * @param {Array} tiles   Tuiles à parcourir.
- * @param {Object} frame  Repère local de la bulle.
+ * @param {Object} frame  Repère de la scène.
  * @param {{x:number, z:number}} here Point de reconstruction, en mètres locaux.
  * @returns {number[]} Mètres de murs par couronne, de la plus proche à la plus lointaine.
  */
@@ -98,7 +98,7 @@ export function wallLengthsByDistance(source, tiles, frame, here) {
  *
  * @param {Object} source Instance `VectorTileSource`.
  * @param {Array} tiles   Tuiles à parcourir.
- * @param {Object} frame  Repère local de la bulle.
+ * @param {Object} frame  Repère de la scène.
  * @param {Array<string>|null} [classes] Reçoit la classe `landuse` de chaque
  *        anneau, au même rang : un tableau à part, pour ne pas changer la forme
  *        des anneaux que les boucles chaudes parcourent.
@@ -153,7 +153,7 @@ export const URBAN_GREEN_LANDCOVER = new Set(['grass', 'wood', 'wetland']);
  *
  * @param {Object} source Instance `VectorTileSource`.
  * @param {Array} tiles   Tuiles à parcourir.
- * @param {Object} frame  Repère local de la bulle.
+ * @param {Object} frame  Repère de la scène.
  * @returns {Array<Array<{x:number,z:number}>>}
  */
 export function collectUrbanGreens(source, tiles, frame) {
@@ -219,7 +219,7 @@ export const URBAN_PLACE_RADIUS_M = { city: 3000, town: 1200 };
  *
  * @param {Object} source Instance `VectorTileSource`.
  * @param {Array} tiles   Tuiles à parcourir.
- * @param {Object} frame  Repère local de la bulle.
+ * @param {Object} frame  Repère de la scène.
  * @returns {{builtUp:Array, builtUpClasses:Array<string>, places:Array, greens:Array, urban:UrbanMask, roadUrban:UrbanMask}}
  */
 export function readSettlement(source, tiles, frame) {
@@ -387,7 +387,7 @@ export const SETTLEMENT_PLACE_CLASSES = new Set(['city', 'town', 'village', 'ham
  *
  * @param {Object} source Instance `VectorTileSource`.
  * @param {Array} tiles   Tuiles à parcourir.
- * @param {Object} frame  Repère local de la bulle.
+ * @param {Object} frame  Repère de la scène.
  * @returns {Array<{x:number,z:number,name:string,class:string}>}
  */
 export function collectPlaceNames(source, tiles, frame) {
@@ -415,7 +415,7 @@ export function collectPlaceNames(source, tiles, frame) {
 
 /**
  * Le lieu nommé le plus proche d'un point, dans un rayon donné, ou `null`.
- * Parcours linéaire : une bulle n'en porte jamais plus de quelques dizaines.
+ * Parcours linéaire : une scène n’en porte jamais plus de quelques dizaines.
  *
  * @param {Array<{x:number,z:number,name:string,class:string}>} places
  * @param {number} x

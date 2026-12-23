@@ -2,14 +2,14 @@
 
 | Fichier | Ce qu'il fait |
 | --- | --- |
-| `terrainBubble.js` | la bulle de terrain : maillage, anneaux, marche des falaises et déblai de la chaussée |
-| `farRelief.js` | le relief lointain : une nappe grossière au-delà de la bulle, une matière par sommet, en aplat aux lisières coupées dans les mailles, montée seulement là où le relief a de l'amplitude |
+| `terrainBubble.js` | le terrain autour de l'observateur : maillage, terrassement de chaque dalle, anneaux, marche des falaises et déblai de la chaussée |
+| `farRelief.js` | le relief lointain : une nappe grossière au-delà du terrain maillé, une matière par sommet, en aplat aux lisières coupées dans les mailles, montée seulement là où le relief a de l'amplitude |
 | `farCover.js` | la matière de chaque sommet du lointain : occupation du sol des tuiles au zoom du MNT lointain, sinon le trou du pays par les règles de la carte du sol |
 | `reliefShadow.js` | l'ombre que le relief porte, sur toute l'étendue du lointain : pour chaque sommet de sa grille, la cote au-dessus de laquelle on voit le soleil, lue au fragment par `environment/sunShadowChunks.js` |
 | `farRivers.js` | les rivières du lointain : un ruban continu posé sur la nappe, tiré des traits `waterway` |
 | `terrainMaterial.js` | le shader du sol — il lit la carte des matières |
-| `snowCover.js` | le manteau neigeux (`terrain.snow` du thème) : part de neige par l'altitude, festonnée, si le thème le règle (`noise`), par un bruit ancré au monde, refusée aux pentes raides et aux glaciers (matière `ice`, déjà blanche) ; le même GLSL dans la bulle et le lointain, et sa jumelle CPU (`snowShareAt`, `snowBuriesAt`) pour ce qui se pose ou pousse au sol |
-| `iceCover.js` | la glace des eaux du sol (`terrain.ice` du thème) : l'eau gèle où `snowSettled` (pente nulle) dit le sol tout blanc à sa cote ; mêmes uniformes dans la bulle et le lointain |
+| `snowCover.js` | le manteau neigeux (`terrain.snow` du thème) : part de neige par l'altitude, festonnée, si le thème le règle (`noise`), par un bruit ancré au monde, refusée aux pentes raides et aux glaciers (matière `ice`, déjà blanche) ; le même GLSL dans le proche et le lointain, et sa jumelle CPU (`snowShareAt`, `snowBuriesAt`) pour ce qui se pose ou pousse au sol |
+| `iceCover.js` | la glace des eaux du sol (`terrain.ice` du thème) : l'eau gèle où `snowSettled` (pente nulle) dit le sol tout blanc à sa cote ; mêmes uniformes dans le proche et le lointain |
 | `canopyRise.js` | le couvert relevé au loin : la hauteur moutonneuse qu'un bois prend au-delà de quelques centaines de mètres, lue par le sol et par les arbres qui s'y plantent |
 | `lowPolyGrain.js` | le grain low poly géométrique du sol (bruit, fondu de distance, bosse le long de la normale) — câblé par matière dans `terrainMaterial.js`, réglages dans `SURFACE_LOOK` |
 | `transportEarthworks.js` | remblais doux et tranchées des franchissements, dans le terrain commun ; butte au-dessus des voûtes à nu, plancher du déblai derrière les portails |
@@ -20,7 +20,7 @@
 | `groundClassMap.js` | la carte des matières et des cultures, rasterisée pour toute la scène |
 | `surfaceContours.js` | les limites de la carte redessinées en traits : chaînes, simplification, distance au trait |
 | `surfaceClassification.js` | ce qu'une entité de tuile **dit** du sol |
-| `rockFill.js` | quels triangles de la bulle sont de la roche, triangle entier, par la pente de leur facette (et les facettes raides prises entre deux de roche) : marqués à la construction, passés au shader dans `roadMask` au-delà de 1 |
+| `rockFill.js` | quels triangles du terrain sont de la roche, triangle entier, par la pente de leur facette (et les facettes raides prises entre deux de roche) : marqués à la construction, passés au shader dans `roadMask` au-delà de 1 |
 | `steepGap.js` | le versant que la matrice sèche cède à sa matière de pente : pente du MNT pur, seuil bruité ancré au monde, isoligne peinte par `groundClassMap` |
 
 ## Avant de modifier `groundClassMap.js` (~1000 lignes)

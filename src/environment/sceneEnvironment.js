@@ -1,5 +1,5 @@
 /*
- * sceneEnvironment — ciel, soleil et brouillard de la bulle. Le ciel suit le
+ * sceneEnvironment — ciel, soleil et brouillard de la scène. Le ciel suit le
  * modèle de Preetham (SIGGRAPH 1999), livré par three : diffusion de Rayleigh
  * et de Mie pour la direction regardée, disque solaire et nuages procéduraux
  * compris — un dégradé peint à la main ne reproduit ni l'assombrissement du
@@ -10,7 +10,7 @@
  * Les couleurs du ciel et la lumière solaire sont aussi publiées pour le
  * reflet de l’eau ; le terrain ne relit pas les objets de l’environnement.
  *
- * Le brouillard fond la bordure du terrain dans l'horizon (sinon la bulle se
+ * Le brouillard fond la bordure du terrain dans l'horizon (sinon le terrain se
  * voit), coloré par une palette fournie par l'application ; le ciel est forcé
  * à converger vers cette même couleur au ras de l'horizon, sinon la couture
  * se verrait. Cette couleur est celle de l'air à l'horizontale ; `aerialFog.js`

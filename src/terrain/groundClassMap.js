@@ -1248,7 +1248,7 @@ export class GroundClassMap {
    * @param {Object} source Instance `VectorTileSource`.
    * @param {Array} tiles   Tuiles à parcourir.
    * @param {{x:number,z:number}} here Position locale de l'observateur.
-   * @param {Object} frame  Repère local de la bulle.
+   * @param {Object} frame  Repère de la scène.
    * @param {Object} [options]
    * @param {Object|null} [options.urban] `UrbanMask` : le sol revêtu de la
    *        ville. Absent, aucune passe de revêtement — c'est le comportement de
@@ -1355,7 +1355,7 @@ export class GroundClassMap {
           }
 
           // La culture, tirée ici et nulle part ailleurs, ancrée au sol
-          // (centre de la parcelle) pour que la bulle qui repasse la retrouve.
+          // (centre de la parcelle) pour que un second passage la retrouve.
           const crop =
             kind === 'farmland' && counted > 0
               ? cropId(

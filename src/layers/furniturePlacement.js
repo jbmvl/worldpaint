@@ -510,7 +510,7 @@ export function scatterFurnitureFor(properties = {}, { crop = null, look = null,
   // La densité a été relevée de 1,1 à 2,4 bêtes à l'hectare — au-dessus du
   // chargement réel d'une prairie laitière, et c'est voulu : les bêtes sont
   // groupées (`clusterInRing`), donc un pré n'en montre qu'une poignée au
-  // même endroit, et la bulle n'en offre que 700 mètres. À 1,1, un bocage
+  // même endroit, et la scène n'en offre que 700 mètres. À 1,1, un bocage
   // entier ne portait qu'une trentaine de bêtes réparties sur une centaine de
   // parcelles : la moitié des prés étaient vides.
   if (klass === 'grass' || subclass === 'meadow' || subclass === 'grassland') {

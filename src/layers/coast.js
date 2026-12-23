@@ -48,8 +48,8 @@ export function seaDistance(rings, here) {
  * Distance de l'observateur à la mer relevée dans les tuiles.
  *
  * @param {Object} source Source vectorielle (`forEachFeature`).
- * @param {Array} tiles Tuiles couvrant la bulle.
- * @param {Object} frame Repère de la bulle.
+ * @param {Array} tiles Tuiles lues.
+ * @param {Object} frame Repère de la scène.
  * @param {{x:number,z:number}} here Position locale de l'observateur.
  * @returns {number} Mètres, `Infinity` sans mer dans les tuiles.
  */
@@ -62,7 +62,7 @@ export function seaDistanceAt(source, tiles, frame, here) {
  *
  * @param {Object} source Source vectorielle (`forEachFeature`).
  * @param {Array} tiles
- * @param {Object} frame Repère de la bulle.
+ * @param {Object} frame Repère de la scène.
  */
 export function seaRingsIn(source, tiles, frame) {
   const { origin, scale, zoom } = frame;
@@ -108,7 +108,7 @@ export function nearSea(rings, reach) {
       const a = ring[l], b = ring[k];
       const i0 = Math.floor(Math.min(a.x, b.x) / reach), i1 = Math.floor(Math.max(a.x, b.x) / reach);
       const j0 = Math.floor(Math.min(a.z, b.z) / reach), j1 = Math.floor(Math.max(a.z, b.z) / reach);
-      // Un côté de tuile en pleine mer traverse la bulle d'un trait : on le
+      // Un côté de tuile en pleine mer traverse la scène d’un trait : on le
       // range quand même, il est en mer et ne rapproche rien du rivage.
       if ((i1 - i0 + 1) * (j1 - j0 + 1) > 4096) continue;
       for (let i = i0; i <= i1; i++) {

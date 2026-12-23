@@ -18,7 +18,7 @@
  * maille. Ce n'est plus la couleur d'un objet mais celle du sol — en ville le
  * revêtement va de la chaussée aux façades (`groundClassMap`, couverture
  * `pavement`) —, et le sol est peint par un shader qui n'a qu'un albédo par
- * couverture pour toute la bulle. Un tirage sur la maille s'y lirait comme une
+ * couverture pour toute la scène. Un tirage sur la maille s'y lirait comme une
  * frontière de 1400 mètres au milieu de la ville.
  */
 

@@ -75,32 +75,32 @@ aiguilles là où plusieurs se suivent.
 
 ## Le relief lointain
 
-Au-delà de la bulle (1,3 km), `terrain/farRelief` pose une nappe de quinze
+Au-delà du terrain maillé (1,3 km), `terrain/farRelief` pose une nappe de quinze
 tuiles de côté — 6,5 km de rayon — lue dans un MNT seize fois plus grossier,
 à 54 m de maille. Chaque sommet y porte une **matière** (`terrain/farCover`) :
 celle de l'occupation du sol des tuiles vectorielles au zoom du MNT lointain
 (`landuse`, `landcover`, l'eau), sinon celle que le pays met là où la carte se
-tait, par les règles de la bulle — bois planté sous 2 000 m pour une matrice
+tait, par les règles du sol proche — bois planté sous 2 000 m pour une matrice
 boisée, matière de pente d'un versant raide. Un triangle prend en aplat la
 matière d'un de ses sommets, dans la couleur que le matériau du terrain lui
 donne vue de loin, couvert compris ; une facette plus raide que le seuil de
-roche de la bulle vire à la roche. Ni route ni arbre : la perspective
-aérienne bleuit le tout. La **mer** et les lacs y prennent l'eau du sol de la
-bulle (albédo et reflet du ciel, sans rides ni éclat) : la mer là où le MNT
+roche du sol proche vire à la roche. Ni route ni arbre : la perspective
+aérienne bleuit le tout. La **mer** et les lacs y prennent leur eau de la
+même façon (albédo et reflet du ciel, sans rides ni éclat) : la mer là où le MNT
 est à zéro ou dessous, la côte coupée au milieu des mailles.
 
 Elle ne se monte que **là où il y a du relief à voir** : l'amplitude des
 altitudes lues sous la nappe doit dépasser 200 m (`FAR_RELIEF_MIN_M`). Entre
-200 et 500 m, le brouillard s'écarte en proportion, du bord de la bulle au
+200 et 500 m, le brouillard s'écarte en proportion, du bord du terrain au
 bord de la nappe ; en plaine il ne bouge pas, et rien n'est maillé. Une
 application qui fixe `sky.fogRadius` garde son brouillard. Les tuiles
 vectorielles du lointain (une à quatre) ne se chargent que si la nappe se
 monte.
 
-La nappe est trouée sous les tuiles maillées de la bulle. À son bord elle
+La nappe est trouée sous les tuiles de terrain maillées. À son bord elle
 prend la cote du terrain affiché, trois mètres dessous, puis plonge d'une
-maille sous la bulle : le raccord est fermé, pas cousu, et une arête de la
-bulle peut dépasser de la nappe de quelques mètres.
+maille sous elles : le raccord est fermé, pas cousu, et une arête du
+terrain peut dépasser de la nappe de quelques mètres.
 
 `createWorld({ view: { farBlockSize } })` règle son côté, zéro la retire. Elle
 n'est à l'image que sans portée (`reach`, `setReach`).
@@ -280,7 +280,7 @@ d'un bloc, donc ses appels de dessin, quel que soit le nombre d'essences du
 pays. Hors de tout pays, les essences sont celles de `DEFAULT_TREE_SPECIES`
 (chêne, hêtre, pin sylvestre, bouleau).
 
-Le pays vaut pour toute la bulle, qui en montagne va du fond de vallée au haut
+Le pays vaut pour toute la scène, qui en montagne va du fond de vallée au haut
 du versant. Chaque essence a donc un **plafond d'altitude** (`ceilingM` dans
 `TREE_SPECIES`) : au-dessus, lu au centre du bosquet dans le MNT, à ±150 m près
 selon le bosquet, elle ne le domine plus, et les autres se partagent sa part
@@ -1041,7 +1041,7 @@ ordinaire : chevaux gris et taureaux noirs en Camargue (robes `camargueHorse`,
 `camargueBull`).
 
 Le plafond est celui de toute la faune (`FURNITURE_LIMITS.fauna`, **partagé**) :
-sur une bulle très riche en lande, un groupe de plus peut évincer une vache de
+sur une dalle très riche en lande, un groupe de plus peut évincer une vache de
 pré clos posée par ailleurs. La portée choisie (400 m) et la densité basse
 (0,06/ha) rendent ce cas rare en pratique, sans budget séparé pour l'exclure.
 
@@ -1206,8 +1206,8 @@ d'acier, plus sommaire, hors agglomération.
 | poussière de tracteur | 16 bouffées par tracteur animé | levée à l'arrière, monte à 0,3 m/s, dérive au vent à 0,9 m/s, s'étale de 1,6 à 11 m en 9 s |
 
 Les bêtes, les tracteurs, les trains et les spectateurs sont les seules choses posées au sol
-qui bougent d'une image à l'autre ; tout le reste du décor est reconstruit tous les 250 m
-et immobile entre deux reconstructions. Un tracteur n'est pas une bête
+qui bougent d'une image à l'autre ; tout le reste du décor est posé par dalles
+et immobile tant que sa dalle vit. Un tracteur n'est pas une bête
 (`tractorLayer`, pas `faunaLayer`) : rien en lui n'est articulé, il ne fait
 qu'un aller-retour entre deux points composés une fois par
 `furniture/parcels.placeTractor`, sur un champ en labour (`plough`), 12 % du
@@ -1216,10 +1216,10 @@ partie de là où était le tracteur il y a `a` secondes.
 
 Un **train** (`trainLayer`) parcourt les voies que `railwayLayer` publie :
 tronçons `rail` recousus par-delà les bords de tuile, hors tunnel et hors voie
-de service (garage, faisceau, embranchement). Il naît à chaque reconstruction
-de la voie ferrée sur une voie proche qui n'en porte pas (`TRAIN_SPAWN_CHANCE`
-règle la part des voies qui en reçoivent un), et suit sa propre route : à
-chaque reconstruction il reprend devant lui la voie neuve qui passe sous sa
+de service (garage, faisceau, embranchement). Il naît, quand une dalle se
+pose, sur une voie proche qui n'en porte pas (`TRAIN_SPAWN_CHANCE`
+règle la part des voies qui en reçoivent un), et suit sa propre route : quand
+les dalles changent il reprend devant lui la voie neuve qui passe sous sa
 tête, et au bout d'une voie il enchaîne sur celle qui la prolonge. Il ne
 disparaît qu'au vrai bout de la voie chargée — entrée de tunnel, bord des
 tuiles — ou loin de l'observateur. Ses trois phares avant restent allumés
@@ -1284,30 +1284,26 @@ bougé tout seul » :
 
 | Ce qui est refait | Tous les |
 | --- | --- |
-| tout ce qui vient du vectoriel : carte du sol, falaises, chaussées, ponts, rails, bâti, voirie, jardins, mobilier, bêtes, tracteurs, arbres | 250 m (`DECOR_STEP_M`), d'un bloc ; moins en ville, voir plus bas |
+| falaises, chaussées, ponts, rails, bâti, voirie, jardins, mobilier, bêtes, tracteurs | jamais : par dalle, à l'entrée dans sa portée |
+| arbres | jamais : par tuile, au même moment |
+| carte du sol, cultures connues, repères lointains | 250 m (`DECOR_STEP_M`) ; moins en ville, voir plus bas |
 | éclaircie du sous-bois au-delà de 150 m | 8 m |
 | cultures, semées autour de l'observateur | 10 m |
 | oiseaux, montgolfières, fumée de cheminée, chauves-souris, étourneaux, hirondelles, pluie, vent | chaque image |
 | lucioles, semées autour de l'observateur | 4 m |
 
-Le décor se refait toutes couches ensemble, jamais une seule : quand
-l'observateur s'est éloigné de 250 m du dernier point de reconstruction, quand
-la région, le repère ou la surface affichée du terrain ont changé, ou quand
-des tuiles nouvelles sont arrivées (`core/decorReach.js`). Chaque couche
-construit son détail sur au moins 800 m autour de ce point, et aucun plafond
-n'y retire rien en deçà ; la carte du sol est calée sur une grille de texels
-fixe dans le monde. Une reconstruction redonne donc, à moins de 500 m de l'observateur, ce
-qui y était déjà peint. Le banc `placeLab.walk()` le mesure.
+Une dalle se fabrique quand elle entre dans la portée, et se rend quand elle en
+sort de plus de 120 m. Elle ne se refait que si la région ou le repère a
+changé, ou si une de ses tuiles, qui manquait, est arrivée. La carte du sol est
+calée sur une grille de texels fixe dans le monde : la redessiner ailleurs
+repeint la même chose. Voir `docs/dalles.md`.
 
-En ville, le détail se resserre. Avant chaque reconstruction, les murs bâtis
-sont comptés par couronne de 50 m autour de l'observateur ; le rayon de toutes
-les couches (bâti, voirie, chaussées, jardins, mobilier) s'arrête là où leur
-cumul dépasse 60 km (`DETAIL_WALL_BUDGET_M`), jamais sous 300 m. Au-delà, rien
-n'est posé : il reste le relief, la carte du sol et les arbres. Les trois
-distances gardent leurs proportions — pour un rayon de 400 m, la relève a lieu
-tous les 117 m et rien ne se repeint à moins de 233 m. Un village n'atteint pas
-le budget et garde toute sa portée. `createWorld({ detail: { budget } })` le
-règle, `Infinity` le retire.
+En ville, le détail se resserre. Les murs bâtis sont comptés par couronne de
+50 m autour de l'observateur ; le rayon des dalles détaillées s'arrête là où
+leur cumul dépasse 60 km (`DETAIL_WALL_BUDGET_M`), jamais sous 300 m. Au-delà,
+il reste le bâti en masse, le relief, la carte du sol et les arbres. Un village
+n'atteint pas le budget et garde toute sa portée.
+`createWorld({ detail: { budget } })` le règle, `Infinity` le retire.
 
 ## Les limites connues
 
@@ -1379,9 +1375,9 @@ agricole, avant toute couleur.
 l'attribut qui dit qu'un tronçon de route passe au-dessus ou au-dessous du
 terrain. C'est lui qui décide qu'on construit un pont ou une voûte de tunnel.
 
-**Bulle** — la portion de monde chargée et affichée autour de l'observateur.
-Elle a un rayon fini, elle suit l'observateur, et tout le décor est reconstruit
-quand elle se déplace assez.
+**Dalle** — un carré de sol permanent d'environ 425 m, avec tout ce qui est
+posé dessus. Son contenu ne dépend pas de l'observateur, qui décide seulement
+lesquelles vivent. Voir `docs/dalles.md`.
 
 **Canopée / strate basse / sous-bois** — les étages d'un bois. La canopée est le
 couvert des grands arbres, la strate basse ce qui pousse au sol (herbe,
@@ -1426,7 +1422,7 @@ l'air, du revêtement urbain et du troupeau.
 **Graine / tirage** — un nombre pseudo-aléatoire *reproductible*, calculé à
 partir d'une position au sol arrondie à 50 cm. C'est ce qui fait qu'un objet
 « tiré au hasard » retombe toujours au même endroit avec la même apparence :
-sans ça, chaque reconstruction redistribuerait tout le décor.
+sans ça, une dalle rebâtie redistribuerait tout son décor.
 
 **Instance** — une même forme dessinée des milliers de fois avec une position,
 une taille et une teinte différentes, en un seul ordre donné à la carte

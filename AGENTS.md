@@ -55,6 +55,8 @@ avec `grep` si un test nomme ce que tu modifies.
 - `docs/regions.md` — les régions naturelles : comment le lieu décide du
   contenu, le dossier d'un pays, le vocabulaire fermé, et comment poser une
   ancre.
+- `docs/dalles.md` — les carrés de sol permanents dont le décor est fait, le
+  couloir, le disque, et ce qu'une application doit savoir.
 - `src/layers/AGENTS.md` et `src/terrain/AGENTS.md` — la carte fine de ces deux
   répertoires, et ce qu'il ne faut pas ajouter aux gros fichiers qui y vivent.
 
@@ -76,8 +78,9 @@ RAW DATA → INTERPRÉTATION → COMPOSITION → GÉNÉRATION → THREE.JS
 - **génération** — fabriquer la géométrie : `layers/ribbonGeometry.js`,
   `layers/hedgeGeometry.js`, `layers/facetJitter.js` (le grain low poly du
   mobilier balayé), `layers/furnitureKit.js`, `models/`.
-- **orchestration** — `worldComposer.js`, et lui seul, dit l'ordre de
-  construction et qui lit quoi.
+- **orchestration** — `worldComposer.js` dit quelles dalles vivent et laquelle
+  passe d'abord ; `dalleComposer.js`, et lui seul, dit l'ordre de construction
+  d'une dalle et qui lit quoi.
 
 La séparation est une **direction**, pas un état acquis : beaucoup de code
 décide encore et dessine dans la même fonction. On ne la force pas au passage ;
@@ -89,7 +92,10 @@ maillage.
 | Ce qu'on veut changer | Où aller |
 | --- | --- |
 | une couleur, une silhouette, une palette | `themes/default.js` — jamais une couche |
-| l'ordre de construction, une dépendance entre couches | `worldComposer.js` |
+| l'ordre de construction, une dépendance entre couches | `dalleComposer.js` |
+| quelles dalles vivent, le couloir, l'ordre d'urgence | `worldComposer.js`, `core/dalles.js` |
+| ce qui se coupe au bord d'une dalle | `core/clipRect.js` |
+| les dalles gardées sur le disque | `dalleArchive.js`, `core/graphCodec.js`, `core/dalleStore.js` |
 | du mobilier (bord de route, parcelle, carrefour, repère) | `layers/furniture/` — voir `src/layers/AGENTS.md` |
 | une forme du catalogue de mobilier | `layers/furnitureKit.js` |
 | ce qui est posé et combien (listes, plafonds) | `layers/furniture/catalog.js` |

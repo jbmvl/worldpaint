@@ -163,7 +163,7 @@ const WATER_ALBEDO = [0.02, 0.045, 0.06];
 const FALLBACK_ALBEDO = [0.18, 0.17, 0.15];
 
 
-/** Fabrique du matériau de terrain. Un seul matériau pour toute la bulle. */
+/** Fabrique du matériau de terrain. Un seul matériau pour toute la scène. */
 /**
  * La culture dont l'inter-rang se peint de près (`cropNear`) et sa couleur.
  * Une seule à la fois : le sol tient dans le plafond d'uniformes des GPU
@@ -371,7 +371,7 @@ export class TerrainMaterialFactory {
 
   get grainUniforms() { return this._uniforms; }
 
-  /** Le repère de la bulle : il ancre au monde les bruits du sol et la limite des neiges. */
+  /** Le repère de la scène : il ancre au monde les bruits du sol et la limite des neiges. */
   setFrame(frame) {
     this._frame = frame;
     this._snowOrigin = frame ? snowOrigin(frame) : null;
