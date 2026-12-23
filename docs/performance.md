@@ -84,7 +84,7 @@ chaque pas de 250 m de l'observateur ou à l'arrivée de données nouvelles
 de murs bâtis (60 km) et le pas de relève se resserre avec lui : le coût d'une
 reconstruction suit la densité du lieu, pas sa seule étendue. Une tentative de téléchargement sans nouvelle donnée
 ne relance pas la génération. Le compositeur cède après un
-budget CPU de 8 ms, entre couches et entre étapes des routes, bâtiments et
+budget CPU de 8 ms, entre couches et entre étapes des routes, bâtiments, jardins et
 familles de mobilier. Une vue entière à rebâtir (`refresh({ force: true })`,
 changement de portée) suit ce que l'image laisse libre, entre 8 et 12 ms
 (`ImageRoom`) ; un recentrage garde 8 ms, car une image manquée s'y voit plus
