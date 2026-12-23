@@ -228,6 +228,26 @@ pendant ce temps. C'est la portée du monde, la même option qu'une scène figé
 ainsi à 300 m. Les dalles déjà posées restent : rien n'est bâti deux fois, et
 le résultat est le même que d'un trait.
 
+### Bâtir une dalle, la relire
+
+Une dalle se compose sur son carré élargi de 300 m, soit près de six fois sa
+surface, pour que ses bords tombent juste avec ceux de sa voisine sans la lire :
+à 200 m de marge, une couture s'écarte déjà de 0,4 m. C'est le prix d'une
+première visite. Une dalle gardée sur le disque se relit sans rien recomposer.
+
+Banc de quatre cœurs, sans GPU, trois lieux à la fois : les durées se comparent
+entre colonnes, pas avec celles d'une machine de jeu.
+
+| | première image, bâtie | relue | scène complète, bâtie | relue |
+| --- | --- | --- | --- | --- |
+| Lyon | 7 490 ms | 2 440 ms | 23 022 ms | 8 744 ms |
+| Saint-Gervais | 4 166 ms | 1 485 ms | 34 005 ms | 8 568 ms |
+| Montreuil-Bellay | 4 889 ms | 2 025 ms | 23 227 ms | 7 720 ms |
+
+Sur le disque, 10, 26 et 15 dalles y prennent 42,5, 62,2 et 68,3 Mo. Dans un
+vignoble, les rangs de vigne font l'essentiel de la géométrie. Une part de la
+scène complète est de l'attente voulue entre deux images, pour ne pas saccader.
+
 ### Ce qui pèse sur un téléphone
 
 - **Le GPU.** Une campagne compte plus de quatre millions de triangles, dont

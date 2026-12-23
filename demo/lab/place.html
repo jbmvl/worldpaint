@@ -74,12 +74,14 @@ const world = createWorld({
 });
 
 await world.setCenter(place.lng, place.lat);
-// Comme la démo image après image : la bulle reprend ses mailles une par une,
+/** Le lieu dans la scène, dont l'origine est ailleurs. */
+const home = world.frame.toLocal(place.lng, place.lat);
+// Comme la démo image après image : le terrain reprend ses mailles une par une,
 // et le décor se refait quand la surface a changé. On pompe jusqu'au calme.
 async function settle() {
   for (let pass = 0; pass < 6; pass++) {
     await world.refresh(place.lng, place.lat, { force: pass === 0 });
-    for (let frame = 0; frame < 400; frame++) world.advance(1 / 30, { x: 0, y: 0, z: 0 });
+    for (let frame = 0; frame < 400; frame++) world.advance(1 / 30, { x: home.x, y: 0, z: home.z });
   }
   // Le relief lointain se recale hors image, et le brouillard le suit ensuite.
   const far = world.composer.far;
@@ -87,11 +89,11 @@ async function settle() {
     far.sync();
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  for (let frame = 0; frame < 20; frame++) world.advance(1, { x: 0, y: 0, z: 0 });
+  for (let frame = 0; frame < 20; frame++) world.advance(1, { x: home.x, y: 0, z: home.z });
 }
 await settle();
 
-const state = { x: 0, z: 0, yawDeg: 225, pitchDeg: 28, distance: 80, hour: 15, height: null, date: '06-21', fov: 55 };
+const state = { x: home.x, z: home.z, yawDeg: 225, pitchDeg: 28, distance: 80, hour: 15, height: null, date: '06-21', fov: 55 };
 
 function render() {
   const { x, z, yawDeg, pitchDeg, distance, height } = state;
@@ -155,7 +157,7 @@ function views() {
   return [readView(THREE, renderer, scene, eye, walkTarget), readView(THREE, renderer, scene, high, walkTarget)];
 }
 
-/** Vide les files de la bulle et des semis ; rend la plus longue image et le nombre d'images. */
+/** Vide les files de la scène et des semis ; rend la plus longue image et le nombre d'images. */
 function pump(at) {
   const composer = world.composer;
   let worst = 0, frames = 0;
@@ -250,7 +252,8 @@ window.placeLab = {
   },
   walk,
   roads: () => auditRoads(world.composer),
-  slopeSpots: () => slopeSpots(world),
+  slopeSpots: () => slopeSpots(world, home),
+  home,
   state,
   world,
   place,

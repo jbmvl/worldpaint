@@ -24,15 +24,16 @@ try{
   await page.goto(`http://localhost:${port}/demo/lab/performance.html?lieu=${encodeURIComponent(place)}${scenario==='etendu'?'&budget=0':''}`);
   await page.waitForFunction(()=>window.performanceLabReady,null,{timeout:600000});
   const result=await page.evaluate(async scenario=>{
-    const {world,report,cold,place,renderer}=window.performanceLab;
+    const {world,report,cold,place,renderer,home}=window.performanceLab;
     const warm=[];console.log('[banc] démarrage terminé',cold.elapsedMs);
-    for(let i=0;i<(scenario==='etendu'?3:5);i++)warm.push(await report.capture(`reconstruction ${i+1}`,async()=>{const ok=await world.refresh(place.lng,place.lat,{force:true});if(!ok)throw Error('Reconstruction incomplète');return report.settle({x:0,z:0});}));
+    for(let i=0;i<(scenario==='etendu'?3:5);i++)warm.push(await report.capture(`reconstruction ${i+1}`,async()=>{const ok=await world.refresh(place.lng,place.lat,{force:true});if(!ok)throw Error('Reconstruction incomplète');return report.settle(home);}));
     console.log('[banc] reconstructions terminées');
     const gl=renderer.getContext();const ext=gl.getExtension('WEBGL_debug_renderer_info');
     return {place,userAgent:navigator.userAgent,webgl:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):null,cold,warm};
   },scenario);
   result.scenario=scenario;result.date=new Date().toISOString();result.views=[];result.moves=[];
-  const positions=[{label:'Presqu’île',x:0,z:0},{label:'Fourvière',x:-850,z:150},{label:'Croix-Rousse',x:0,z:-1150},{label:'Rhône',x:700,z:0}];
+  const home=await page.evaluate(()=>window.performanceLab.home);const rhone={x:home.x+700,z:home.z};
+  const positions=[{label:'Presqu’île',x:0,z:0},{label:'Fourvière',x:-850,z:150},{label:'Croix-Rousse',x:0,z:-1150},{label:'Rhône',x:700,z:0}].map(p=>({...p,x:home.x+p.x,z:home.z+p.z}));
   for(const [i,p]of positions.entries()){
     console.log('[banc]',p.label);
     const mesure=await page.evaluate(async p=>{
@@ -45,8 +46,8 @@ try{
     writeFileSync(resolve(out,'mesures.json'),JSON.stringify(result,null,2)+'\n');
     await page.screenshot({timeout:120000,path:resolve(out,`vue-${i}.png`)});
   }
-  result.frame=await page.evaluate(async()=>{const {world,report}=window.performanceLab;return report.capture('120 images CPU, Rhône',()=>{for(let i=0;i<120;i++){world.advance(1/60,{x:700,y:world.composer.groundElevationAt(700,0)+2,z:0});report.view({x:700,z:0,distance:250,pitchDeg:15,draw:false});}});});
-  await page.evaluate(()=>window.performanceLab.report.view({x:700,z:0,distance:250,pitchDeg:15}));
+  result.frame=await page.evaluate(async at=>{const {world,report}=window.performanceLab;return report.capture('120 images CPU, Rhône',()=>{for(let i=0;i<120;i++){world.advance(1/60,{...at,y:world.composer.groundElevationAt(at.x,at.z)+2});report.view({...at,distance:250,pitchDeg:15,draw:false});}});},rhone);
+  await page.evaluate(at=>window.performanceLab.report.view({...at,distance:250,pitchDeg:15}),rhone);
   await page.screenshot({timeout:120000,path:resolve(out,'rue.png')});
   result.machine={platform:os.platform(),arch:os.arch(),cpu:os.cpus()[0].model,cores:os.cpus().length,ramBytes:os.totalmem(),node:process.version};result.errors=errors;result.missing=missing;
   writeFileSync(resolve(out,'mesures.json'),JSON.stringify(result,null,2)+'\n');

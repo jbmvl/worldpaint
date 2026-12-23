@@ -1,7 +1,7 @@
 /*
  * slopeSpots — chaque endroit d'un lieu rejoué où la chaussée au sol est trop
  * raide ou casse sa pente, avec ce qui l'entoure : ouvrage, carrefour, bout
- * libre, remblai, voie à étage, relief lui-même raide, bord de la bulle.
+ * libre, remblai, voie à étage, relief lui-même raide, bord de la scène.
  * Lu par `placeLab.slopeSpots()` et `scripts/slope-bench.mjs`, pour trouver les
  * familles de cas plutôt que les lieux.
  *
@@ -48,7 +48,8 @@ function rowsNear(segment, distance, m) {
   return rows;
 }
 
-export function slopeSpots(world) {
+/** @param {{x: number, z: number}} centre Le lieu, dans la scène. */
+export function slopeSpots(world, centre) {
   const composer = world.composer;
   const bubble = composer.bubble;
   const scale = bubble.verticalScale;
@@ -58,8 +59,6 @@ export function slopeSpots(world) {
   const nearJunction = (segment, d) =>
     areas.some((area) => (area.mouths ?? []).some((m) => m.segment === segment && Math.abs(m.distance - d) < NEAR_M));
   const radius = bubble.radiusMeters;
-  // Le banc centre le lieu sur l'origine du repère local.
-  const centre = { x: 0, z: 0 };
   const spots = [];
 
   for (const segment of composer.roads.roadSegments) {

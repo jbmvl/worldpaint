@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * frame-bench — ce que coûte une image d'un lieu enregistré, bulle montée et
+ * frame-bench — ce que coûte une image d'un lieu enregistré, scène montée et
  * immobile, vue d'une caméra de poursuite (`demo/lab/frame.html`). Sur le GPU
  * de la machine : le temps rendu est celui d'une image, file GPU vidée.
  *

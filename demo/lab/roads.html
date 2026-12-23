@@ -262,6 +262,9 @@ const bubble = new TerrainBubble({
   blockSize: DEFAULT_VIEW.blockSize,
   segmentsByRing: DEFAULT_VIEW.segmentsByRing,
 });
+// Les scènes sont dessinées autour de (0, 0) : le repère part du lieu, pas du treillis du moteur.
+bubble.frame = frame;
+bubble.materials.setFrame(frame);
 await bubble.setCenter(LNG, LAT);
 const here = { x: 0, z: 0 };
 // Une tuile par appel, comme le compositeur image après image : on vide la file.

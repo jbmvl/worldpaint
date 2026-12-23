@@ -16,7 +16,7 @@
  *   node scripts/capture-place.mjs lyon --lointain-seul   // ajoute les seules tuiles vectorielles du lointain
  *
  * Couvre `--tuiles` tuiles de zoom 14 autour du point (défaut 1, soit 3×3) :
- * au moins ce que la bulle de la démo charge autour du point de départ. Le MNT
+ * au moins ce que la scène de la démo charge autour du point de départ. Le MNT
  * du relief lointain est enregistré avec, à son zoom, sur toute la nappe, et
  * les tuiles vectorielles de ce même zoom, dont il lit l'occupation du sol.
  */
@@ -100,7 +100,7 @@ async function capture(kind, template, extension, list = tiles, zoom = ZOOM) {
 const manifest = saved ?? { name, label, lng, lat, zoom: ZOOM, tiles: tiles.length };
 
 // Le relief lointain lit un MNT plus grossier (`farRelief.js`), sur toute sa
-// nappe : les tuiles de ce zoom qui couvrent `farBlockSize` tuiles de la bulle.
+// nappe : les tuiles de ce zoom qui couvrent `farBlockSize` tuiles de la scène.
 const VIEW_ZOOM = 15;
 const FAR_ZOOM = VIEW_ZOOM - 5;
 const FAR_BLOCK = 31;
@@ -131,7 +131,7 @@ const DEM_SOURCES = [
   },
 ];
 if (farOnly) {
-  // Rien d'autre : le MNT et les tuiles de la bulle restent ceux enregistrés.
+  // Rien d'autre : le MNT et les tuiles de la scène restent ceux enregistrés.
 } else if (demOnly) {
   delete manifest.elevation;
   rmSync(join(root, 'dem'), { recursive: true, force: true });

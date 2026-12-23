@@ -152,7 +152,7 @@ for (const v of views) {
   }
   // Le 15 du mois de la prise de vue réelle, sinon `--date`. 64° vertical sur 960×600 : 90° horizontal.
   const day = v.prise ? `${v.prise.split('-')[1]}-15` : date;
-  const shot = [{ x: 0, z: 0, yawDeg: v.cap, pitchDeg: pitch, height, date: day, hour, fov: 64 }];
+  const shot = [{ yawDeg: v.cap, pitchDeg: pitch, height, date: day, hour, fov: 64 }];
   const dir = join(outDir, v.lieu);
   // La saison de la prise de vue réelle : l'automne de septembre à novembre, l'été sinon.
   const theme = v.prise ? ([9, 10, 11].includes(Number(v.prise.split('-')[1])) ? 'automne' : '') : season;

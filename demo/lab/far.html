@@ -20,7 +20,7 @@
 <script type="module">
 /*
  * Banc du relief lointain — `createWorld` sur un relief calculé, sans tuiles
- * vectorielles : la bulle nue, la nappe lointaine (`farRelief.js`) et le
+ * vectorielles : la scène nue, la nappe lointaine (`farRelief.js`) et le
  * brouillard qui la suit.
  *
  *   await farLab.set({ relief: 'montagne', yawDeg: 40, pitchDeg: 4, height: 30 })
@@ -36,7 +36,7 @@
  * 'collines' (350 m), 'plaine' (40 m) ou 'ventoux' (un sommet de 1 910 m à
  * 11,7 km à l'est d'un piémont à 340 m). `yawDeg` est le cap du regard
  * (0 = nord), `pitchDeg` la plongée, `height` la hauteur de l'œil au-dessus du sol ;
- * `dx`, `dz` écartent l'œil de l'observateur sans déplacer la bulle, pour aller
+ * `dx`, `dz` écartent l'œil de l'observateur sans déplacer la scène, pour aller
  * voir son bord.
  */
 import * as THREE from 'three';

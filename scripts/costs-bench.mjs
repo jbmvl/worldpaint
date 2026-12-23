@@ -144,7 +144,7 @@ try {
       peak = 0;
       const mount = await page.evaluate(() => window.costsLab.mount());
       mount.pssPeakBytes = peak;
-      console.error(`  première image ${Math.round(mount.totalMs)} ms (mountAt ${Math.round(mount.mountMs)} ms), bulle complète ${Math.round(mount.fullMs ?? mount.totalMs)} ms`);
+      console.error(`  première image ${Math.round(mount.totalMs)} ms (mountAt ${Math.round(mount.mountMs)} ms), scène complète ${Math.round(mount.fullMs ?? mount.totalMs)} ms`);
       mount.heapRetainedBytes = await heapAfterGc();
       mount.pssBytes = pss(pid);
       let move = null;
@@ -197,7 +197,7 @@ return {
     mountAtMs: Math.round(pick((p) => p.mount.mountMs)),
     filesMs: Math.round(pick((p) => p.mount.queuesMs)),
     premiereImageMs: Math.round(pick((p) => p.mount.firstFrameMs)),
-    bulleCompleteMs: Math.round(pick((p) => p.mount.fullMs ?? p.mount.totalMs)),
+    sceneCompleteMs: Math.round(pick((p) => p.mount.fullMs ?? p.mount.totalMs)),
     elargissementImageP95Ms: ms(pick((p) => p.mount.widen?.p95)),
     elargissementImagesPlusDe50Ms: pick((p) => p.mount.widen?.over50),
     passesMs: passes.map((p) => Math.round(p.mount.totalMs)),
@@ -240,7 +240,7 @@ async function compare(beforeRoot) {
     ['RAM', 'géométrie (Mo)', (s) => s.ram.geometrieMo],
     ['génération', 'première image (ms)', (s) => s.generation.totalMs],
     ['génération', 'mountAt (ms)', (s) => s.generation.mountAtMs],
-    ['génération', 'bulle complète (ms)', (s) => s.generation.bulleCompleteMs],
+    ['génération', 'scène complète (ms)', (s) => s.generation.sceneCompleteMs],
     ['fluidité', 'trajet p95 (ms)', (s) => s.fluidite.trajet.imageP95Ms],
     ['fluidité', 'trajet p99 (ms)', (s) => s.fluidite.trajet.imageP99Ms],
     ['fluidité', 'trajet max (ms)', (s) => s.fluidite.trajet.imageMaxMs],

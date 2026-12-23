@@ -54,6 +54,7 @@ try {
   await page.waitForFunction(() => window.placeLabReady === true, null, { timeout: 300000 });
   const plan = await page.evaluate(({ worst, chosen }) => {
     const spots = placeLab.slopeSpots().sort((a, b) => Math.abs(b.pente) - Math.abs(a.pente));
+    const { home } = placeLab;
     // Cap de la chaussée au plus près de l'endroit : le coureur regarde dans l'axe.
     const heading = (x, z) => {
       let best = null;
@@ -76,8 +77,8 @@ try {
     }
     // Le point tiré est sur une chaussée : on y regarde aussi depuis la selle.
     const out = chosen.length ? [] : [
-      { titre: 'ensemble', reglage: { x: 0, z: 0, yawDeg: 200, pitchDeg: 38, distance: 700 } },
-      { titre: 'départ', reglage: { x: 0, z: 0, yawDeg: heading(0, 0), pitchDeg: 10, distance: 15 } },
+      { titre: 'ensemble', reglage: { ...home, yawDeg: 200, pitchDeg: 38, distance: 700 } },
+      { titre: 'départ', reglage: { ...home, yawDeg: heading(home.x, home.z), pitchDeg: 10, distance: 15 } },
     ];
     for (const s of picked) {
       const yaw = heading(s.x, s.z);

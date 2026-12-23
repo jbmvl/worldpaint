@@ -26,8 +26,10 @@ const world=createWorld({THREE,scene,detail,sky:{Sky}, elevation:{zoom:place.ele
 const constructionMs=performance.now()-start;
 const report=installReport(world,renderer,scene,camera,place);
 window.performanceLab={world,renderer,scene,camera,place,report};
-const cold=await report.capture('démarrage', async()=>{await world.setCenter(place.lng,place.lat);await world.refresh(place.lng,place.lat);await report.settle({x:0,z:0});});
+let home;
+const cold=await report.capture('démarrage', async()=>{await world.setCenter(place.lng,place.lat);await world.refresh(place.lng,place.lat);home=world.frame.toLocal(place.lng,place.lat);await report.settle(home);});
+window.performanceLab.home=home;
 window.performanceLab.cold={constructionMs,...cold};
-report.view({x:0,z:0,distance:1800,pitchDeg:38,yawDeg:270});
+report.view({...home,distance:1800,pitchDeg:38,yawDeg:270});
 window.performanceLabReady=true;
 </script></html>

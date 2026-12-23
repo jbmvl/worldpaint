@@ -247,11 +247,11 @@ const applyReach = () => {
 reachToggle.addEventListener('change', applyReach);
 reachInput.addEventListener('change', () => reachToggle.checked && applyReach());
 
-/** Vrai pendant un montage : le recentrage périodique ne doit pas déplacer la bulle sous lui. */
+/** Vrai pendant un montage : le recentrage périodique ne doit pas déplacer la scène sous lui. */
 let mounting = false;
-/** Portée du premier montage, avant que le reste de la bulle ne se bâtisse. */
+/** Portée du premier montage, avant que le reste de la scène ne se bâtisse. */
 const NEAR_M = 300;
-/** L'élargissement en cours après un montage, `null` une fois la bulle complète. */
+/** L'élargissement en cours après un montage, `null` une fois la scène complète. */
 let widening = null;
 /** Tranche de génération du premier montage : aucune image n'est dessinée avant lui. */
 const BOOT_BUDGET_MS = 50;
@@ -284,7 +284,7 @@ async function mountScene(lng, lat, { budgetMs } = {}) {
   mounting = true;
   const precompile = precompileWhileBuilding();
   try {
-    // Le proche d'abord, pour rendre la main vite ; le reste de la bulle se
+    // Le proche d'abord, pour rendre la main vite ; le reste de la scène se
     // bâtit ensuite pendant qu'on rend. Une scène figée n'en a pas besoin.
     if (REACH_M === null) world.setReach(NEAR_M);
     await world.mountAt(lng, lat, { budgetMs });
@@ -302,17 +302,17 @@ async function mountScene(lng, lat, { budgetMs } = {}) {
       widening = null;
       const t2 = performance.now();
       mountStats.textContent += `\nBulle complète : ${(t2 - t0).toFixed(0)} ms`;
-      console.info(`[worldpaint demo] bulle complète ${(t2 - t0).toFixed(0)} ms`);
+      console.info(`[worldpaint demo] scène complète ${(t2 - t0).toFixed(0)} ms`);
     });
     widening = task;
   }
-  const mode = REACH_M !== null ? `portée ${REACH_M} m (${world.bubble.tiles.size} tuile(s) de terrain)` : 'bulle complète';
+  const mode = REACH_M !== null ? `portée ${REACH_M} m (${world.bubble.tiles.size} tuile(s) de terrain)` : 'scène complète';
   const layers = Object.entries(world.generationStats)
     .filter(([name]) => !name.endsWith('Etape'))
     .sort((a, b) => b[1].totalMs - a[1].totalMs)
     .slice(0, 8)
     .map(([name, v]) => `  ${name}: ${v.totalMs.toFixed(0)} ms`);
-  mountStats.textContent = `Montage : ${(t1 - t0).toFixed(0)} ms — ${REACH_M === null ? `proche (${NEAR_M} m), puis bulle complète` : mode}\n${layers.join('\n')}`;
+  mountStats.textContent = `Montage : ${(t1 - t0).toFixed(0)} ms — ${REACH_M === null ? `proche (${NEAR_M} m), puis scène complète` : mode}\n${layers.join('\n')}`;
   console.info(`[worldpaint demo] montage ${(t1 - t0).toFixed(0)} ms — ${mode}`, world.generationStats);
   world.setProfiling(profileToggle.checked);
 }
@@ -378,8 +378,8 @@ async function boot() {
 }
 
 // --- Altitude du sol par lancer de rayon --------------------------------------
-// Le moteur n'expose pas de « hauteur au point (x, z) » directement : la bulle
-// de terrain est un maillage three.js comme un autre, donc on l'interroge par
+// Le moteur n'expose pas de « hauteur au point (x, z) » directement : le
+// terrain est un maillage three.js comme un autre, donc on l'interroge par
 // raycast, comme le ferait n'importe quelle application consommatrice.
 
 const raycaster = new THREE.Raycaster();
@@ -543,7 +543,7 @@ function teleportToScreenPoint(clientX, clientY) {
 
 // Téléportation vers un point (x, z) du repère local dont on ne connaît pas
 // l'altitude — cas de la mini-carte, qui raisonne en coordonnées planes.
-// Même sondage que `sampleGroundHeight` : pas de hauteur trouvée (hors bulle
+// Même sondage que `sampleGroundHeight` : pas de hauteur trouvée (hors scène
 // chargée) veut dire qu'on ignore le clic plutôt que de plonger sous le sol.
 function teleportTo(x, z) {
   const ground = sampleGroundHeight(x, z);
@@ -1148,7 +1148,7 @@ function drawMinimapPanel(ctx, px, scale, centerX, centerZ, opts = {}) {
     }
 
     // Les bêtes en dernier, et l'ordre est le fond de l'affaire : elles se
-    // comptent par centaines dans la bulle là où un château d'eau s'y compte
+    // comptent par centaines dans la scène là où un château d'eau s'y compte
     // sur les doigts. Passées avant, elles rafleraient les cases des repères
     // qui servent réellement à s'orienter.
     //
@@ -1267,7 +1267,7 @@ searchInput.addEventListener('keydown', (e) => {
 });
 
 // --- Carte du monde ------------------------------------------------------------
-// Pour choisir un lieu loin de la bulle : Leaflet et les tuiles raster
+// Pour choisir un lieu loin de la scène : Leaflet et les tuiles raster
 // d'OpenStreetMap, chargés à la première ouverture seulement. Le clic y monte
 // la scène au point visé, comme une recherche.
 
@@ -1344,7 +1344,7 @@ const BUILDING_EMOJI = {
  *
  * Le critère est la rareté, pas l'importance : une carte sert à s'orienter, et
  * on s'oriente sur ce qui ne se répète pas. Un lampadaire, un piquet, un
- * panneau, un arbre ou un cep se comptent par centaines dans la bulle — les
+ * panneau, un arbre ou un cep se comptent par centaines dans la scène — les
  * marquer noierait la carte et n'apprendrait rien. Un château d'eau, un
  * moulin, une grande roue s'y comptent sur les doigts d'une main, et c'est
  * précisément ce qu'on cherche des yeux.

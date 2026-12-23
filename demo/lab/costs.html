@@ -20,12 +20,12 @@
 <script type="module">
 /*
  * Banc des trois coûts — RAM, génération initiale, fluidité au mouvement, sur
- * un lieu enregistré, dans les conditions de la démo (bulle complète, `mountAt`,
+ * un lieu enregistré, dans les conditions de la démo (scène complète, `mountAt`,
  * recentrage toutes les 400 ms). Piloté par `scripts/costs-bench.mjs`, qui
  * ajoute ce que la page ne voit pas : tas après GC (CDP) et mémoire des
  * processus.
  *
- *   await costsLab.mount()      // génération : création → mountAt (proche) → 1re image → bulle complète
+ *   await costsLab.mount()      // génération : création → mountAt (proche) → 1re image → scène complète
  *   await costsLab.move()       // fluidité : tour sur place puis trajet en ligne droite
  *
  * Les images du trajet sont cadencées par le banc (pas fixe de 1/60 s, une
@@ -50,7 +50,7 @@ document.body.appendChild(renderer.domElement);
 const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.5, 20000);
 const scene = new THREE.Scene();
 const EYE_M = 1.75, RECENTER_MS = 400;
-// Portée du premier montage, comme la démo (`?near=0` : la bulle d'un trait).
+// Portée du premier montage, comme la démo (`?near=0` : la scène d'un trait).
 const near = Number(params.get('near') ?? 300);
 // Rayon fixe des objets (`detail.radius`), absent par défaut : `?detail=375`.
 const detailRadius = Number(params.get('detail')) || null;
@@ -127,16 +127,16 @@ async function mount() {
   const t2 = performance.now();
   const c = world.composer;
   let frames = 0;
-  while (busy(c) && frames < 4000) { world.advance(1 / 60, { x: 0, y: groundAt(0, 0), z: 0 }); frames++; }
-  const t3 = performance.now();
   const local = world.frame.toLocal(at.lng, at.lat);
+  while (busy(c) && frames < 4000) { world.advance(1 / 60, { x: local.x, y: groundAt(local.x, local.z), z: local.z }); frames++; }
+  const t3 = performance.now();
   camera.position.set(local.x, groundAt(local.x, local.z) + EYE_M, local.z);
   camera.rotation.set(0, 0, 0);
   frame(0);
   renderer.getContext().finish();
   const t4 = performance.now();
-  // Comme la démo : le reste de la bulle se bâtit pendant qu'on rend. La durée
-  // jusqu'à la bulle complète ne compte pas le rendu (SwiftShader y noierait tout).
+  // Comme la démo : le reste de la scène se bâtit pendant qu'on rend. La durée
+  // jusqu'à la scène complète ne compte pas le rendu (SwiftShader y noierait tout).
   const widenFrames = [];
   let widenRenderMs = 0, widenDoneAt = null;
   if (near) {

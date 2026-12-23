@@ -20,7 +20,7 @@
 <script type="module">
 /*
  * Banc du coût d'une image — ce que le GPU dessine depuis une caméra de
- * poursuite, sur un lieu enregistré, bulle montée et immobile. Piloté par
+ * poursuite, sur un lieu enregistré, scène montée et immobile. Piloté par
  * `scripts/frame-bench.mjs`, à lancer sur un vrai GPU : le rendu logiciel
  * ne dit rien d'un temps d'image.
  *
@@ -29,7 +29,7 @@
  *   frameLab.breakdown(headingDeg)      // appels et triangles par couche, passe d'ombre à part
  *   frameLab.ablate(headingDeg)         // temps gagné en éteignant chaque couche, puis les ombres
  *
- * Réglages d'une application de jeu : bulle de 3 × 3 tuiles au zoom 15, objets
+ * Réglages d'une application de jeu : terrain de 3 × 3 tuiles au zoom 15, objets
  * dans 375 m (`?detail=`), ombres douces 2048 (`?ombre=`), densité d'écran 2
  * (`?dpr=`), caméra à 3 m du sol. `?niveau=light` passe `detail.level`.
  * `?meteo=<JSON>` : état météo repassé à `updateSky` à chaque image, comme le
@@ -79,17 +79,21 @@ async function mount() {
     view: { zoom: 15, blockSize: 3, segmentsByRing: [192, 96, 48] },
   });
   await world.mountAt(at.lng, at.lat, { budgetMs: 50 });
+  home = world.frame.toLocal(at.lng, at.lat);
   const c = world.composer;
-  for (let i = 0; busy(c) && i < 4000; i++) world.advance(1 / 60, { x: 0, y: groundAt(0, 0), z: 0 });
+  for (let i = 0; busy(c) && i < 4000; i++) world.advance(1 / 60, { x: home.x, y: groundAt(home.x, home.z), z: home.z });
   await renderer.compileAsync(scene, camera);
   pose(0);
   for (let i = 0; i < 30; i++) draw();
 }
 
+/** Le lieu dans la scène ; les poses s'en écartent de `x`, `z` mètres. */
+let home = { x: 0, z: 0 };
+
 /** Caméra de poursuite : 3 m au-dessus du sol, regard à l'horizontale vers le cap. */
 function pose(headingDeg, { x = 0, z = 0 } = {}) {
   const a = (headingDeg * Math.PI) / 180;
-  camera.position.set(x, groundAt(x, z) + 3, z);
+  camera.position.set(home.x + x, groundAt(home.x + x, home.z + z) + 3, home.z + z);
   camera.rotation.set(-0.08, -a, 0, 'YXZ');
   camera.updateMatrixWorld();
 }

@@ -35,6 +35,9 @@ const elevation={zoom,tilePixels:256,revision:0,has:()=>true,load:async()=>true,
   sampleTile:(tx,ty)=>ground((tx-frame.origin.x)*frame.scale,(ty-frame.origin.y)*frame.scale)};
 const map=new GroundClassMap({THREE,reach:450});
 const bubble=new TerrainBubble({THREE,scene,elevation,zoom,blockSize:1,segmentsByRing:[192],groundClass:map});
+// Les scènes sont dessinées autour de (0, 0) : le repère part du lieu, pas du treillis du moteur.
+bubble.frame = frame;
+bubble.materials.setFrame(frame);
 await bubble.setCenter(lng,lat);
 const geo=points=>points.map(([x,z])=>{const p=frame.toLngLat(x,z);return [p.lng,p.lat];});
 function source() {

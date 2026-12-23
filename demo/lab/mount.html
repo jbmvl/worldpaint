@@ -24,7 +24,7 @@
  * image complète. Les tuiles viennent du disque : le temps réseau n'y est pas.
  *
  *   await mountLab.run({ reach: 120, lieu: 'station-montreuil-bellay' })
- *   await mountLab.run({ reach: null })   // la bulle complète, pour comparer
+ *   await mountLab.run({ reach: null })   // la scène complète, pour comparer
  *   await mountLab.run({ reach: null, detail: { budget: Infinity } })   // sans resserrement en ville
  *   await mountLab.move({ dx: 400, steps: 8 })     // la portée suit l'observateur
  *   await mountLab.move({ reach: null })           // le monde s'ouvre sans se remonter
@@ -90,15 +90,15 @@ async function run({ detail = null, view = null, reach = 120, lieu = 'station-mo
 
   // Les files (semis des arbres, mailles de terrain) se vident image par image.
   const c = world.composer;
+  const { x, z } = world.frame.toLocal(at.lng, at.lat);
   const busy = () => c.vegetation.pending || c.bubble._rebuildQueue.length > 0 || c.bubble._pendingBuild;
   let frames = 0;
   while (busy() && frames < 2000) {
-    world.advance(1 / 60, { x: 0, y: 0, z: 0 });
+    world.advance(1 / 60, { x, y: 0, z });
     frames++;
   }
   const t3 = performance.now();
 
-  const x = 0, z = 0;
   const y = c.groundElevationAt(x, z) ?? 0;
   const yaw = (yawDeg * Math.PI) / 180, pitch = (pitchDeg * Math.PI) / 180;
   camera.position.set(x - Math.sin(yaw) * Math.cos(pitch) * distance, y + 1.7 + Math.sin(pitch) * distance, z + Math.cos(yaw) * Math.cos(pitch) * distance);
@@ -114,7 +114,7 @@ async function run({ detail = null, view = null, reach = 120, lieu = 'station-mo
   renderer.getContext().finish();
   const t5 = performance.now();
 
-  current = { world, scene };
+  current = { world, scene, at: { x, z } };
   const layers = Object.entries(world.generationStats)
     .filter(([name]) => !name.endsWith('Etape'))
     .sort((a, b) => b[1].totalMs - a[1].totalMs)
@@ -148,7 +148,7 @@ async function move({ reach, dx = 0, dz = 0, steps = 1, yawDeg = 225, pitchDeg =
   const { world, scene } = current;
   const c = world.composer;
   if (reach !== undefined) world.setReach(reach);
-  const from = current.at ?? { x: 0, z: 0 };
+  const from = current.at;
   let lngLat = null;
   for (let i = 1; i <= steps; i++) {
     const x = from.x + (dx * i) / steps, z = from.z + (dz * i) / steps;
