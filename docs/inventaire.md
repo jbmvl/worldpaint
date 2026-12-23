@@ -1551,7 +1551,7 @@ deux géométries simplifiées des mêmes lobes, au-delà de 150 et 280 m du poi
 le plus proche de leur sphère, avec une marge de 20 m entre aller et retour.
 Le volume complet est conservé sous 130 m ; les semis, couleurs et matrices
 ne changent pas avec le niveau de détail. Les instances sont rangées par bloc
-(`VEGETATION_BLOCKS_PER_TILE` par côté de tuile, une grille du sol) et par
+(`VEGETATION_BLOCKS_PER_TILE` par côté de tuile de zoom 15, une grille du sol) et par
 silhouette ; l'élimination hors champ, celle de
 l'image comme celle de la passe d'ombre, écarte les blocs invisibles. Un bloc
 plus grand que la boîte d'ombre (220 m) y ferait entrer tous ses arbres. Le

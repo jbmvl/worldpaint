@@ -101,7 +101,7 @@ import { installCanopyRide } from '../terrain/canopyRise.js';
  * l'eau, plus dense sur la bordure (`poolEdgeGain`).
  */
 
-import { cellRandomAt, hashUnit, positionSeed, randomAt } from '../core/groundSeed.js';
+import { SEED_ZOOM, cellRandomAt, hashUnit, positionSeed, randomAt } from '../core/groundSeed.js';
 import { inCorridor } from './roadCorridor.js';
 import {
   createFoliageMaterial,
@@ -151,7 +151,12 @@ export function standDraw(seed, k) {
 }
 
 // --- Le peuplement : ce qui se lit de loin ---------------------------------------
-/** Côté de la grille de peuplement, par tuile (~36 m par maille au zoom 15). */
+/**
+ * Les comptes « par tuile » de ce module valent pour une tuile de zoom 15 : une
+ * tuile plus fine en prend sa part (`tileShare`), et le bois garde sa densité.
+ */
+const tileShare = (frame) => 2 ** (SEED_ZOOM - frame.zoom);
+/** Côté de la grille de peuplement, par tuile (~36 m par maille). */
 export const VEGETATION_CELLS = 24;
 /** Arbres attendus dans une maille pleinement boisée, pour un peuplement de densité 1. */
 export const TREES_PER_CELL = 14;
@@ -173,8 +178,8 @@ export const STAND_SALT = 311;
 export const MAX_TREES_PER_TILE = 7000;
 /** Garde-fou de collecte : jamais plus d'objets intermédiaires que cela. */
 export const PLACEMENT_HARD_CAP = MAX_TREES_PER_TILE * 4;
-/** Anneau au-delà duquel on ne plante plus (le brouillard s'en charge). */
-export const VEGETATION_MAX_RING = 1;
+/** Anneau de tuiles de terrain au-delà duquel on ne plante plus (le brouillard s'en charge). */
+export const VEGETATION_MAX_RING = 2;
 /** Temps de semis accordé par image, en millisecondes. */
 export const VEGETATION_BUILD_BUDGET_MS = 4;
 /**
@@ -608,7 +613,7 @@ export function forestAt(frame, composition, x, z) {
  * le tirage reste celui de la maille, seules les parts changent.
  */
 export function groveAt(frame, composition, x, z, altitudeAt = null) {
-  const n = VEGETATION_BLOCKS_PER_TILE;
+  const n = VEGETATION_BLOCKS_PER_TILE * tileShare(frame);
   const cx = ((Math.floor((frame.origin.x + x / frame.scale) * n) + 0.5) / n - frame.origin.x) * frame.scale;
   const cz = ((Math.floor((frame.origin.y + z / frame.scale) * n) + 0.5) / n - frame.origin.y) * frame.scale;
   const dominant = forestAt(frame, beltAt(frame, composition, cx, cz, altitudeAt), cx, cz);
@@ -1137,19 +1142,20 @@ export class VegetationLayer {
     if (cached && known <= cached.known + BLIND_EPSILON) return cached.share;
     const frame = this.bubble.frame;
     const composition = this._forestComposition();
-    const cellSize = frame.scale / VEGETATION_CELLS;
+    const cells = VEGETATION_CELLS * tileShare(frame);
+    const cellSize = frame.scale / cells;
     const originX = (tx - frame.origin.x) * frame.scale;
     const originZ = (ty - frame.origin.y) * frame.scale;
     let expected = 0;
-    for (let cy = 0; cy < VEGETATION_CELLS; cy++) {
-      for (let cx = 0; cx < VEGETATION_CELLS; cx++) {
+    for (let cy = 0; cy < cells; cy++) {
+      for (let cx = 0; cx < cells; cx++) {
         const cellX = originX + cx * cellSize;
         const cellZ = originZ + cy * cellSize;
         const cell = this._standCell(frame, composition, cellX + cellSize * 0.5, cellZ + cellSize * 0.5);
         expected += Math.min(cell.expected, STAND_CANDIDATES);
       }
     }
-    const share = keptShare(expected, MAX_TREES_PER_TILE);
+    const share = keptShare(expected, MAX_TREES_PER_TILE * tileShare(frame) ** 2);
     this._shares.set(key, { known, share });
     return share;
   }
@@ -1165,7 +1171,8 @@ export class VegetationLayer {
     if (!frame || !groundClass) return;
     const index = this.roads?.index || null;
 
-    const cellSize = frame.scale / VEGETATION_CELLS;
+    const cells = VEGETATION_CELLS * tileShare(frame);
+    const cellSize = frame.scale / cells;
     const originX = (tile.x - frame.origin.x) * frame.scale;
     const originZ = (tile.y - frame.origin.y) * frame.scale;
 
@@ -1181,8 +1188,8 @@ export class VegetationLayer {
     const tree = this._tree;
 
     const collected = [];
-    for (let cy = 0; cy < VEGETATION_CELLS && collected.length < PLACEMENT_HARD_CAP; cy++) {
-      for (let cx = 0; cx < VEGETATION_CELLS && collected.length < PLACEMENT_HARD_CAP; cx++) {
+    for (let cy = 0; cy < cells && collected.length < PLACEMENT_HARD_CAP; cy++) {
+      for (let cx = 0; cx < cells && collected.length < PLACEMENT_HARD_CAP; cx++) {
         const cellX = originX + cx * cellSize;
         const cellZ = originZ + cy * cellSize;
         const centreX = cellX + cellSize * 0.5;
@@ -1249,11 +1256,12 @@ export class VegetationLayer {
       yield;
     }
     const shareOf = (tx, ty) => shares.get(`${tx}/${ty}`) ?? 1;
-    const thinned = thinning ? collected.filter((p) => p.thin < thinningShareAt(frame, p.x, p.z, shareOf)) : collected;
+    const rampM = frame.scale / tileShare(frame) / 2;
+    const thinned = thinning ? collected.filter((p) => p.thin < thinningShareAt(frame, p.x, p.z, shareOf, rampM)) : collected;
     const placements = stableStand(
       this._descriptions.get(tile.key),
       thinned,
-      MAX_TREES_PER_TILE,
+      MAX_TREES_PER_TILE * tileShare(frame) ** 2,
       p => !inCorridor(index, p.x, p.z) && !groundClass.onWater?.(p.x, p.z),
     );
     // Un semis aveugle, chez lui ou chez une voisine, n'engage pas le suivant :
@@ -1267,7 +1275,7 @@ export class VegetationLayer {
     const candidates = yield* this._sowUnderstory(originX, originZ, cellSize, composition, index);
     // Au-delà du plafond, seuls les plus faibles tirages restent : un
     // sous-ensemble du même semis, quel que soit l'ordre de parcours.
-    const ceiling = UNDERSTORY_MAX_PER_TILE / candidates.length;
+    const ceiling = (UNDERSTORY_MAX_PER_TILE * tileShare(frame) ** 2) / candidates.length;
     const understory = ceiling < 1 ? candidates.filter(p => p.thin < ceiling) : candidates;
     yield* this._settleSteps(understory);
     // Pas d'ombre portée : le sous-étage est sous la houppe du peuplement, et
@@ -1319,7 +1327,8 @@ export class VegetationLayer {
     return finishGeneration(this._meshSteps(placements, material, name, castShadow, thinned, blocks));
   }
 
-  *_meshSteps(placements, material, name, castShadow, thinned, n = VEGETATION_BLOCKS_PER_TILE) {
+  *_meshSteps(placements, material, name, castShadow, thinned, blocks = VEGETATION_BLOCKS_PER_TILE) {
+    const n = blocks * tileShare(this.bubble.frame);
     const groups = new Map();
     const roads = this.roads;
     const { origin, scale } = this.bubble.frame;
@@ -1432,10 +1441,11 @@ export class VegetationLayer {
     const { frame } = this.bubble;
     // De près, le tapis du sol s'ouvre : ronce, buisson bas.
     const strata = understoryStrata(this.theme.trees, true);
+    const cells = VEGETATION_CELLS * tileShare(frame);
     const tree = this._tree;
     const out = [];
-    for (let cy = 0; cy < VEGETATION_CELLS; cy++) {
-      for (let cx = 0; cx < VEGETATION_CELLS; cx++) {
+    for (let cy = 0; cy < cells; cy++) {
+      for (let cx = 0; cx < cells; cx++) {
         const cellX = originX + cx * cellSize;
         const cellZ = originZ + cy * cellSize;
         const centreX = cellX + cellSize * 0.5;

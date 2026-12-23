@@ -33,7 +33,7 @@ import { finishGeneration } from '../core/generationSteps.js';
  * tuile chaque fois qu'elle le lit (`_sample`) ou le charge (`_demTiles`).
  */
 
-import { meshSupport } from './meshSupport.js';
+import { cellSupport, meshSupport } from './meshSupport.js';
 import { markRockFill } from './rockFill.js';
 import {
   createAnchoredFrame,
@@ -247,6 +247,19 @@ export class TerrainBubble {
     ground.processRebuildQueue = () => false;
     ground.fine = fine;
     ground.segmentsForTile = () => this.segmentsForRing(0);
+    // La maille affichée n'a pas encore reçu ce terrassement : l'appui se lit
+    // sur celle que la dalle aura, sinon il dépendrait de l'instant.
+    ground.renderedSupportAtLocal = (x, z, out = {}) => {
+      if (!this.frame) return null;
+      const { origin, scale } = this.frame;
+      const step = scale / this.segmentsForRing(0);
+      const u = (origin.x * scale + x) / step, v = (origin.y * scale + z) / step;
+      const i = Math.floor(u), j = Math.floor(v);
+      const at = (di, dj) => ground.surfaceElevationAtLocal((i + di) * step - origin.x * scale,
+        (j + dj) * step - origin.y * scale, NaN) * this.verticalScale;
+      const y = cellSupport(at(0, 0), at(1, 0), at(0, 1), at(1, 1), u - i, v - j, step, out);
+      return Number.isFinite(y.y) ? y : null;
+    };
     return ground;
   }
 

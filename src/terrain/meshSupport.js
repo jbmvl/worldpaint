@@ -10,7 +10,11 @@ export function meshSupport(geometry, segments, originX, originZ, size, x, z, ou
   const v = Math.max(0, Math.min(segments - 1e-8, (z-originZ)/step));
   const i = Math.floor(u), j = Math.floor(v), fx = u-i, fz = v-j;
   const a = j*(segments+1)+i, b = a+1, c = a+segments+1, d = c+1;
-  const ya=p[a*3+1], yb=p[b*3+1], yc=p[c*3+1], yd=p[d*3+1];
+  return cellSupport(p[a*3+1], p[b*3+1], p[c*3+1], p[d*3+1], fx, fz, step, out);
+}
+
+/** Appui sur une cellule de maille, coupée sur sa diagonale comme les triangles du terrain. */
+export function cellSupport(ya, yb, yc, yd, fx, fz, step, out = {}) {
   if (fx+fz<=1) {
     out.y=ya+(yb-ya)*fx+(yc-ya)*fz;
     out.slopeX=(yb-ya)/step; out.slopeZ=(yc-ya)/step;
