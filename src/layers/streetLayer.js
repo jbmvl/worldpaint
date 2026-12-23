@@ -722,12 +722,6 @@ export class StreetLayer {
     this.markingMaterial.color.setRGB(shade, shade, shade + wet * 0.04);
   }
 
-  /** Lâche les mailles construites sans les détruire : elles sont à qui les range. */
-  release() {
-    this.cells.release();
-    this.markingMesh = null;
-  }
-
   dispose() {
     if (this.disposed) return;
     this.disposed = true;

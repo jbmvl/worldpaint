@@ -3620,13 +3620,6 @@ export class BuildingLayer {
     return (this._floodSlots ??= new FloodSlots(this.floodlights));
   }
 
-  /** Lâche les mailles construites sans les détruire : elles sont à qui les range. */
-  release() {
-    this.cells.release();
-    this.windowMesh = null;
-    this.windowGeometry = null;
-  }
-
   _applyBays(bays) {
     this._clearBays();
     this.bayMeshes = bays.meshes(this.material, this.bayShadowMaterial);

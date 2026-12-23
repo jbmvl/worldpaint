@@ -461,13 +461,6 @@ export class RailwayLayer {
     this.group.add(this.catenaryMesh);
   }
 
-  /** Lâche les mailles construites sans les détruire : elles sont à qui les range. */
-  release() {
-    this.ballastMesh = this.ballastGeometry = null;
-    this.railMesh = this.railGeometry = null;
-    this.catenaryMesh = null;
-  }
-
   dispose() {
     this.disposed = true;
     this.catenaryMesh?.geometry.dispose();

@@ -2191,13 +2191,6 @@ export class RoadNetwork {
     this.meshes[profile] = mesh;
   }
 
-  /** Lâche les mailles construites sans les détruire : elles sont à qui les range. */
-  release() {
-    this.meshes = {};
-    this.junctionMeshes = {};
-    this.markingMesh = null;
-  }
-
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
