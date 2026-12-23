@@ -503,6 +503,12 @@ export class GardenLayer {
     this.geometry = null;
   }
 
+  /** Lâche les mailles construites sans les détruire : elles sont à qui les range. */
+  release() {
+    this.mesh = null;
+    this.geometry = null;
+  }
+
   dispose() {
     if (this.disposed) return;
     this.disposed = true;

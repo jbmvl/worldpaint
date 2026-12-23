@@ -143,6 +143,11 @@ export class CellMeshes {
     if (!group.parent) this.scene.add(group);
   }
 
+  /** Lâche les mailles construites sans les détruire : elles sont à qui les range. */
+  release() {
+    this.group.clear();
+  }
+
   dispose() {
     this.set(null);
   }

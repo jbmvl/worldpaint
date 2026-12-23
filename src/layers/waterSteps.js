@@ -149,6 +149,11 @@ export class WaterSteps {
     this.mesh = null;
   }
 
+  /** Lâche les mailles construites sans les détruire : elles sont à qui les range. */
+  release() {
+    this.mesh = null;
+  }
+
   dispose() {
     this.clear();
     this.material.dispose();

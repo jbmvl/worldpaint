@@ -63,6 +63,7 @@ import {
 } from './roadCorridor.js';
 import { CombinedIndex } from './roadGraph.js';
 import { VergeStrips } from './vergeStrips.js';
+import { mergeLots } from './furniture/lot.js';
 import { LighthouseLight } from './lighthouseLight.js';
 import { ObstacleLights } from './obstacleLights.js';
 import { CemeteryGhosts } from './cemeteryGhosts.js';
@@ -546,7 +547,24 @@ export class FurnitureLayer {
    */
   rebuild(...args) { return finishGeneration(this.rebuildSteps(...args)); }
 
-  *rebuildSteps(
+  *rebuildSteps(...args) {
+    const lot = yield* this.composeSteps(...args);
+    if (!lot) return false;
+    for (const kind of LINEAR_KINDS) {
+      yield* this._applyLinearSteps(kind, lot.buffers[kind]);
+      if (kind === 'garland') syncGarlandGlow(this);
+      yield;
+    }
+    yield* this.applyLotsSteps([lot], lot.site);
+    return this.counts.points + this.counts.boundaries > 0;
+  }
+
+  /**
+   * Décide le mobilier autour de `here` sans rien fabriquer, et rend un lot
+   * (`furniture/lot.js`). `part` : `'proche'` sans les repères qui se voient
+   * de loin, `'lointain'` eux seuls, sinon tout.
+   */
+  *composeSteps(
     source,
     tiles,
     here,
@@ -557,9 +575,9 @@ export class FurnitureLayer {
     fabric = null,
     railIndex = null,
     places = null,
-    { areas = null, houses = null, garlandFacades = null } = {}
+    { areas = null, houses = null, garlandFacades = null, part = null } = {}
   ) {
-    if (this.disposed || !this.bubble?.frame || !source) return false;
+    if (this.disposed || !this.bubble?.frame || !source) return null;
 
     try {
       // Gardés le temps de la reconstruction, remis à `null` en sortie pour
@@ -628,6 +646,7 @@ export class FurnitureLayer {
       this._lighthouses = [];
       this._ghosts = [];
       this._signals = [];
+      this._turbines = [];
       this.fauna = [];
       this.tractors = [];
       this.verges = new VergeStrips();
@@ -638,59 +657,65 @@ export class FurnitureLayer {
         // lues pour la voirie : c'est la même question posée une seule fois. En
         // leur absence, la couche les relit — elle ne dépend de personne.
         builtUp ||= collectBuiltUpAreas(source, tiles, this.bubble.frame);
-        yield* buildRoadsideSteps(this, context, roadSegments, builtUp);
-        yield;
-        buildCrossings(this, context, junctions, roadIndex, builtUp);
-        yield;
-        buildJunctionSigns(this, context, areas, roadIndex, builtUp);
-        yield;
-        yield* buildParcelsSteps(this, context, builtUp);
-        yield;
-        this.counts.garlands = buildChristmasGarlands(this, buffers.garland, garlandFacades, roadIndex, here, fabric);
-        yield;
-        buildDomesticFauna(this, houses);
-        this.counts.snowmen = buildGardenSnowmen(this, placements, houses, here);
-        yield;
-        buildOpenPastureFauna(this, context, builtUp);
-        buildFlamingoColonies(this, context, builtUp);
-        yield;
-        buildVillageLandmarks(this, context, builtUp);
-        yield;
-        buildPointsOfInterest(this, context, roadSegments, builtUp);
-        yield;
-        const squares = buildTownSquares(this, context);
-        this.counts.squareTrees = squares.trees;
-        this.counts.benches = squares.benches;
-        this.counts.christmasMarkets = buildChristmasMarkets(this, context, squares);
-        yield;
-        this.counts.townPlots = buildTownPlots(this, context, builtUp, squares);
-        yield;
-        yield* buildRocksSteps(this, context, builtUp);
-        yield;
-        yield* buildBiomeDebrisSteps(this, context, builtUp);
-        yield;
-        buildRoosts(this, context);
-        yield;
-        const { reserves, historic } = collectProtectedAreas(source, tiles, this.bubble.frame);
-        buildWindFarms(this, context, builtUp, reserves);
-        buildLandmarks(this, context, builtUp, reserves);
-        yield;
-        buildPeakLandmarks(this, context, builtUp, reserves);
-        yield;
-        buildNamedLighthouses(this, context);
-        buildCoastalLandmarks(this, context, builtUp, historic);
-        yield;
-        buildRidgeTrees(this, context, builtUp);
-        yield;
-        buildGapTrees(this, context, builtUp);
-        yield;
-        this.counts.watersideTrees = buildWatersideTrees(this, context, builtUp);
-        yield;
-        collectWaterwayCanes(this, context, builtUp);
-        placeCaneClumps(this, context);
-        yield* buildReedBeltsSteps(this, context, builtUp);
-        this.counts.roadsideWild = placeRoadsideWild(this, context);
-        yield;
+        if (part !== 'lointain') {
+          yield* buildRoadsideSteps(this, context, roadSegments, builtUp);
+          yield;
+          buildCrossings(this, context, junctions, roadIndex, builtUp);
+          yield;
+          buildJunctionSigns(this, context, areas, roadIndex, builtUp);
+          yield;
+          yield* buildParcelsSteps(this, context, builtUp);
+          yield;
+          this.counts.garlands = buildChristmasGarlands(this, buffers.garland, garlandFacades, roadIndex, here, fabric);
+          yield;
+          buildDomesticFauna(this, houses);
+          this.counts.snowmen = buildGardenSnowmen(this, placements, houses, here);
+          yield;
+          buildOpenPastureFauna(this, context, builtUp);
+          buildFlamingoColonies(this, context, builtUp);
+          yield;
+          buildVillageLandmarks(this, context, builtUp);
+          yield;
+          buildPointsOfInterest(this, context, roadSegments, builtUp);
+          yield;
+          const squares = buildTownSquares(this, context);
+          this.counts.squareTrees = squares.trees;
+          this.counts.benches = squares.benches;
+          this.counts.christmasMarkets = buildChristmasMarkets(this, context, squares);
+          yield;
+          this.counts.townPlots = buildTownPlots(this, context, builtUp, squares);
+          yield;
+          yield* buildRocksSteps(this, context, builtUp);
+          yield;
+          yield* buildBiomeDebrisSteps(this, context, builtUp);
+          yield;
+          buildRoosts(this, context);
+          yield;
+        }
+        if (part !== 'proche') {
+          const { reserves, historic } = collectProtectedAreas(source, tiles, this.bubble.frame);
+          buildWindFarms(this, context, builtUp, reserves);
+          buildLandmarks(this, context, builtUp, reserves);
+          yield;
+          buildPeakLandmarks(this, context, builtUp, reserves);
+          yield;
+          buildNamedLighthouses(this, context);
+          buildCoastalLandmarks(this, context, builtUp, historic);
+          yield;
+          buildRidgeTrees(this, context, builtUp);
+          yield;
+        }
+        if (part !== 'lointain') {
+          buildGapTrees(this, context, builtUp);
+          yield;
+          this.counts.watersideTrees = buildWatersideTrees(this, context, builtUp);
+          yield;
+          collectWaterwayCanes(this, context, builtUp);
+          placeCaneClumps(this, context);
+          yield* buildReedBeltsSteps(this, context, builtUp);
+          this.counts.roadsideWild = placeRoadsideWild(this, context);
+          yield;
+        }
       } catch (e) {
         // La pile complète, pas le seul message : cette exception avale tout ce
         // qui restait à construire (voir le commentaire au-dessus), et sans
@@ -698,52 +723,32 @@ export class FurnitureLayer {
         console.warn('[furniture] mobilier partiel', e?.stack || e?.message || e);
       }
 
-      // Après tout le reste : une fontaine des tuiles déjà posée tient lieu de
-      // celle que fournit l'application.
-      const extraSite = { here: { x: here.x, z: here.z }, infraIndex: this._infraIndex, builtUp, roadSegments };
-      const extraVersion = this._extraFountainsVersion;
-      placeExtraFountains(this, placements, this._extraFountains, extraSite);
+      const { frame } = this.bubble;
+      const planted = placements.get(PLANTED_TREE) ?? [];
+      seafrontPalms(planted, this.region, () => nearSea(seaRingsIn(source, tiles, frame), SEAFRONT_PALM_M));
+      placements.delete(PLANTED_TREE);
+      const asTrees = (list) => list.map((p) => plantedTree(frame, p, this.theme.trees)).filter(Boolean);
+      for (const kind of FOLIAGE_LINEAR_KINDS) buffers[kind] = foliageView(buffers[kind]);
 
-      for (const kind of LINEAR_KINDS) {
-        const buffer = FOLIAGE_LINEAR_KINDS.has(kind) ? foliageView(buffers[kind]) : buffers[kind];
-        yield* this._applyLinearSteps(kind, buffer);
-        if (kind === 'garland') syncGarlandGlow(this);
-        yield;
-      }
-      this.trees = [];
-      this.orchardTrees = [];
-      for (const p of context.orchardTrees) {
-        const tree = plantedTree(this.bubble.frame, p, this.theme.trees);
-        if (tree) this.orchardTrees.push(tree);
-      }
-      seafrontPalms(placements.get(PLANTED_TREE) ?? [], this.region, () =>
-        nearSea(seaRingsIn(source, tiles, this.bubble.frame), SEAFRONT_PALM_M)
-      );
-      for (const [item, list] of placements) {
-        if (item === PLANTED_TREE) {
-          for (const p of list) {
-            const tree = plantedTree(this.bubble.frame, p, this.theme.trees);
-            if (tree) this.trees.push(tree);
-          }
-        } else this._applyInstances(item, list);
-        yield;
-      }
-      this.fountains = publishFountains(placements);
-      this._applyGlow();
-      this._applySignals();
-      this.lighthouseLight.set(this._lighthouses);
-      this._mastsForLights = placements.get('radioMast') || [];
-      this.obstacleLights.set(this._mastsForLights, this._turbines);
-      this.ghosts.set(this._ghosts);
-      this._applyLabels();
-
-      this._anchor = { x: here.x, z: here.z };
-      this._frame = this.bubble.frame;
-      this._placements = placements;
-      this._extraSite = extraSite;
-      // Liste changée pendant la reconstruction : reposée sur ce qui vient d'être publié.
-      if (extraVersion !== this._extraFountainsVersion) this._replaceExtraFountains();
-      return this.counts.points + this.counts.boundaries > 0;
+      return {
+        placements,
+        buffers,
+        trees: asTrees(planted),
+        orchardTrees: asTrees(context.orchardTrees),
+        lampHeads: this._lampHeads,
+        wireSpans: this.wireSpans,
+        roosts: this.roosts,
+        lighthouses: this._lighthouses,
+        ghosts: this._ghosts,
+        signals: this._signals,
+        turbines: this._turbines,
+        fauna: this.fauna,
+        tractors: this.tractors,
+        verges: this.verges,
+        labelQuads: this._labelQuads,
+        counts: this.counts,
+        site: { here: { x: here.x, z: here.z }, infraIndex: this._infraIndex, builtUp, roadSegments },
+      };
     } finally {
       this._roadIndex = null;
       this._areas = null;
@@ -753,6 +758,79 @@ export class FurnitureLayer {
       this._places = null;
       this._churches = null;
     }
+  }
+
+  /**
+   * Maille le mobilier filé d'un lot, sans le poser : les mailles sont à qui
+   * les demande. Celle marquée `userData.nightOnly` ne se montre que la nuit.
+   */
+  *linearMeshesSteps(lot) {
+    const meshes = [];
+    for (const kind of LINEAR_KINDS) {
+      const mesh = yield* this._linearMeshSteps(kind, lot.buffers[kind]);
+      if (mesh) meshes.push(mesh);
+      if (mesh && kind === 'garland') {
+        const glow = new this.THREE.Mesh(mesh.geometry, this.lampGlassMaterial);
+        glow.name = 'furniture-garland-glow';
+        glow.matrixAutoUpdate = false;
+        glow.userData.nightOnly = true;
+        meshes.push(glow);
+      }
+      yield;
+    }
+    return meshes;
+  }
+
+  /**
+   * Pose tout ce qui s'instancie, une fois pour l'ensemble des lots : le
+   * catalogue n'a qu'un maillage par forme, quel que soit le nombre de dalles.
+   *
+   * @param {Object[]} lots Voir `furniture/lot.js`.
+   * @param {Object} site Ce que `placeExtraFountains` interroge autour d'elle.
+   */
+  *applyLotsSteps(lots, site) {
+    const lot = mergeLots(lots);
+    const { placements } = lot;
+    this._lampHeads = lot.lampHeads;
+    this.wireSpans = lot.wireSpans;
+    this.roosts = lot.roosts;
+    this._lighthouses = lot.lighthouses;
+    this._ghosts = lot.ghosts;
+    this._signals = lot.signals;
+    this._turbines = lot.turbines;
+    this.fauna = lot.fauna;
+    this.tractors = lot.tractors;
+    this.verges = lot.verges;
+    this._labelQuads = lot.labelQuads;
+    this.counts = lot.counts;
+    this.trees = lot.trees;
+    this.orchardTrees = lot.orchardTrees;
+
+    // Après tout le reste : une fontaine des tuiles déjà posée tient lieu de
+    // celle que fournit l'application.
+    const extraVersion = this._extraFountainsVersion;
+    placeExtraFountains(this, placements, this._extraFountains, site);
+
+    for (const item of this.instanced.keys()) if (!placements.has(item)) this._applyInstances(item, []);
+    for (const [item, list] of placements) {
+      this._applyInstances(item, list);
+      yield;
+    }
+    this.fountains = publishFountains(placements);
+    this._applyGlow();
+    this._applySignals();
+    this.lighthouseLight.set(this._lighthouses);
+    this._mastsForLights = placements.get('radioMast') || [];
+    this.obstacleLights.set(this._mastsForLights, this._turbines);
+    this.ghosts.set(this._ghosts);
+    this._applyLabels();
+
+    this._anchor = { x: site.here.x, z: site.here.z };
+    this._frame = this.bubble.frame;
+    this._placements = placements;
+    this._extraSite = site;
+    // Liste changée pendant la pose : reposée sur ce qui vient d'être publié.
+    if (extraVersion !== this._extraFountainsVersion) this._replaceExtraFountains();
   }
 
   // --- Emprise routière ----------------------------------------------------
@@ -1172,31 +1250,27 @@ export class FurnitureLayer {
   _applyLinear(kind, buffer) { return finishGeneration(this._applyLinearSteps(kind, buffer)); }
 
   *_applyLinearSteps(kind, buffer) {
+    const existing = this.linear.get(kind);
+    const mesh = yield* this._linearMeshSteps(kind, buffer);
+    if (existing) {
+      this.group.remove(existing);
+      existing.geometry.dispose();
+      this.linear.delete(kind);
+    }
+    if (!mesh) return;
+    this.group.add(mesh);
+    this.linear.set(kind, mesh);
+  }
+
+  *_linearMeshSteps(kind, buffer) {
     const { THREE } = this;
     const geometry = yield* coloredProfileGeometrySteps(THREE, buffer, { flat: FLAT_SHADED_LINEAR_KINDS.has(kind), packed: true });
-    const existing = this.linear.get(kind);
-
-    if (!geometry) {
-      if (existing) {
-        this.group.remove(existing);
-        existing.geometry.dispose();
-        this.linear.delete(kind);
-      }
-      return;
-    }
-
-    if (existing) {
-      existing.geometry.dispose();
-      existing.geometry = geometry;
-      return;
-    }
-
+    if (!geometry) return null;
     const mesh = new THREE.Mesh(geometry, FOLIAGE_LINEAR_KINDS.has(kind) ? this.foliageMaterial : this.material);
     mesh.name = `furniture-${kind}`;
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
-    this.group.add(mesh);
-    this.linear.set(kind, mesh);
+    return mesh;
   }
 
   /**
@@ -1627,10 +1701,10 @@ export class FurnitureLayer {
    * ligne de mire traverse (sphère englobante contre le segment caméra–sujet).
    * À appeler après chaque `setSightline`.
    */
-  updateSightline() {
+  updateSightline(groups = []) {
     const clearing = this.clearingMaterial;
     if (!clearing || this.disposed) return;
-    for (const mesh of this.group.children) {
+    for (const mesh of [this.group, ...groups].flatMap((g) => g.children)) {
       const leafy = mesh.material === this.foliageMaterial || mesh.material === this.foliageClearingMaterial;
       const stony = mesh.material === this.rockMaterial || mesh.material === this.rockClearingMaterial;
       if (!leafy && !stony && mesh.material !== this.material && mesh.material !== clearing) continue;

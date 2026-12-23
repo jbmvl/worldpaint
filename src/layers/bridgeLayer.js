@@ -723,6 +723,12 @@ export class BridgeLayer {
     this.geometry = geometry;
   }
 
+  /** Lâche les mailles construites sans les détruire : elles sont à qui les range. */
+  release() {
+    this.mesh = null;
+    this.geometry = null;
+  }
+
   dispose() {
     if (this.disposed) return;
     this.disposed = true;

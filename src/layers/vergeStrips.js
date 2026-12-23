@@ -40,21 +40,29 @@ export class VergeStrips {
       const length = Math.hypot(dx, dz);
       if (length < 1e-6) continue;
       const strip = { ax: a.x, az: a.z, tx: dx / length, tz: dz / length, length, side, reach };
-      this.strips.push(strip);
-      const x0 = Math.floor((Math.min(a.x, b.x) - reach) / VERGE_CELL_M);
-      const x1 = Math.floor((Math.max(a.x, b.x) + reach) / VERGE_CELL_M);
-      const z0 = Math.floor((Math.min(a.z, b.z) - reach) / VERGE_CELL_M);
-      const z1 = Math.floor((Math.max(a.z, b.z) + reach) / VERGE_CELL_M);
-      for (let cx = x0; cx <= x1; cx++) {
-        for (let cz = z0; cz <= z1; cz++) {
-          const key = `${cx}:${cz}`;
-          let list = this._cells.get(key);
-          if (!list) this._cells.set(key, (list = []));
-          list.push(strip);
-        }
-      }
-      this.size++;
+      this.insert(strip);
     }
+  }
+
+  /** Range un tronçon déjà mesuré. */
+  insert(strip) {
+    const { ax, az } = strip;
+    const bx = ax + strip.tx * strip.length;
+    const bz = az + strip.tz * strip.length;
+    this.strips.push(strip);
+    const x0 = Math.floor((Math.min(ax, bx) - strip.reach) / VERGE_CELL_M);
+    const x1 = Math.floor((Math.max(ax, bx) + strip.reach) / VERGE_CELL_M);
+    const z0 = Math.floor((Math.min(az, bz) - strip.reach) / VERGE_CELL_M);
+    const z1 = Math.floor((Math.max(az, bz) + strip.reach) / VERGE_CELL_M);
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cz = z0; cz <= z1; cz++) {
+        const key = `${cx}:${cz}`;
+        let list = this._cells.get(key);
+        if (!list) this._cells.set(key, (list = []));
+        list.push(strip);
+      }
+    }
+    this.size++;
   }
 
   /** Vrai si le point est entre une chaussée et sa haie. */
