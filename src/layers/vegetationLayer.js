@@ -969,8 +969,10 @@ export class VegetationLayer {
    *        région, arrivée de la carte de classes).
    * @param {boolean} [resettle] Vrai quand seul le sol a bougé (terrassement) :
    *        chaque tuile est resemée à sa place, sans être retirée d'abord.
+   * @param {Set<string>} [resettled] Les seules tuiles dont le sol a bougé :
+   *        une dalle posée ne fait pas resemer les autres.
    */
-  sync({ replant = false, resettle = false } = {}) {
+  sync({ replant = false, resettle = false, resettled = null } = {}) {
     if (this.disposed || !this.bubble?.frame) return;
 
     for (const key of [...this._planted]) {
@@ -980,7 +982,7 @@ export class VegetationLayer {
         this.remove(key);
         continue;
       }
-      if (resettle) {
+      if (resettle || resettled?.has(key)) {
         this._stale.add(key);
         continue;
       }
@@ -994,7 +996,7 @@ export class VegetationLayer {
 
     // Les parts gardées ne servent qu'aux tuiles proches et à leurs voisines.
     // Elles se lisent dans le sol et l'altitude, que `resettle` annonce changés.
-    if (resettle || this._shares?.size > 64) this._shares?.clear();
+    if (resettle || resettled?.size || this._shares?.size > 64) this._shares?.clear();
     this.queue.length = 0;
     for (const tile of this.bubble.tiles.values()) {
       if (tile.ring > this.maxRing || this._tileBeyondReach(tile)) continue;

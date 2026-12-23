@@ -1,4 +1,3 @@
-import { collectBridgeRails, collectCrossingRails } from './layers/transportCrossings.js';
 import { GenerationGate } from './core/generationGate.js';
 import { GenerationBudget, pauseBetweenTasks } from './core/generationBudget.js';
 import { DECOR_STEP_M, DETAIL_WALL_BUDGET_M, REACH_MARGIN, REACH_MARGIN_M, budgetedRadius, reachedRadius } from './core/decorReach.js';
@@ -69,22 +68,22 @@ import { GenerationMetrics } from './inspect/generationMetrics.js';
 
 import { TerrainBubble } from './terrain/terrainBubble.js';
 import { WaterRelief } from './terrain/waterRelief.js';
-import { findWaterLips, readLipHints } from './terrain/waterLips.js';
 import { WaterSteps } from './layers/waterSteps.js';
 import { splitEntityView } from './layers/tileEntities.js';
 import { CLASS_SOURCE_LAYERS } from './terrain/surfaceClassification.js';
-import { RoofCut } from './terrain/roofCut.js';
+import { DalleComposer } from './dalleComposer.js';
+import { dalleKey } from './core/dalles.js';
+import { emptyLot } from './layers/furniture/lot.js';
 import { GroundClassMap, SURFACE_KINDS } from './terrain/groundClassMap.js';
 import { FarRelief, FAR_DEM_ZOOM_DROP, FAR_ZOOM } from './terrain/farRelief.js';
 import { farGapRules } from './terrain/farCover.js';
 import { VolcanoFire } from './layers/volcanoFire.js';
+import { BUILDING_RADIUS_M, BuildingLayer } from './layers/buildingLayer.js';
 import { RoadNetwork, createRoadMaterials, ROAD_RADIUS_M } from './layers/roadNetwork.js';
 import { RailwayLayer } from './layers/railwayLayer.js';
 import { BridgeLayer } from './layers/bridgeLayer.js';
 import { deckCeilingAt } from './layers/roadWorks.js';
 import { CombinedIndex } from './layers/roadGraph.js';
-import { BuildingLayer } from './layers/buildingLayer.js';
-import { infillAllowed } from './layers/buildingInfill.js';
 import { GardenLayer } from './layers/gardenLayer.js';
 import { StreetLayer } from './layers/streetLayer.js';
 import { FabricIndex, readSettlement, wallLengthsByDistance } from './layers/settlement.js';
@@ -127,8 +126,8 @@ export { FAUNA_CROSS_AHEAD_M } from './layers/faunaCrossing.js';
  * Temps CPU entre deux pauses du montage, même avant la première image.
  */
 const MOUNT_BUDGET_MS = 8;
-/** Réserve des sondes d'eau du réseau routier, lue aussitôt écrite. */
-const WATER_PROBE = {};
+/** Portée du décor détaillé, en mètres : au-delà, une dalle ne porte plus que son bâti en masse. */
+const DETAIL_RADIUS_M = 800;
 
 
 /** L'occupation du sol du relief lointain : les mêmes tuiles, au zoom de son MNT. */
@@ -219,6 +218,8 @@ export class WorldComposer {
     this._wordedRegion = null;
     /** Dernière part de nuit appliquée. `null` force la prochaine à passer. */
     this._night = null;
+    /** Même valeur, qui survit à une reconstruction : une dalle neuve se met à l'heure en naissant. */
+    this._nightMix = 0;
     /** Dernier vent appliqué, pour ne pas réécrire des uniformes inchangés. */
     this._wind = null;
     /** Dernier mouillé appliqué. Survit à une reconstruction. */
@@ -262,7 +263,7 @@ export class WorldComposer {
         bare: SURFACE_KINDS.indexOf('bare'),
       });
     }
-    this.roads = new RoadNetwork({
+    this.roadLayer = new RoadNetwork({
       THREE,
       scene,
       bubble,
@@ -285,7 +286,7 @@ export class WorldComposer {
     const composer = this;
     this._infra = {
       get index() {
-        return new CombinedIndex([composer.roads.index, composer.railways.index]);
+        return new CombinedIndex([composer.roads.index, composer.roads.railIndex]);
       },
       /**
        * Part d'un rectangle sur laquelle les deux réseaux ont quelque chose à
@@ -298,10 +299,7 @@ export class WorldComposer {
         return deckCeilingAt(composer.roads.deckIndex, x, z, margin);
       },
       knownCoverageOf(minX, minZ, maxX, maxZ) {
-        return Math.min(
-          composer.roads.knownCoverageOf(minX, minZ, maxX, maxZ),
-          composer.railways.knownCoverageOf(minX, minZ, maxX, maxZ)
-        );
+        return composer.roads.knownCoverageOf(minX, minZ, maxX, maxZ);
       },
     };
 
@@ -369,6 +367,16 @@ export class WorldComposer {
     // Les trains : la voie publiée par `railwayLayer`, parcourue par image.
     this.trains = new TrainLayer({ THREE, scene, theme });
 
+    this.dalles = new DalleComposer({
+      THREE, root: scene, bubble, groundClass: this.groundClass, theme,
+      layers: {
+        roads: this.roadLayer, railways: this.railways, bridges: this.bridges, buildings: this.buildings,
+        streets: this.streets, gardens: this.gardens, waterSteps: this.waterSteps, furniture: this.furniture,
+      },
+    });
+    /** Réseau routier publié : celui de toutes les dalles posées. */
+    this.roads = this.dalles.roads;
+
     this.vectorTiles = vectorConfig
       ? new VectorTileSource({
           tiles: vectorConfig.tiles,
@@ -380,7 +388,7 @@ export class WorldComposer {
     this.metrics = new GenerationMetrics();
     for (const [object,method,label] of [
       [this.bubble,'processRebuildQueue','terrain'],
-      [this.roads,'rebuild','routes'], [this.buildings,'rebuild','batiments'],
+      [this.roadLayer,'rebuild','routes'], [this.buildings,'rebuild','batiments'],
       [this.furniture,'rebuild','mobilier'], [this.groundClass,'rebuild','carteSol'],
       [this.vegetation,'processQueue','forets'],
       [this.crops,'_scatter','cultures'], [this.fauna,'advance','animationFaune'],
@@ -617,6 +625,72 @@ export class WorldComposer {
     return task;
   }
 
+  /** Dalles à bâtir et à rendre autour d'un point — voir `DalleComposer.plan`. */
+  _planDalles(here) {
+    return this.dalles.plan(this.vectorTiles, here, {
+      near: reachedRadius(DETAIL_RADIUS_M, this.bubble),
+      far: reachedRadius(BUILDING_RADIUS_M, this.bubble),
+    });
+  }
+
+  /** Une liste publiée par les dalles, sans ce que leurs marges répètent. */
+  _heldByDalles(read) {
+    return this.dalles.gather((content) => read(content)?.filter((p) => content.dalle.holds(p.x, p.z)));
+  }
+
+  /** Remet à l'heure les maillages d'une dalle qui vient d'être posée. */
+  _dressDalle({ group }) {
+    const lit = (this._nightMix ?? 0) > 0.01;
+    group.traverse((node) => { if (node.userData.nightOnly) node.visible = lit; });
+  }
+
+  /** Tuiles d'arbres que des dalles recouvrent. */
+  _treeTilesOf(keys) {
+    const tiles = new Set();
+    for (const tile of this.bubble.tiles.values()) if (keys.has(dalleKey(tile.x, tile.y))) tiles.add(tile.key);
+    return tiles;
+  }
+
+  /** Réunit sur la couche du bâti ce que les dalles publient de la ville. */
+  _publishTown(frame, here) {
+    const { buildings, dalles } = this;
+    for (const list of ['footprints', 'terraces', 'shopfronts', 'landmarks', 'personalities']) {
+      buildings[list] = dalles.gather((d) => d.buildings[list]);
+    }
+    buildings._frame = frame;
+    const nearest = this._nearestDalles(here);
+    buildings.applyTown(nearest.flatMap((d) => d.buildings.smokes ?? []), nearest.map((d) => d.buildings.labelRecipe).filter(Boolean));
+  }
+
+  /** Dalles posées, la plus proche d'abord. */
+  _nearestDalles({ x, z }) {
+    return [...this.dalles.live.values()].sort((a, b) =>
+      a.dalle.distanceTo(x, z) - b.dalle.distanceTo(x, z) || (a.dalle.key < b.dalle.key ? -1 : 1));
+  }
+
+  /** Voies que parcourent les trains : entières, donc lues hors des dalles, qui les coupent. */
+  _tracksAround(tiles, here) {
+    const survey = Object.assign(Object.create(this.railways), {
+      group: new this.THREE.Group(), ballastMesh: null, ballastGeometry: null, railMesh: null, railGeometry: null,
+      catenaryMesh: null, catenaryGeometry: null, index: null, tracks: [],
+    });
+    survey.rebuild(this.vectorTiles, tiles, here);
+    survey.group.traverse((node) => node.geometry?.dispose());
+    return survey.tracks;
+  }
+
+  /** Mobilier de la scène : les lots des dalles, plus les repères lointains. */
+  *_assembleFurniture({ cover, near, here, builtUp, places }) {
+    const { furniture, roads } = this;
+    const view = Object.create(furniture);
+    const lots = this._nearestDalles(here).map((d) => d.lot).filter(Boolean);
+    const far = yield* view.composeSteps(cover, near, here, roads.roadSegments, roads.index, roads.junctions, builtUp,
+      new FabricIndex(this.buildings.footprints), roads.railIndex, places, { areas: roads.junctionAreas, part: 'lointain' });
+    if (far) lots.push(far);
+    const infraIndex = this._infra.index;
+    yield* furniture.applyLotsSteps(lots.length ? lots : [emptyLot()], { here, infraIndex, builtUp, roadSegments: roads.roadSegments });
+  }
+
   async _refresh(lng, lat, { force = false, budgetMs, pause } = {}) {
     await this.generation?.wait();
     if (this.disposed) return false;
@@ -627,6 +701,10 @@ export class WorldComposer {
     }
     while (this._centerTask) await this._centerTask;
     if (this.disposed || this._refreshing || this._superseded || !this.vectorTiles || !this.bubble.frame) return false;
+
+    // Une dalle est bâtie dans un repère : le nouveau n'en garde aucune.
+    if (this._dallesFrame !== this.bubble.frame) this.dalles.clear();
+    this._dallesFrame = this.bubble.frame;
 
     const here = this.bubble.frame.toLocal(lng, lat);
     // Les arbres se sèment à part (file par tuile) : ils doivent connaître la portée avant `sync`.
@@ -662,16 +740,15 @@ export class WorldComposer {
     // La végétation suit les tuiles de la bulle, pas le vectoriel : se resynchronise même sans autre changement.
     this.vegetation.sync();
 
-    // Une seule règle pour tout le décor : il se refait d'un bloc quand
-    // l'observateur s'est éloigné du pas de relève de l'ancre, quand le repère,
-    // la région ou la surface affichée du terrain ont changé, ou quand des
-    // données nouvelles sont arrivées. Jamais une couche seule.
-    force ||= this._incompleteRefresh === true;
+    // Le décor est fait de dalles permanentes : on ne bâtit que celles qui
+    // manquent. Ce qui tient à l'observateur et non au lieu (carte du sol,
+    // repères lointains, cultures) suit, lui, le pas de relève.
+    if (regionChanged) this.dalles.invalidate();
+    const resume = this._incompleteRefresh === true;
     const anchor = this._decorAnchor;
-    const stale = regionChanged || !anchor || anchor.frame !== this.bubble.frame ||
-      anchor.surface !== this.bubble.surfaceGeneration ||
+    const sceneStale = regionChanged || !anchor || anchor.frame !== this.bubble.frame ||
       Math.hypot(here.x - anchor.x, here.z - anchor.z) >= (this.bubble.decorStepMeters ?? DECOR_STEP_M);
-    if (!force && !stale && this.vectorTiles.missing(wanted) === 0) return false;
+    if (!force && !resume && !sceneStale && this.vectorTiles.missing(wanted) === 0 && !this._planDalles(here).todo.length) return false;
 
     this._refreshing = true;
     try {
@@ -683,7 +760,7 @@ export class WorldComposer {
           const previous = this._vectorSnapshot[i];
           return !previous || previous.x !== t.x || previous.y !== t.y || previous.entry !== entries[i];
         });
-      if (!force && !stale && !dataChanged) return false;
+      if (!force && !resume && !sceneStale && !dataChanged && !this._planDalles(here).todo.length) return false;
       if (this.disposed || this.bubble.disposed || this._superseded) return false;
       this._incompleteRefresh = true;
       this._building = true;
@@ -703,9 +780,7 @@ export class WorldComposer {
         const pause = budget.checkpoint();
         return pause ? pause.then(alive) : alive();
       };
-      const rebuild = async (layer, label, ...args) => {
-        if (!layer.rebuildSteps) { layer.rebuild(...args); return true; }
-        const steps = layer.rebuildSteps(...args);
+      const run = async (label, steps) => {
         let cpu = 0;
         try {
           while (true) {
@@ -734,199 +809,91 @@ export class WorldComposer {
         budgetedRadius(wallLengthsByDistance(this.vectorTiles, near, frame, here), this._detailBudget)
       );
 
-      // 0. « Sommes-nous en ville ? » — avant tout le monde, parce que la carte
-      //    du sol y peint son trottoir et que les chaussées en dépendent (voies
-      //    piétonnes jetées, voies redondantes absorbées). Lu une seule fois
-      //    ici, puis passé à la voirie et au mobilier, qui posaient la même
-      //    question chacun de leur côté.
-      const { builtUp, builtUpClasses, places, greens, urban, roadUrban } = readSettlement(this.vectorTiles, wanted, this.bubble.frame);
-      // Et « sommes-nous au bord de la mer ? » : la mouette y remplace tout autre oiseau.
-      this.life.setSeaDistance(seaDistanceAt(this.vectorTiles, wanted, this.bubble.frame, here));
+      const { builtUp, places, urban, roadUrban } = readSettlement(this.vectorTiles, wanted, frame);
+      // « Sommes-nous au bord de la mer ? » : la mouette y remplace tout autre oiseau.
+      this.life.setSeaDistance(seaDistanceAt(this.vectorTiles, wanted, frame, here));
       this.metrics?.record('preparationLieu', performance.now() - placeStart);
-
       if (!await checkpoint()) return false;
 
-      // 0 bis. Toits que le MNT a pris pour du relief — avant l'eau, qui lit
-      //    le relief corrigé.
-      const roofCut = new RoofCut({
-        frame,
-        elevationAt: (x, z) => this.bubble._sample(frame.origin.x + x / frame.scale, frame.origin.y + z / frame.scale, NaN),
-      });
-      if (!await rebuild(roofCut, 'toits', this.vectorTiles, near)) return false;
-      this.bubble.setRoofCut?.(roofCut.count ? roofCut : null);
+      // 1. Le sol de toute la scène : cotes d'eau, puis carte des matières, que
+      //    chaque dalle lit.
+      let classArrived = false;
+      if (force || resume || sceneStale || dataChanged) {
+        const bare = (x, z) => this.bubble._sample(frame.origin.x + x / frame.scale, frame.origin.y + z / frame.scale, NaN);
+        const waterStart = performance.now();
+        const waterRelief = new WaterRelief({
+          source: this.vectorTiles, tiles: wanted, frame, elevationAt: bare,
+          waterways: this.theme.water.waterways,
+          benchM: this.bubble.cutBenchM,
+        });
+        this.bubble.setWaterRelief(waterRelief.count ? waterRelief : null);
+        this.metrics?.record('preparationEau', performance.now() - waterStart);
+        const wasReady = this.groundClass.ready;
+        if (!await run('carteSol', this.groundClass.rebuildSteps(cover, wanted, here, frame, {
+          urban,
+          roadUrban,
+          builtUp,
+          elevationAt: (x, z) => this.bubble.rawSurfaceElevationAtLocal(x, z, NaN),
+          demElevationAt: bare,
+          roadTiles: near,
+          roadRadius: reachedRadius(ROAD_RADIUS_M, this.bubble),
+        }))) return false;
+        this.bubble.materials.syncGroundClass();
+        classArrived = !wasReady && this.groundClass.ready;
+      }
 
-      // Les cotes d’eau précèdent les routes et tout ce qui prend appui au sol.
-      const waterStart = performance.now();
-      const waterRelief = new WaterRelief({
-        source: this.vectorTiles, tiles: wanted, frame,
-        waterways: this.theme.water.waterways,
-        benchM: this.bubble.cutBenchM,
-        elevationAt: (x, z) => this.bubble._sample(
-          frame.origin.x + x / frame.scale, frame.origin.y + z / frame.scale, NaN),
-      });
-      this.bubble.setWaterRelief(waterRelief.count ? waterRelief : null);
-      // Les bords de lac qui tombent : barrages et cascades, sur la cote qui vient d'être publiée.
-      const steps = this.waterSteps;
-      const lips = steps && waterRelief.lakes.length ? findWaterLips(waterRelief, readLipHints(this.vectorTiles, wanted, frame)) : [];
-      if (lips.length || steps?.lips.length) steps.rebuild(lips, {
-        groundAt: (x, z) => this.bubble.surfaceElevationAtLocal(x, z, NaN) * this.bubble.verticalScale,
-        verticalScale: this.bubble.verticalScale, frame,
-      });
-      this.metrics?.record('preparationEau', performance.now() - waterStart);
-
-      // 1. Occupation du sol — tout le reste la lit.
-      const wasReady = this.groundClass.ready;
-      if (!await rebuild(this.groundClass, 'carteSol', cover, wanted, here, this.bubble.frame, {
-        urban,
-        roadUrban,
-        builtUp,
-        elevationAt: (x, z) => this.bubble.surfaceElevationAtLocal(x, z, NaN),
-        demElevationAt: (x, z) => this.bubble._sample(frame.origin.x + x / frame.scale, frame.origin.y + z / frame.scale, NaN),
-        roadTiles: near,
-        roadRadius: reachedRadius(ROAD_RADIUS_M, this.bubble),
-      })) return false;
-      this.bubble.materials.syncGroundClass();
-      const classArrived = !wasReady && this.groundClass.ready;
-
-      if (!await checkpoint()) return false;
-
-      // 2. Chaussées — publient l'index et déclenchent le déblai du terrain.
-      //    Les profils ferroviaires naturels participent aux franchissements ;
-      //    le terrain corrigé est publié avant toute pose du décor.
-      const naturalElevation = (x, z) => this.bubble.naturalElevationAtLocal(x, z, 0) * this.bubble.verticalScale;
-      if (!await rebuild(this.roads, 'routes', this.vectorTiles, near, here, {
-        urban,
-        roadUrban,
-        groundKindAt: (x, z) => {
-          const surface = this.groundClass.coverAt(x, z);
-          return surface ? SURFACE_KINDS.indexOf(surface) + 1 : 0;
-        },
-        waterAt: waterRelief.count ? (x, z) => waterRelief.sample(x, z, 0, WATER_PROBE).inWater : null,
-        railwaySegments: collectCrossingRails(this.vectorTiles, near, this.bubble.frame, naturalElevation),
-        railwayBridges: collectBridgeRails(this.vectorTiles, near, this.bubble.frame, naturalElevation),
-      })) return false;
-
-      if (!await checkpoint()) return false;
-
-      // Le semis lit les triangles affichés : leur correction doit être terminée
-      // avant toute pose. Chaque étape garde le budget du terrain.
-      while (this.bubble.processRebuildQueue(budgetMs)) {
+      // 2. Les dalles, de la plus pressée à la moins pressée ; chacune se pose
+      //    dès qu'elle est prête, terrain compris.
+      const laid = new Set();
+      const { todo, gone } = this._planDalles(here);
+      for (const key of gone) this.dalles.drop(key);
+      for (const ask of todo) {
+        const content = await this.dalles.build(this.vectorTiles, ask, region, run);
+        if (!content || !alive()) return false;
+        this.dalles.lay(content);
+        this._dressDalle(content);
+        laid.add(ask.dalle.key);
         if (!await checkpoint()) return false;
       }
 
-      // 2 bis. Ouvrages d'art — après les chaussées, dont ils habillent les
-      //    travées et les têtes de tunnel.
-      this.bridges.rebuild(this.roads.roadSegments, here, { earthworks: this.roads.earthworks, areas: this.roads.junctionAreas, roadIndex: this.roads.elevationIndex });
-      this.bubble.materials.setTunnelMouths?.(this.bridges.tunnelMouths ?? []);
-
+      // 3. Ce qui se partage entre les dalles.
+      this._publishTown(frame, here);
+      this.bridges.lighting?.rebuild(this._heldByDalles((d) => d.bridges?.tunnelFixtures));
+      this.bubble.materials.setTunnelMouths(this._heldByDalles((d) => d.bridges?.tunnelMouths));
+      this.trains.setTracks(frame, this._tracksAround(near, here), here);
       if (!await checkpoint()) return false;
 
-      // 2 ter. Voie ferrée — lit le terrain corrigé, publie son emprise et les voies des trains.
-      this.railways.rebuild(this.vectorTiles, near, here);
-      this.trains.setTracks(this.bubble.frame, this.railways.tracks, here);
+      // 4. Mobilier : les objets des dalles réunis par forme, et les repères
+      //    qui se voient de plus loin qu'elles.
+      if (!await run('mobilier', this._assembleFurniture({ cover, near, here, builtUp, places }))) return false;
 
-      if (!await checkpoint()) return false;
-
-
-      // 4. Bâti — après les chaussées, dont l'emprise rabote ce qu'une
-      //    empreinte pose sur la voie (la donnée en pose : le tracé de la route
-      //    et le contour du bâti viennent de deux relevés différents).
-      //    Là où le pays dit son bâti mal relevé, les parcelles vides des rues
-      //    habitées reçoivent des maisons (`buildingInfill`).
-      const infill = infillAllowed(region) ? {
-        streets: this.roads.roadSegments,
-        builtUpClasses,
-        greens,
-        blocked: (x, z) => { const surface = this.groundClass.surfaceAt(x, z); return surface === 'water' || surface === 'wetland'; },
-      } : null;
-      if (!await rebuild(this.buildings, 'batiments', this.vectorTiles, near, here, {
-        roadIndex: this.roads.index, builtUp, places, infill,
-        // La famille des baies lit la matière sous le bâtiment : `pavement` en ville, `bare` en zone d'activité.
-        surfaceAt: (x, z) => this.groundClass.surfaceAt(x, z),
-      })) return false;
-
-      if (!await checkpoint()) return false;
-
-      // 4 bis. Voirie — après chaussées et bâti.
-      const fabric = new FabricIndex(this.buildings.footprints);
-      if (!await rebuild(this.streets, 'rues', this.roads.roadSegments, here, {
-        builtUp,
-        fabric,
-        urban,
-        roadIndex: this.roads.index,
-        // Les surfaces de carrefour : elles arrêtent les rives de tronçon et
-        // portent les coins de rue.
-        areas: this.roads.junctionAreas,
-      })) return false;
-
-      if (!await checkpoint()) return false;
-
-      // 4 ter. Jardins — après le bâti (maisons) et la voirie (bande revêtue).
-      if (!await rebuild(this.gardens, 'jardins', this.buildings.houses, here, this.streets.index)) return false;
-
-      if (!await checkpoint()) return false;
-
-      // 5. Mobilier — tronçons et index des chaussées, compte de bâtiments
-      //    (`fabric`), emprise ferroviaire, lieux nommés (`places`).
-      if (!await rebuild(this.furniture, 'mobilier',
-        cover,
-        near,
-        here,
-        this.roads.roadSegments,
-        this.roads.index,
-        this.roads.junctions,
-        builtUp,
-        fabric,
-        this.railways.index,
-        places,
-        {
-          // Les surfaces de carrefour : un panneau de priorité se pose à une
-          // bouche, et la bouche n'existe que là.
-          areas: this.roads.junctionAreas,
-          // Maisons du bâti déjà posé — voir `furniture/domesticFauna.js`.
-          houses: this.buildings.houses,
-          garlandFacades: this.buildings.garlandFacades,
-        }
-      )) return false;
-
-      if (!await checkpoint()) return false;
-
-      // 5 bis. Le sol entre une chaussée et sa haie de bas-côté : de l'herbe,
-      //    peinte sur la carte une fois les haies posées. Avant les arbres et
-      //    les cultures, qui la relisent.
+      // Le sol entre une chaussée et sa haie de bas-côté : de l'herbe, peinte
+      // avant les arbres et les cultures, qui la relisent.
       this.groundClass.paintVerges(this.furniture.verges);
 
-      // 6. Arbres — après les chaussées, dont l'emprise décide où le semis
-      //    s'interrompt. Chaque tuile est resemée à sa place, sans rien
-      //    retirer : l'emprise et le terrain ont pu changer. Seuls l'arrivée de
-      //    la carte du sol et un changement de région font tout replanter.
-      this.vegetation.sync({ replant: classArrived || regionChanged, resettle: true });
+      // 5. Arbres — après les chaussées, dont l'emprise décide où le semis
+      //    s'interrompt.
+      this.vegetation.sync({ replant: classArrived || regionChanged, resettled: this._treeTilesOf(laid) });
       this.vegetation.setPlants('plantations-mobilier', this.furniture.trees);
       this.vegetation.setPlants('vergers-mobilier', this.furniture.orchardTrees, { thinned: true });
-      this.vegetation.setPlants('plantations-jardins', this.gardens.trees);
+      this.vegetation.setPlants('plantations-jardins', this.dalles.gather((d) => d.gardens?.trees));
       this.vegetation.update(here.x, here.z);
-
       if (!await checkpoint()) return false;
 
-      // 7. Cultures — même carte que le sol.
+      // 6. Cultures — même carte que le sol ; les haies de bas-côté bornent le champ.
       this.crops.invalidate();
-      // Les haies de bas-côté, posées par le mobilier, bornent le champ.
       this.crops.setVerges(this.furniture.verges);
       this.crops.update(here.x, here.z, { force: true });
-
       if (!await checkpoint()) return false;
 
-      // 8. Bêtes et tracteurs à faire vivre. Publiés par le mobilier (fermes,
-      //    labours), qui seul a lu les tuiles : c'est l'endroit où une couche
-      //    animée par image reprend le travail d'une couche reconstruite
-      //    tous les 250 mètres.
+      // 7. Bêtes et tracteurs, que le mobilier publie et que d'autres couches font vivre.
       this.fauna.setAnimals(this.furniture.fauna, here);
       this.tractors.setTractors(this.furniture.tractors, here);
 
       // Maillages neufs : ils naissent éteints, il faut leur repasser l'heure.
       this._night = null;
       this._vectorSnapshot = wanted.map((t, i) => ({ x: t.x, y: t.y, entry: entries[i] }));
-      this._decorAnchor = { x: here.x, z: here.z, frame, surface: this.bubble.surfaceGeneration };
+      if (!anchor || sceneStale || force || resume) this._decorAnchor = { x: here.x, z: here.z, frame };
       this._incompleteRefresh = false;
       return true;
     } catch (e) {
@@ -1177,7 +1144,8 @@ export class WorldComposer {
    */
   setNight(mix) {
     if (this.disposed || mix === this._night) return;
-    this._night = mix;
+    this._night = this._nightMix = mix;
+    this.dalles.setNight(mix);
     this.buildings.setNight(mix);
     this.furniture.setNight(mix);
     this.life.setNight(mix);
@@ -1243,7 +1211,7 @@ export class WorldComposer {
   setSightline(from, to, options) {
     if (this.disposed) return;
     setSightline(this.sightline, from, to, options);
-    this.furniture.updateSightline();
+    this.furniture.updateSightline(this.dalles.linearGroups);
   }
 
   dispose() {
@@ -1255,6 +1223,7 @@ export class WorldComposer {
     this.spectators.dispose();
     this.tractors.dispose();
     this.trains.dispose();
+    this.dalles.clear();
     this.furniture.dispose();
     this.crops.dispose();
     this.vegetation.dispose();
@@ -1264,7 +1233,7 @@ export class WorldComposer {
     this.railways.dispose();
     this.bridges.dispose();
     this.waterSteps?.dispose();
-    this.roads.dispose(); // avant la bulle : retire son déblai en partant
+    this.roadLayer.dispose(); // avant la bulle : retire son déblai en partant
     this.roadMaterials.dispose();
     this.vectorTiles?.dispose();
     this.groundClass.dispose();

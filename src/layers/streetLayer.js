@@ -1,5 +1,6 @@
 import { storedProfileGeometrySteps } from './profileGeometry.js';
 import { CellMeshes } from './cellMeshes.js';
+import { clipGeometry } from '../core/clipRect.js';
 /*
  * streetLayer — bordures en béton et caniveaux des rues habitées.
  * Le support porte tout le sol piéton : aucune dalle ni jupe ne le recouvre.
@@ -675,7 +676,9 @@ export class StreetLayer {
     const { THREE } = this;
     const geometry = yield* storedProfileGeometrySteps(THREE, store);
 
-    this.cells.set(geometry);
+    // Une rue déborde sur la dalle voisine, qui la dessine aussi : on coupe à la limite.
+    const dalle = this.bubble?.dalle;
+    this.cells.set(dalle && geometry && !clipGeometry(THREE, geometry, dalle) ? null : geometry);
   }
 
   /** Le marquage de la voirie, dans son maillage à lui : ce n'est pas la même matière. */

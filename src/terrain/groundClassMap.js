@@ -1606,18 +1606,21 @@ export class GroundClassMap {
   /**
    * Rend à l'herbe le sol entre chaque chaussée et sa haie de bas-côté (voir
    * `paintVergeStrips`). Les haies sont posées par le mobilier, qui lit cette
-   * carte : la bande ne peut être peinte qu'après lui, une fois par relecture.
+   * carte : la bande ne peut être peinte qu'après lui, chacune une fois par relecture.
    * Si la relecture est déjà au GPU, seules les lignes touchées y repartent.
    *
    * @param {import('../layers/vergeStrips.js').VergeStrips|null} verges
    * @returns {boolean} vrai si la carte a changé.
    */
   paintVerges(verges) {
-    if (this.disposed || !this._data || !this._vergesPending) return false;
+    if (this.disposed || !this._data) return false;
+    if (this._vergesPending) this._vergesPainted = new WeakSet();
     this._vergesPending = false;
     this.hedgeVerged = 0;
-    if (!verges?.strips?.length) return false;
-    const touched = paintVergeStrips(this._data, CLASS_PIXELS, verges.strips, {
+    const strips = (verges?.strips ?? []).filter((strip) => !this._vergesPainted.has(strip));
+    if (!strips.length) return false;
+    for (const strip of strips) this._vergesPainted.add(strip);
+    const touched = paintVergeStrips(this._data, CLASS_PIXELS, strips, {
       left: this.origin.x,
       top: this.origin.y,
       perMeter: CLASS_PIXELS / CLASS_AREA_M,
