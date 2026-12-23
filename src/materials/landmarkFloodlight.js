@@ -75,6 +75,49 @@ export function markFloodlit(colors, length, ranges) {
   }
 }
 
+/**
+ * Les rangs de boîte partagés entre dalles. Une dalle marque ses sommets avec
+ * ses propres numéros ; à la pose, tant que ses couleurs sont en mémoire, ils
+ * deviennent des rangs libres, tenus jusqu'à son retrait. Un repère de trop
+ * reste sombre.
+ */
+export class FloodSlots {
+  constructor(floodlights) {
+    this.floodlights = floodlights;
+    this.taken = new Array(FLOODLIT_MAX).fill(null);
+  }
+
+  /** @param {string} key Dalle. @param {Object[]} landmarks Repères, dans l'ordre de leurs numéros. */
+  lay(key, landmarks, colors) {
+    const slotOf = [0];
+    for (const l of landmarks) {
+      const i = Number.isFinite(l.angle) && l.size > 0 ? this.taken.indexOf(null) : -1;
+      slotOf.push(i + 1);
+      if (i < 0) continue;
+      this.taken[i] = key;
+      this.floodlights.box.value[i].set(l.x, l.z, Math.cos(l.angle), Math.sin(l.angle));
+      this.floodlights.size.value[i].set(l.size, l.short ?? l.size, l.y, l.top);
+    }
+    if (landmarks.length) {
+      for (let i = 2; i < colors.length; i += 3) {
+        const own = colors[i] & FLOODLIT_MAX;
+        if (own) colors[i] = (colors[i] & ~FLOODLIT_MAX) | slotOf[own];
+      }
+    }
+    this._count();
+  }
+
+  drop(key) {
+    for (let i = 0; i < FLOODLIT_MAX; i++) if (this.taken[i] === key) this.taken[i] = null;
+    this._count();
+  }
+
+  _count() {
+    this.floodlights.lit = this.taken.findLastIndex((k) => k !== null) + 1;
+    setFloodlightNight(this.floodlights, this.floodlights.night);
+  }
+}
+
 export function installFloodlight(material, floodlights) {
   const previous = material.onBeforeCompile;
   material.onBeforeCompile = (shader) => {

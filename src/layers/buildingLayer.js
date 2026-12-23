@@ -43,7 +43,7 @@ import { clipPolygonOutsideCorridor } from './roadCorridor.js';
 import { roadStyleFor, hiddenInTown } from './roadNetwork.js';
 import { distanceToSegment } from './roadGraph.js';
 import { Kit } from './furnitureKit.js';
-import { FLOODLIT_KINDS, createFloodlights, installFloodlight, aimFloodlights, setFloodlightNight, markFloodlit } from '../materials/landmarkFloodlight.js';
+import { FLOODLIT_KINDS, createFloodlights, installFloodlight, aimFloodlights, setFloodlightNight, markFloodlit, FloodSlots, FLOODLIT_MAX } from '../materials/landmarkFloodlight.js';
 import { appendBellGable, appendChurchWindows, castleTowers, appendBattlements, appendRetailSign, stiltsKit, appendTimberFrame, facadeWordBand, facadeWordText, appendFacadeWord, wallStripeSpans } from './buildingCharacterGeometry.js';
 import { isAncientName, loneRuinGabarit, ruinFormByName, ruinFormFor, ruinGabaritIn, ruinKit } from './ruinGeometry.js';
 import { defaultTheme } from '../themes/default.js';
@@ -2407,17 +2407,19 @@ export class BuildingLayer {
    * @param {Object|null} [options.infill] Semis du bâti mal relevé
    *        (`buildingInfill`) : `{streets, builtUpClasses, greens, blocked}`. Absent, seules
    *        les empreintes des tuiles sont bâties.
+   * @param {boolean} [options.detail] Faux pour une dalle du lointain, bâtie sans baies.
    * @returns {boolean} vrai si des bâtiments ont été produits.
    */
   rebuild(...args) { return finishGeneration(this.rebuildSteps(...args)); }
 
-  *rebuildSteps(source, tiles, here, { roadIndex = null, builtUp = null, places = null, infill = null, surfaceAt = null } = {}) {
+  *rebuildSteps(source, tiles, here, { roadIndex = null, builtUp = null, places = null, infill = null, surfaceAt = null, detail = true } = {}) {
     if (this.disposed || !this.bubble?.frame || !source) return false;
     this._roadIndex = roadIndex;
     this._surfaceAt = surfaceAt;
     this._builtUp = builtUp;
     this._villages = places?.filter((place) => place.class === 'village') ?? [];
     this._infill = infill;
+    this._detail = detail;
     // Les pièces partagées ne vivent que le temps d'une reconstruction : gardées, elles pèseraient sur le tas retenu.
     this._kits = new Map();
     try {
@@ -2440,7 +2442,13 @@ export class BuildingLayer {
 
     const walls = createFacetBuffer(this._wallValues);
     const lamps = createFacetBuffer(this._lampValues);
-    const labels = { positions: [], uvs: [], normals: [], painted: [] };
+    // Bâti d'une seule dalle (`terrainBubble.openGround`) : seules les bâtisses
+    // qu'elle tient sont maillées, et ce qui est unique au monde — fumées,
+    // projecteurs, enseignes — est publié pour `applyTown`.
+    const dalle = bubble.dalle ?? null;
+    const notebook = dalle ? this.labelAtlas.notebook() : null;
+    const labels = { positions: [], uvs: [], normals: [], painted: [], ...(notebook && { requests: [], notes: notebook.notes }) };
+    this._labels = notebook ?? this.labelAtlas;
     const houses = [];
     const garlandFacades = [];
     const garlands = this.theme.furniture?.christmas?.garlands;
@@ -2457,7 +2465,7 @@ export class BuildingLayer {
     // Vidée avant d'être remplie : la géométrie qui référence ses cases
     // (`labels`, ci-dessus) est de toute façon intégralement refaite dans
     // cette même passe — voir l'en-tête de `LabelAtlas`.
-    this.labelAtlas.reset();
+    if (!dalle) this.labelAtlas.reset();
     // Les empreintes sont découpées par les tuiles : une même bâtisse revient
     // d'une tuile à l'autre. On dédoublonne sur un centre au demi-mètre, croisé
     // avec le nombre de sommets — deux bâtisses voisines peuvent partager un
@@ -2555,7 +2563,7 @@ export class BuildingLayer {
     // le plus lointain, jamais ce qui est sous les yeux.
     candidates.sort((a, b) => a.distance - b.distance || a.x - b.x || a.z - b.z);
     const beyond = candidates.findIndex((c) => c.distance > DECOR_STABLE_RADIUS_M);
-    const ceiling = Math.max(BUILDING_MAX_COUNT, beyond === -1 ? candidates.length : beyond);
+    const ceiling = dalle ? Infinity : Math.max(BUILDING_MAX_COUNT, beyond === -1 ? candidates.length : beyond);
     if (candidates.length > ceiling) {
       console.info(
         `[buildingLayer] ${candidates.length} empreintes dans ${BUILDING_RADIUS_M} m, ` +
@@ -2659,16 +2667,23 @@ export class BuildingLayer {
     let built = 0;
     let panes = 0;
     const footprints = [];
+    const outskirts = [];
     for (const candidate of candidates) {
       yield;
       // Un point d'intérêt fait d'une petite emprise une chapelle ou une échoppe.
       if (tiny.has(candidate) && !owners.has(candidate)) continue;
       if (crossed.has(candidate)) continue;
+      if (dalle && !dalle.holds(candidate.x, candidate.z)) {
+        footprints.push({ x: candidate.x, z: candidate.z, ring: candidate.footprint ?? null });
+        const box = candidate.footprint ? orientedBox(candidate.footprint) : null;
+        if (box) outskirts.push({ x: box.cx, z: box.cz, box });
+        continue;
+      }
       // Deux portées, et elles ne sont pas les mêmes : de jour la baie n'est
       // qu'un contraste dans un mur, de nuit c'est une lumière dans le noir. La
       // seconde porte donc bien plus loin que la première.
       const openings =
-        candidate.distance <= Math.min(PANE_RADIUS_M, radius)
+        this._detail && candidate.distance <= Math.min(PANE_RADIUS_M, radius)
           ? { panes: 0, lit: candidate.distance <= Math.min(WINDOW_RADIUS_M, radius) ? lamps : null, budget: Infinity }
           : null;
       const firstColor = walls.colors.length;
@@ -2700,22 +2715,30 @@ export class BuildingLayer {
     this.paneCount = panes;
     this.windowCount = lamps.positions.length / 9;
     this.houses = houses;
+    this.outskirts = outskirts;
     this.garlandFacades = garlandFacades;
     this._garlands = null;
     this.footprints = footprints;
     this.terraces = terraces;
     this._terraceSink = null;
-    this.smoke.set(smokes);
+    if (!dalle) this.smoke.set(smokes);
+    this.smokes = smokes;
     this._smokeSink = null;
     this.shopfronts = shopfronts;
     this._shopfrontSink = null;
     this.landmarks = landmarks;
     this._landmarkSink = null;
-    const floodSlots = aimFloodlights(this.floodlights, landmarks, here);
+    // Une dalle numérote ses repères pour elle-même ; `FloodSlots` les traduit en la posant.
+    this.floodlit = dalle ? floodlit.filter((_, i) => i % 3 === 2).slice(0, FLOODLIT_MAX) : [];
+    const floodSlots = dalle
+      ? new Map(this.floodlit.map((l, i) => [l, i + 1]))
+      : aimFloodlights(this.floodlights, landmarks, here);
     for (let i = 2; i < floodlit.length; i += 3) floodlit[i] = floodSlots.get(floodlit[i]) ?? 0;
-    this.personalities = personalities;
+    this.personalities = dalle ? personalities.filter((p) => dalle.holds(p.x, p.z)) : personalities;
     this._applyWindows(lamps);
-    this._applyLabels(labels);
+    this.labelRecipe = dalle ? labels : null;
+    if (!dalle) this._applyLabels(labels);
+    this._labels = this.labelAtlas;
     if (walls.positions.length === 0) {
       this.cells.set(null);
       return;
@@ -3059,7 +3082,7 @@ export class BuildingLayer {
             openings,
             walls,
             labels,
-            this.labelAtlas,
+            this._labels,
             a,
             b,
             nx,
@@ -3095,7 +3118,7 @@ export class BuildingLayer {
             });
         }
 
-        if (ownWordBands?.[i]) appendFacadeWord(labels, this.labelAtlas, a, b, nx, nz, ownWordBands[i], look.word.text, wallColor, ownWordTheme);
+        if (ownWordBands?.[i]) appendFacadeWord(labels, this._labels, a, b, nx, nz, ownWordBands[i], look.word.text, wallColor, ownWordTheme);
 
         // Colombage, au même rayon que les baies.
         if (timbered) {
@@ -3114,13 +3137,13 @@ export class BuildingLayer {
             kind: personalityClass,
             windows: shopWindows,
           });
-          appendFacadeWord(labels, this.labelAtlas, a, b, nx, nz, wordBand, wordText, wallColor, wordTheme);
+          appendFacadeWord(labels, this._labels, a, b, nx, nz, wordBand, wordText, wallColor, wordTheme);
           if (personality === 'retail') {
-            appendRetailSign(walls, labels, this.labelAtlas, a, b, nx, nz, frontFloor, personalityName, look);
+            appendRetailSign(walls, labels, this._labels, a, b, nx, nz, frontFloor, personalityName, look);
           } else appendShopSignBlade(
             walls,
             labels,
-            this.labelAtlas,
+            this._labels,
             a,
             b,
             nx,
@@ -3582,6 +3605,28 @@ export class BuildingLayer {
   }
 
   /** (Ré)alimente le maillage des fenêtres allumées. */
+  /**
+   * Pose ce que le bâti a d'unique au monde, pour l'ensemble des dalles.
+   * @param {Object[]} smokes Cheminées qui fument.
+   * @param {Object[]} recipes `labelRecipe` des dalles, la plus proche d'abord.
+   */
+  applyTown(smokes, recipes) {
+    this.smoke.set(smokes);
+    this._applyLabels(this.labelAtlas.unfold(recipes));
+  }
+
+  /** Rangs de projecteurs des repères d'une dalle — voir `FloodSlots`. */
+  get floodSlots() {
+    return (this._floodSlots ??= new FloodSlots(this.floodlights));
+  }
+
+  /** Lâche les mailles construites sans les détruire : elles sont à qui les range. */
+  release() {
+    this.cells.release();
+    this.windowMesh = null;
+    this.windowGeometry = null;
+  }
+
   _applyWindows(windows) {
     const { THREE } = this;
 
@@ -3603,6 +3648,7 @@ export class BuildingLayer {
       // Après les murs : un panneau additif sans écriture de profondeur doit
       // être dessiné une fois le mur en place.
       mesh.renderOrder = 6;
+      mesh.userData.nightOnly = true;
       mesh.visible = this.windowMaterial.opacity > 0.01;
       this.scene.add(mesh);
       this.windowMesh = mesh;

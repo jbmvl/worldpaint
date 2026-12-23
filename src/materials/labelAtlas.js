@@ -189,6 +189,7 @@ export function signCardLayout(widthPx, heightPx, hasName) {
  */
 export function pushLabelQuad(buffer, a, b, bottom, top, uv, painted = 0) {
   const { u0, v0, u1, v1 } = uv;
+  buffer.requests?.push(uv.request);
   // u1 (fin du texte) sur `a` (droite), u0 (début) sur `b` (gauche).
   const verts = [
     [a.x, bottom, a.y, u1, v1],
@@ -278,12 +279,9 @@ export class LabelAtlas {
     const cached = this._cache.get(key);
     if (cached) return cached;
 
-    const measure = (t, fontPx) => textWidth(this.ctx, t, fontPx, font);
-    const fit = fitLabelText({ text, maxWidthPx, maxFontPx, minFontPx, measure });
-    if (!fit) return null;
-
-    const cellW = Math.ceil(fit.widthPx) + LABEL_PADDING_PX * 2;
-    const cellH = Math.ceil(fit.fontPx * LABEL_LINE_HEIGHT_RATIO) + LABEL_PADDING_PX * 2;
+    const size = this._fit(text, { maxWidthPx, maxFontPx, minFontPx, font });
+    if (!size) return null;
+    const { fit, cellW, cellH } = size;
 
     const cell = this._reserve(cellW, cellH);
     if (!cell) return null;
@@ -306,6 +304,74 @@ export class LabelAtlas {
     };
     this._cache.set(key, uv);
     return uv;
+  }
+
+  /** Corps et case d'un texte, sans rien réserver. */
+  _fit(text, { maxWidthPx, maxFontPx, minFontPx = 10, font = LABEL_FONT_FAMILY }) {
+    const measure = (t, fontPx) => textWidth(this.ctx, t, fontPx, font);
+    const fit = fitLabelText({ text, maxWidthPx, maxFontPx, minFontPx, measure });
+    if (!fit) return null;
+    return {
+      fit,
+      cellW: Math.ceil(fit.widthPx) + LABEL_PADDING_PX * 2,
+      cellH: Math.ceil(fit.fontPx * LABEL_LINE_HEIGHT_RATIO) + LABEL_PADDING_PX * 2,
+    };
+  }
+
+  /**
+   * Un carnet qui répond comme l'atlas mais ne peint rien : il note les
+   * demandes et rend des cases aux coordonnées unitaires. Une dalle le remplit,
+   * l'atlas unique est peint ensuite pour toutes celles posées (`unfold`).
+   */
+  notebook() {
+    const notes = [];
+    const known = new Map();
+    const note = (kind, args, widthPx, heightPx) => {
+      const key = JSON.stringify([kind, args]);
+      let request = known.get(key);
+      if (request === undefined) known.set(key, (request = notes.push({ kind, args }) - 1));
+      return { u0: 0, v0: 0, u1: 1, v1: 1, widthPx, heightPx, request };
+    };
+    return {
+      notes,
+      place: (text, options = {}) => {
+        const cell = text ? this._fit(text, options) : null;
+        return cell && note('place', [text, options], cell.cellW, cell.cellH);
+      },
+      placeSign: (options) => note('placeSign', [options], Math.ceil(options.widthPx), Math.ceil(options.heightPx)),
+    };
+  }
+
+  /**
+   * Repeint l'atlas pour des étiquettes notées au carnet, dans l'ordre reçu :
+   * quand il est plein, ce sont les dernières qui manquent.
+   *
+   * @param {Object[]} recipes `{positions, uvs, normals, painted, requests, notes}` :
+   *        `requests` dit la demande de chaque quad, un rang dans `notes`.
+   * @returns {Object} les quads servis, prêts à mailler.
+   */
+  unfold(recipes) {
+    this.reset();
+    const out = { positions: [], uvs: [], normals: [], painted: [] };
+    for (const recipe of recipes) {
+      const cells = recipe.notes.map(({ kind, args }) => this[kind](...args));
+      recipe.requests.forEach((request, quad) => {
+        const cell = cells[request];
+        if (!cell) return;
+        for (let v = quad * 6; v < quad * 6 + 6; v++) {
+          for (let k = v * 3; k < v * 3 + 3; k++) {
+            out.positions.push(recipe.positions[k]);
+            out.normals.push(recipe.normals[k]);
+          }
+          out.painted.push(recipe.painted[v]);
+          out.uvs.push(
+            cell.u0 + recipe.uvs[v * 2] * (cell.u1 - cell.u0),
+            cell.v0 + recipe.uvs[v * 2 + 1] * (cell.v1 - cell.v0)
+          );
+        }
+      });
+    }
+    return out;
   }
 
   /**

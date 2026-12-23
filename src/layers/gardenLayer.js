@@ -305,12 +305,13 @@ export class GardenLayer {
    * @param {{x:number, z:number}} here Position locale du coureur.
    * @param {Object|null} [pavement] Bande revêtue publiée par `streetLayer` :
    *        une clôture ne traverse pas un trottoir.
+   * @param {Array} [neighbours] Maisons qui gênent un jardin sans en avoir ici.
    * @returns {boolean} vrai si des jardins ont été posés.
    */
   rebuild(...args) { return finishGeneration(this.rebuildSteps(...args)); }
 
   /** `rebuild` en étapes : une par jardin, maillage et buissons publiés à la fin. */
-  *rebuildSteps(houses, here, pavement = null) {
+  *rebuildSteps(houses, here, pavement = null, neighbours = houses || []) {
     if (this.disposed || !this.bubble?.frame) return false;
 
     const buffer = createFacetBuffer(this._bufferValues);
@@ -321,7 +322,6 @@ export class GardenLayer {
       .map((house) => ({ house, distance: Math.hypot(house.x - here.x, house.z - here.z) }))
       .filter((entry) => entry.distance <= reachedRadius(GARDEN_RADIUS_M, this.bubble));
 
-    const neighbours = houses || [];
     const index = this.roads?.index || null;
     // Le trottoir compte autant que la chaussée : c'est la clôture qui cède, jamais la rue.
     const clear = (x, z) => !inCorridor(index, x, z) && !pavement?.covers(x, z, 0);
