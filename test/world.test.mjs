@@ -2284,6 +2284,7 @@ test('hors de toute région, le décor s’éteint et rien n’est chargé', asy
       frame: { toLocal: () => ({ x: 0, z: 0 }) },
       surfaceElevationAtLocal: () => 40,
     },
+    dalles: { clear() {} },
     root: { visible: true },
     landscape: null,
     regionOverride: null,

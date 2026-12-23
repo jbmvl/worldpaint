@@ -121,9 +121,16 @@ export class DalleComposer {
     const todo = [...wanted.values()].filter(({ dalle, near }) => {
       const content = this.live.get(dalle.key);
       return !content || content.epoch !== this.epoch || (near && !content.near)
-        || content.missing > source.missing(content.tiles);
+        || content.missing > source.missing(content.tiles)
+        || this._reliefArrived(content.reliefMissing);
     }).sort((a, b) => urgency(a) - urgency(b));
     return { todo, gone: [...this.live.keys()].filter((key) => !wanted.has(key)) };
+  }
+
+  /** Vrai si une altitude qui manquait est arrivée depuis. */
+  _reliefArrived(missing) {
+    const { elevation } = this.bubble;
+    return missing.some((key) => elevation.tiles.has(`${elevation.zoom}/${key}`));
   }
 
   /** Tuiles vectorielles que lit une dalle, dans un ordre qui ne dépend que d'elles. */
@@ -151,7 +158,8 @@ export class DalleComposer {
     const tiles = this._tilesFor(dalle, source.zoom);
     const key = tiles.map((t) => `${t.x}/${t.y}`).join(' ');
     const known = this._dossiers.get(key);
-    if (known?.frame === frame && known.missing <= source.missing(tiles)) {
+    if (known?.frame === frame && known.missing <= source.missing(tiles)
+      && !this._reliefArrived(known.reliefMissing)) {
       this._dossiers.delete(key);
       this._dossiers.set(key, known);
       return known;
@@ -161,9 +169,9 @@ export class DalleComposer {
     for (const t of tiles) {
       for (const d of bubble._demTiles(t.x * k - 1, t.y * k - 1, k + 2)) dem.set(`${d.x}/${d.y}`, d);
     }
-    await Promise.all([
+    const [heights] = await Promise.all([
+      Promise.all([...dem.values()].map((d) => bubble.elevation.load(d.x, d.y))),
       ...tiles.map((t) => source.load(t.x, t.y)),
-      ...[...dem.values()].map((d) => bubble.elevation.load(d.x, d.y)),
     ]);
     if (bubble.frame !== frame) return null;
 
@@ -178,6 +186,8 @@ export class DalleComposer {
     const dossier = {
       frame, tiles, key,
       missing: source.missing(tiles),
+      /** Clés des tuiles d'altitude qui ont manqué. */
+      reliefMissing: [...dem.keys()].filter((_, i) => !heights[i]),
       settlement: readSettlement(source, tiles, frame),
       cover: splitEntityView(source, tiles, CLASS_SOURCE_LAYERS),
       roofCut: roofCut.count ? roofCut : null,
@@ -210,6 +220,7 @@ export class DalleComposer {
       dalle, near, group,
       epoch: this.epoch,
       missing: dossier.missing,
+      reliefMissing: dossier.reliefMissing,
       tiles: dossier.tiles,
       ground: this.bubble.openGround(dalle, dalle.halfDiagonal + DALLE_MARGIN_M, near),
       roads: null, railways: null, bridges: null, streets: null, gardens: null, buildings: null, lot: null,

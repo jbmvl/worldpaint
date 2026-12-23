@@ -36,7 +36,7 @@ import { finishGeneration } from '../core/generationSteps.js';
 import { meshSupport } from './meshSupport.js';
 import { markRockFill } from './rockFill.js';
 import {
-  createLocalFrame,
+  createAnchoredFrame,
   tilesAround,
   tilesCovering,
   tileKey,
@@ -420,7 +420,7 @@ export class TerrainBubble {
     if (needsFrame) {
       this._clearTiles();
       this._grounds?.clear();
-      this.frame = createLocalFrame(lng, lat, this.zoom);
+      this.frame = createAnchoredFrame(lng, lat, this.zoom);
       this.materials?.setFrame(this.frame);
       this._waterRelief = null;
       this._roofCut = null;

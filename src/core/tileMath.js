@@ -102,6 +102,24 @@ export function createLocalFrame(originLng, originLat, z) {
   });
 }
 
+/** Zoom des mailles qui ancrent les repères : une dizaine de kilomètres de côté. */
+export const FRAME_ANCHOR_ZOOM = 11;
+
+/**
+ * Le repère commun à toute une maille du monde, ancré à son centre. Deux
+ * départs de la même maille y donnent au même lieu les mêmes coordonnées : une
+ * dalle bâtie lors d'une visite se relit telle quelle à la suivante. Le départ
+ * n'est donc pas en (0, 0) — sa place se lit par `toLocal`.
+ */
+export function createAnchoredFrame(lng, lat, z) {
+  const t = lngLatToTile(lng, lat, FRAME_ANCHOR_ZOOM);
+  return createLocalFrame(
+    tileXToLng(Math.floor(t.x) + 0.5, FRAME_ANCHOR_ZOOM),
+    tileYToLat(Math.floor(t.y) + 0.5, FRAME_ANCHOR_ZOOM),
+    z
+  );
+}
+
 /**
  * Décode un pixel Terrarium (Mapzen / AWS elevation-tiles-prod) en mètres.
  * Format : altitude = (R * 256 + G + B / 256) - 32768.
