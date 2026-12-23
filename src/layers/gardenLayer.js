@@ -16,6 +16,7 @@
  * le compositeur les transmet au rendu commun de végétation.
  */
 
+import { finishGeneration } from '../core/generationSteps.js';
 import { randomAt } from '../core/groundSeed.js';
 import { pushPanel } from './buildingLayer.js';
 import { srgb } from '../core/color.js';
@@ -306,11 +307,14 @@ export class GardenLayer {
    *        une clôture ne traverse pas un trottoir.
    * @returns {boolean} vrai si des jardins ont été posés.
    */
-  rebuild(houses, here, pavement = null) {
+  rebuild(...args) { return finishGeneration(this.rebuildSteps(...args)); }
+
+  /** `rebuild` en étapes : une par jardin, maillage et buissons publiés à la fin. */
+  *rebuildSteps(houses, here, pavement = null) {
     if (this.disposed || !this.bubble?.frame) return false;
 
     const buffer = createFacetBuffer(this._bufferValues);
-    this.trees = [];
+    const trees = [];
     let built = 0;
 
     const near = (houses || [])
@@ -332,17 +336,19 @@ export class GardenLayer {
       if (margin == null) continue;
       if (!isDetached(house, neighbours, margin)) continue;
 
-      this._appendGarden(buffer, house, margin);
+      this._appendGarden(buffer, trees, house, margin);
       built++;
+      yield;
     }
 
     this.count = built;
+    this.trees = trees;
     this._apply(buffer);
     return built > 0;
   }
 
   /** Un jardin : sa clôture, son portillon, ses buissons. */
-  _appendGarden(buffer, house, margin) {
+  _appendGarden(buffer, trees, house, margin) {
     const { bubble } = this;
     const ground = (x, z) => bubble.surfaceElevationAtLocal(x, z) * bubble.verticalScale;
     const tone = FENCE_TONES[Math.floor(randomAt(bubble.frame, house.x, house.z, 223) * FENCE_TONES.length)];
@@ -394,7 +400,7 @@ export class GardenLayer {
       }
     }
 
-    this._appendBushes(buffer, house, margin);
+    this._appendBushes(trees, house, margin);
   }
 
   /** Une planche : un rectangle et sa pointe. */
@@ -415,7 +421,7 @@ export class GardenLayer {
   }
 
   /** Les buissons du jardin, posés le long de la clôture (pas semés au hasard dans l'enclos). */
-  _appendBushes(buffer, house, margin) {
+  _appendBushes(trees, house, margin) {
     const { bubble } = this;
     const ground = (x, z) => bubble.surfaceElevationAtLocal(x, z) * bubble.verticalScale;
     const { box } = house;
@@ -455,7 +461,7 @@ export class GardenLayer {
       const height = radius * (1.15 + randomAt(bubble.frame, x, z, 257) * 0.7);
       const variants = this.theme.trees.essences.bushy;
       const shade = .88 + randomAt(bubble.frame, x, z, 263) * .24;
-      this.trees.push({ x, y: ground(x, z) - .1, z, height, aspect: radius * 2 / height,
+      trees.push({ x, y: ground(x, z) - .1, z, height, aspect: radius * 2 / height,
         variant: variants[Math.floor(randomAt(bubble.frame, x, z, 269) * variants.length)],
         rotation: randomAt(bubble.frame, x, z, 271) * Math.PI * 2, color: [shade, shade, shade] });
       placed++;

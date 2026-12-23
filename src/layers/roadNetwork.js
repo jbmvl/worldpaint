@@ -88,7 +88,7 @@ import { DECOR_STEP_M, reachedRadius } from '../core/decorReach.js';
  * sentier, et une contre-allée de campagne est un objet du paysage.
  */
 
-import { gradeRoadNetwork, smoothRoadProfilesSteps, findRoadSupportsSteps, findEarthFillsSteps, ROAD_MAX_GRADE, ROAD_SUPPORT_DROP_M, ROAD_SUPPORT_LENGTH_M } from './roadProfile.js';
+import { gradeRoadNetwork, gradeRoadNetworkSteps, smoothRoadProfilesSteps, findRoadSupportsSteps, findEarthFillsSteps, ROAD_MAX_GRADE, ROAD_SUPPORT_DROP_M, ROAD_SUPPORT_LENGTH_M } from './roadProfile.js';
 import { resolveTransportCrossings } from './transportCrossings.js';
 import { TransportEarthworks } from '../terrain/transportEarthworks.js';
 import { cutElevationAt, fillElevationAt } from '../terrain/roadCut.js';
@@ -1557,7 +1557,7 @@ export function* collectRoadSegmentsSteps(
   // La couture précède les franchissements : elle ne peut annuler leur déblai.
   const paved = out.filter((segment) => segment.paved);
   const pavedIndex = new RoadIndex(paved);
-  gradeRoadNetwork(paved, paved.map((segment) => bands.get(segment)), { facing: facingRows(paved, pavedIndex), waveStepM: ROAD_SAMPLE_M });
+  yield* gradeRoadNetworkSteps(paved, paved.map((segment) => bands.get(segment)), { facing: facingRows(paved, pavedIndex), waveStepM: ROAD_SAMPLE_M });
   // Ce qui se recouvre sans partager de nœud : la voie étroite épouse la large.
   stitchPlatforms(paved, pavedIndex);
   if (anyWorks) {

@@ -862,7 +862,7 @@ export class WorldComposer {
       if (!await checkpoint()) return false;
 
       // 4 ter. Jardins — après le bâti (maisons) et la voirie (bande revêtue).
-      this.gardens.rebuild(this.buildings.houses, here, this.streets.index);
+      if (!await rebuild(this.gardens, 'jardins', this.buildings.houses, here, this.streets.index)) return false;
 
       if (!await checkpoint()) return false;
 

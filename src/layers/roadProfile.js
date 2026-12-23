@@ -105,7 +105,10 @@ export const ROAD_SUPPORT_LENGTH_M = 15;
  * @param {Object} [options]
  * @param {Array} [options.facing] Vis-à-vis des voies qui se longent (`roadBundles.facingRows`).
  */
-export function gradeRoadNetwork(segments, bands, { facing = null, iterations = 40, strength = 0.5, waveStepM = 0 } = {}) {
+export function gradeRoadNetwork(...args) { finishGeneration(gradeRoadNetworkSteps(...args)); }
+
+/** `gradeRoadNetwork` en étapes ; les profils ne sont écrits qu'à la dernière. */
+export function* gradeRoadNetworkSteps(segments, bands, { facing = null, iterations = 40, strength = 0.5, waveStepM = 0 } = {}) {
   const ids = new Map();
   const rowsOf = [];
   const low = [];
@@ -186,6 +189,8 @@ export function gradeRoadNetwork(segments, bands, { facing = null, iterations = 
     });
   });
 
+  yield;
+
   const count = low.length;
   let heights = new Float64Array(count);
   let next = new Float64Array(count);
@@ -194,8 +199,12 @@ export function gradeRoadNetwork(segments, bands, { facing = null, iterations = 
     if (low[id] > high[id]) low[id] = high[id] = (low[id] + high[id]) / 2;
     heights[id] = Math.min(high[id], Math.max(low[id], (least[id] + most[id]) / 2));
   }
-  if (waveStepM > 0) levelWaves(heights, low, high, along, ground, span, bore, waveStepM);
-  if (waveStepM > 0) openToTrend(heights, low, high, along, ground, span, px, pz);
+  if (waveStepM > 0) {
+    yield* levelWavesSteps(heights, low, high, along, ground, span, bore, waveStepM);
+    yield;
+    openToTrend(heights, low, high, along, ground, span, px, pz);
+    yield;
+  }
 
   for (let k = 0; k < iterations; k++) {
     for (let id = 0; id < count; id++) {
@@ -223,6 +232,7 @@ export function gradeRoadNetwork(segments, bands, { facing = null, iterations = 
       next[id] = Math.min(high[id], Math.max(low[id], eased));
     }
     [heights, next] = [next, heights];
+    if (k % 10 === 9) yield;
   }
 
   segments.forEach((segment, si) => {
@@ -238,7 +248,7 @@ export function gradeRoadNetwork(segments, bands, { facing = null, iterations = 
  * Un pont n'est pas un bout : le graphe le traverse, mais sa cote, qui est
  * celle du sol sous le tablier, ne compte pas.
  */
-function levelWaves(heights, low, high, along, ground, span, bore, stepM) {
+function* levelWavesSteps(heights, low, high, along, ground, span, bore, stepM) {
   const hops = Math.round(ROAD_WAVE_RADIUS_M / stepM);
   if (hops < 1) return;
   const count = heights.length;
@@ -288,8 +298,9 @@ function levelWaves(heights, low, high, along, ground, span, bore, stepM) {
   // NaN : point sans cote, qui prend celle de ses voisins sans leur imposer la sienne.
   const spread = (values, pick) => {
     let current = values;
+    let next = new Float64Array(values.length);
     for (let pass = 0; pass < hops; pass++) {
-      const next = current.slice();
+      next.set(current);
       for (let id = 0; id < next.length; id++) {
         const around = links[id];
         for (let n = 0; n < around.length; n++) {
@@ -298,12 +309,16 @@ function levelWaves(heights, low, high, along, ground, span, bore, stepM) {
           if (v === v) next[id] = next[id] === next[id] ? pick(next[id], v) : v;
         }
       }
-      current = next;
+      [current, next] = [next, current];
     }
     return current;
   };
   const values = Float64Array.from(base);
-  const target = spread(spread(spread(spread(values, Math.max), Math.min), Math.min), Math.max);
+  let target = values;
+  for (const pick of [Math.max, Math.min, Math.min, Math.max]) {
+    target = spread(target, pick);
+    yield;
+  }
   // Chaque creux ou bosse est une composante de points retouchés ; seuls ceux
   // dont un flanc est trop raide pour une chaussée sont effacés.
   const touched = (id) => id < count && ground[id] && target[id] === target[id] && Math.abs(target[id] - heights[id]) > 0.05;
