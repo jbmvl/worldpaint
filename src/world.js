@@ -59,7 +59,6 @@ import { defaultTheme } from './themes/default.js';
  * Zéro le retire.
  */
 export const DEFAULT_VIEW = {
-  zoom: DALLE_ZOOM,
   blockSize: 7,
   farBlockSize: 31,
   segmentsByRing: [96, 96, 96, 48, 48],
@@ -177,7 +176,10 @@ export function createWorld({
     throw new Error('createWorld: sky.Sky manquant (three/examples/jsm/objects/Sky.js)');
   }
 
-  const settings = { ...DEFAULT_VIEW, ...view };
+  if (view?.zoom != null && view.zoom !== DALLE_ZOOM) {
+    throw new Error(`view.zoom : une tuile de terrain est une dalle, au zoom ${DALLE_ZOOM} ; blockSize et segmentsByRing se comptent dans ces tuiles`);
+  }
+  const settings = { ...DEFAULT_VIEW, ...view, zoom: DALLE_ZOOM };
   const resolved = resolveTheme(theme);
 
   const ownsElevation = !(elevation instanceof ElevationField);

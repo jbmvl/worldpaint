@@ -237,35 +237,61 @@ export class TerrainBubble {
     // Sa propre suite de numéros : ceux de deux terrassements ne se confondent pas.
     ground._cutGeneration = ground._waterGeneration = ground._roofGeneration = `${++this._groundCount}`;
     Object.defineProperty(ground, 'decorReachMeters', { value: reachM });
+    // Seule une dalle à la maille la plus fine est creusée : c'est elle qui fixe le fond plat.
+    Object.defineProperty(ground, 'cutBenchM', { get: () => cutBenchAt(this.frame ? this.frame.scale / this.segmentsForRing(0) : 0) });
     ground.setRoadCut = (index, areas = null, earthworks = null) => {
+      ground.forgetVertices();
       ground._roadCut = index || null;
       ground._earthworks = earthworks;
       ground._junctions = (index && areas) || null;
     };
-    ground.setWaterRelief = (index) => { ground._waterRelief = index || null; };
-    ground.setRoofCut = (index) => { ground._roofCut = index || null; };
+    ground.setWaterRelief = (index) => { ground.forgetVertices(); ground._waterRelief = index || null; };
+    ground.setRoofCut = (index) => { ground.forgetVertices(); ground._roofCut = index || null; };
     ground.processRebuildQueue = () => false;
     ground.fine = fine;
     ground.segmentsForTile = () => this.segmentsForRing(0);
     // La maille affichée n'a pas encore reçu ce terrassement : l'appui se lit
     // sur celle que la dalle aura, sinon il dépendrait de l'instant.
+    const vertexAt = this._vertexReader(ground);
     ground.renderedSupportAtLocal = (x, z, out = {}) => {
       if (!this.frame) return null;
       const { origin, scale } = this.frame;
       const step = scale / this.segmentsForRing(0);
       const u = (origin.x * scale + x) / step, v = (origin.y * scale + z) / step;
       const i = Math.floor(u), j = Math.floor(v);
-      const at = (di, dj) => ground.surfaceElevationAtLocal((i + di) * step - origin.x * scale,
-        (j + dj) * step - origin.y * scale, NaN) * this.verticalScale;
-      const y = cellSupport(at(0, 0), at(1, 0), at(0, 1), at(1, 1), u - i, v - j, step, out);
+      const y = cellSupport(vertexAt(i, j, step), vertexAt(i + 1, j, step), vertexAt(i, j + 1, step), vertexAt(i + 1, j + 1, step),
+        u - i, v - j, step, out);
       return Number.isFinite(y.y) ? y : null;
     };
     return ground;
   }
 
+  /**
+   * Cote d'un sommet de la maille la plus fine sous un terrassement, gardée le
+   * temps de bâtir la dalle : les appuis d'une clôture ou d'un rang relisent
+   * sans cesse les mêmes.
+   */
+  _vertexReader(ground) {
+    let read = null, relief;
+    ground.forgetVertices = () => { read = null; };
+    return (i, j, step) => {
+      const revision = this.elevation?.revision;
+      if (!read || relief !== revision) { read = new Map(); relief = revision; }
+      const key = (i & 0xfff) * 4096 + (j & 0xfff);
+      let y = read.get(key);
+      if (y === undefined) {
+        const { origin, scale } = this.frame;
+        y = ground.surfaceElevationAtLocal(i * step - origin.x * scale, j * step - origin.y * scale, NaN) * this.verticalScale;
+        read.set(key, y);
+      }
+      return y;
+    };
+  }
+
   /** Pose le terrassement d'une dalle : sa tuile passe en tête de la file. */
   layGround(ground) {
     const { key } = ground.dalle;
+    ground.forgetVertices();
     this._grounds.set(key, ground);
     this._queueAround(ground.dalle);
   }
@@ -864,6 +890,7 @@ export class TerrainBubble {
     }
     if (path >= 0) path = nearestEdge(index.found, count, path);
     const natural = raw;
+    let ownEdge = -1;
     const own = this._ownHits?.length >= count ? this._ownHits : (this._ownHits = new Float32Array(Math.max(32, count * 2)));
     for (let i = 0; i < count; i++) {
       own[i] = NaN;
@@ -874,7 +901,9 @@ export class TerrainBubble {
         own[i] = SKIPPED;
         continue;
       }
-      const nearest = nearestEdge(index.found, count, i);
+      // Les arêtes d'un segment se suivent dans l'index : une recherche par segment.
+      if (ownEdge < 0 || segments[ownEdge] !== segment) ownEdge = nearestEdge(index.found, count, i);
+      const nearest = ownEdge;
       const row = rows[nearest];
       if (!(fills[row] || fills[Math.min(fills.length - 1, row + 1)])) continue;
       const along = Math.abs(segment.path[rows[i]].distance - segment.path[row].distance);

@@ -35,7 +35,7 @@
  */
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
-import { createWorld, autumnTheme, winterTheme } from '/src/index.js';
+import { createWorld, DEFAULT_VIEW, autumnTheme, winterTheme } from '/src/index.js';
 
 const params = new URLSearchParams(location.search);
 const lieu = params.get('lieu') || 'station-montreuil-bellay';
@@ -49,13 +49,19 @@ renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
 const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.5, 20000);
 const scene = new THREE.Scene();
-const EYE_M = 1.75, RECENTER_MS = 400;
+// `?jeu=1` : les réglages d'une course réelle (décor borné, montage des abords, bloc de 3, cadence de téléphone).
+const jeu = params.get('jeu') === '1';
+// Le même terrain dans les deux moteurs que `--avant` compare : tuiles de zoom 15, ou une dalle par tuile.
+const jeuView = DEFAULT_VIEW.zoom === 15
+  ? { blockSize: 3, segmentsByRing: [192, 96, 48] }
+  : { blockSize: 5, segmentsByRing: [96, 48, 48] };
+const EYE_M = 1.75, RECENTER_MS = jeu ? 700 : 400;
 // Portée du premier montage, comme la démo (`?near=0` : la scène d'un trait).
-const near = Number(params.get('near') ?? 300);
+const near = Number(params.get('near') ?? (jeu ? 150 : 300));
 // Rayon fixe des objets (`detail.radius`), absent par défaut : `?detail=375`.
-const detailRadius = Number(params.get('detail')) || null;
+const detailRadius = Number(params.get('detail')) || (jeu ? 375 : null);
 // Tranche de génération du premier montage, comme la démo (`?budget=8` : celle des montages en visite).
-const mountBudget = Number(params.get('budget')) || 50;
+const mountBudget = Number(params.get('budget')) || (jeu ? 24 : 50);
 
 // Pic du tas JS, relevé entre deux tranches de travail.
 let heapPeak = 0;
@@ -112,6 +118,7 @@ async function mount() {
     elevation: { zoom: place.elevation.zoom ?? place.zoom, url: `${base}/dem/{z}/{x}/{y}.${place.elevation.extension}`, encoding: place.elevation.encoding },
     vector: place.vector ? { tiles: [`${location.origin}${base}/vector/{z}/{x}/{y}.pbf`], maxZoom: place.vector.maxZoom } : null,
     ...(detailRadius ? { detail: { radius: detailRadius } } : {}),
+    ...(jeu ? { view: jeuView } : {}),
     // `?cache=<version>` garde les dalles d'un montage à l'autre.
     cache: params.get('cache') ? { version: params.get('cache') } : null,
     theme: { automne: autumnTheme, hiver: winterTheme }[params.get('saison')] ?? null,
@@ -171,6 +178,13 @@ async function mount() {
   };
 }
 
+/** Temps CPU des couches depuis le montage, étapes et attentes exclues. */
+function generationMs() {
+  return Object.entries(world.generationStats)
+    .filter(([name]) => !/Etape$|^attente|^chargement|^animation/.test(name))
+    .reduce((sum, [, v]) => sum + v.totalMs, 0);
+}
+
 function framesStat(values) {
   const v = [...values].sort((a, b) => a - b);
   const q = (x) => v[Math.min(v.length - 1, Math.floor(v.length * x))];
@@ -196,14 +210,16 @@ function inventory() {
 }
 
 /** Tour sur place (`turnFrames`), puis trajet droit à `speed` m/s (`runFrames`), recentrage comme la démo. */
-async function move({ turnFrames = 240, runFrames = 1500, speed = 40, height = 30, path = false } = {}) {
+async function move({ turnFrames = jeu ? 60 : 240, runFrames = jeu ? 3600 : 1500, speed = jeu ? 10 : 40, height = jeu ? 4 : 30, path = false } = {}) {
   heapPeak = 0;
   const p = camera.position;
+  const delta = jeu ? 1 / 30 : 1 / 60;
   // Le parcours est connu d'avance : le détail se bâtit dans son couloir.
-  if (path) world.setPath([0, (runFrames / 60) * speed + 1200].map((dx) => world.frame.toLngLat(p.x + dx, p.z)));
+  if (path) world.setPath([0, runFrames * delta * speed + 1200].map((dx) => world.frame.toLngLat(p.x + dx, p.z)));
   p.y = groundAt(p.x, p.z) + height;
-  const delta = 1 / 60;
   const frames = [];
+  const calls = [];
+  const before = generationMs();
   let recentering = false, sinceRecenter = 0, recenters = 0;
   let refreshDone = 0;
   const recenter = async () => {
@@ -221,6 +237,7 @@ async function move({ turnFrames = 240, runFrames = 1500, speed = 40, height = 3
     if (i < turnFrames) camera.rotation.set(-0.15, (i / turnFrames) * Math.PI * 2, 0, 'YXZ');
     else { p.x += speed * delta; p.y = groundAt(p.x, p.z) + height; camera.rotation.set(-0.15, -Math.PI / 2, 0, 'YXZ'); }
     const f = frame(delta, i % RENDER_EVERY === 0);
+    if (i >= turnFrames && !Number.isNaN(f.renderMs)) calls.push(renderer.info.render.calls);
     sinceRecenter += delta * 1000;
     if (sinceRecenter > RECENTER_MS && !recentering) { sinceRecenter = 0; recenters++; recenter(); }
     await pause();
@@ -239,6 +256,10 @@ async function move({ turnFrames = 240, runFrames = 1500, speed = 40, height = 3
   return {
     turn: { frame: stat('frameMs', 0, turnFrames), advance: stat('advanceMs', 0, turnFrames), render: stat('renderMs', 0, turnFrames) },
     run: { frame: stat('frameMs', turnFrames), advance: stat('advanceMs', turnFrames), render: stat('renderMs', turnFrames) },
+    // Temps du fil principal, rendu exclu, et part de la génération, ramenés au kilomètre parcouru.
+    cpuPerKm: frames.slice(turnFrames).reduce((sum, f) => sum + f.frameMs, 0) / (runFrames * delta * speed / 1000),
+    generationPerKm: (generationMs() - before) / (runFrames * delta * speed / 1000),
+    meanCalls: calls.reduce((a, b) => a + b, 0) / Math.max(1, calls.length),
     recenters, refreshDone, heapPeakBytes: heapPeak, ...inventory(),
   };
 }

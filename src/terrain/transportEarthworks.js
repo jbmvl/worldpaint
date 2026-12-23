@@ -13,14 +13,15 @@ import { PORTAL_CLEARANCE_M, PORTAL_COVER_ZONE_M } from '../layers/tunnelGeometr
 
 const smooth = (t) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u); };
 const lerp = (a, b, t) => a + (b - a) * t;
-/** Vrai si un tronçon plus proche de la liste est déjà celui du rang `i` : seule sa ligne la plus proche compte. */
-/** Même question sur un relevé à plat (`RoadIndex.collect`), sans ordre : à distance égale, le premier relevé l'emporte. */
-const closerOnSegment = (segments, distances, count, i) => {
+/** L'arête la plus proche du segment de `i` dans un relevé à plat (`RoadIndex.collect`) : à distance égale, la première relevée l'emporte. */
+const nearestOnSegment = (segments, distances, count, i) => {
+  let nearest = -1;
   for (let j = 0; j < count; j++) {
-    if (j !== i && segments[j] === segments[i] && (distances[j] < distances[i] || (distances[j] === distances[i] && j < i))) return true;
+    if (segments[j] === segments[i] && (nearest < 0 || distances[j] < distances[nearest])) nearest = j;
   }
-  return false;
+  return nearest;
 };
+/** Vrai si un tronçon plus proche de la liste est déjà celui du rang `i` : seule sa ligne la plus proche compte. */
 const alreadyMet = (hits, i) => {
   for (let j = 0; j < i; j++) if (hits[j].segment === hits[i].segment) return true;
   return false;
@@ -167,10 +168,11 @@ export class TransportEarthworks {
       return out;
     }
     const { segments, rows, ts, distances, decks } = this.index.found;
-    let fill = raw, cut = Infinity, mask = 0, lowerRoom = Infinity;
+    let fill = raw, cut = Infinity, mask = 0, lowerRoom = Infinity, nearest = -1;
     for (let i = 0; i < count; i++) {
       const s = segments[i], r = rows[i], t = ts[i], distance = distances[i];
-      if (closerOnSegment(segments, distances, count, i)) continue;
+      if (nearest < 0 || segments[nearest] !== s) nearest = nearestOnSegment(segments, distances, count, i);
+      if (i !== nearest) continue;
       const delta = lerp(s.delta[r], s.delta[r + 1], t);
       const deck = decks[i];
       if (deck !== deck || Math.abs(delta) < 0.001) continue;

@@ -76,7 +76,7 @@ async function mount() {
     elevation: { zoom: place.elevation.zoom ?? place.zoom, url: `${base}/dem/{z}/{x}/{y}.${place.elevation.extension}`, encoding: place.elevation.encoding },
     vector: place.vector ? { tiles: [`${location.origin}${base}/vector/{z}/{x}/{y}.pbf`], maxZoom: place.vector.maxZoom } : null,
     detail: { level, ...(detailRadius ? { radius: detailRadius } : {}) },
-    view: { zoom: 15, blockSize: 3, segmentsByRing: [192, 96, 48] },
+    view: { blockSize: 5, segmentsByRing: [96, 48, 48] },
   });
   await world.mountAt(at.lng, at.lat, { budgetMs: 50 });
   home = world.frame.toLocal(at.lng, at.lat);
