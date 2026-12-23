@@ -23,6 +23,7 @@ const TRANSFORM = ['px', 'py', 'pz', 'qx', 'qy', 'qz', 'qw', 'sx', 'sy', 'sz'];
 const NODE_KEYS = ['name', 'visible', 'castShadow', 'receiveShadow', 'frustumCulled', 'renderOrder', 'matrixAutoUpdate', 'userData', 'children', ...TRANSFORM];
 const MESH_KEYS = [...NODE_KEYS, 'geometry', 'material', 'customDepthMaterial', 'customDistanceMaterial'];
 const GEOMETRY_KEYS = ['attributes', 'index', 'groups', 'sphere', 'box', 'userData', 'drawStart', 'drawCount', 'instanceCount'];
+const THREE_TYPES = new Set(['#group', '#mesh', '#geometry', '#instanced-geometry', '#attribute', '#instanced-attribute']);
 const ATTRIBUTE_KEYS = ['array', 'itemSize', 'normalized', 'gpuType', 'onUploadCallback', 'meshPerAttribute'];
 
 const fromTransform = ({ position: p, quaternion: q, scale: s }) => [p.x, p.y, p.z, q.x, q.y, q.z, q.w, s.x, s.y, s.z];
@@ -294,7 +295,7 @@ export function* decodeSteps(flat, { THREE, named, protos }) {
     if (type === '#array') for (let k = 0; k < size; k++) o.push(read(from + k));
     else if (type === '#map') for (let k = 0; k < size; k += 2) o.set(read(from + k), read(from + k + 1));
     else if (type === '#set') for (let k = 0; k < size; k++) o.add(read(from + k));
-    else if (type === '#group' || type === '#mesh' || type === '#geometry' || type === '#attribute') {
+    else if (THREE_TYPES.has(type)) {
       const v = new Array(size);
       for (let k = 0; k < size; k++) v[k] = read(from + k);
       fillThree(THREE, o, type, v);

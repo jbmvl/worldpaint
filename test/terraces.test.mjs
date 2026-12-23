@@ -19,15 +19,18 @@ function layerWith(roadIndex = null) {
   return layer;
 }
 
-const walls = () => ({ positions: [], normals: [], colors: [] });
+/** Recueille les tables à la place de `FacadeBays`. */
+const tray = () => ({ placed: [], kit(kit, ...at) { this.placed.push(at); } });
 
 test('chaque table de terrasse posée est publiée avec ses chaises et la façade', () => {
   const layer = layerWith();
   const length = defaultTheme.shopfront.terraceSpacingM * 3;
-  layer._appendTerrace(walls(), { x: 0, y: 0 }, { x: length, y: 0 }, 0, 1, () => 2, 0, 'cafe');
+  const bays = tray();
+  layer._appendTerrace(bays, { x: 0, y: 0 }, { x: length, y: 0 }, 0, 1, () => 2, 0, 'cafe');
 
   const tables = layer._terraceSink;
   assert.equal(tables.length, 3);
+  assert.deepEqual(bays.placed, tables.map((t) => [t.x, t.y, t.z]));
   for (const t of tables) {
     assert.equal(t.kind, 'cafe');
     assert.deepEqual(t.facing, { x: 0, z: 1 });
@@ -40,10 +43,10 @@ test('chaque table de terrasse posée est publiée avec ses chaises et la façad
 
 test('une table qui mordrait sur la chaussée n’est ni posée ni publiée', () => {
   const layer = layerWith({ query: () => true });
-  const w = walls();
-  layer._appendTerrace(w, { x: 0, y: 0 }, { x: 5, y: 0 }, 0, 1, () => 0, 0, 'restaurant');
+  const bays = tray();
+  layer._appendTerrace(bays, { x: 0, y: 0 }, { x: 5, y: 0 }, 0, 1, () => 0, 0, 'restaurant');
   assert.equal(layer._terraceSink.length, 0);
-  assert.equal(w.positions.length, 0);
+  assert.equal(bays.placed.length, 0);
 });
 
 test('les assises entourent la table à la hauteur de la galette', () => {

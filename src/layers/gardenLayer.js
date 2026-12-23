@@ -22,7 +22,7 @@ import { srgb } from '../core/color.js';
 import { defaultTheme } from '../themes/default.js';
 import { inCorridor } from './roadCorridor.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
-import { BayBuffer, bayGeometry, createBayShadowMaterial } from './bayGeometry.js';
+import { BayBuffer, bayGeometry, createBayShadowMaterial, planeModel } from './bayGeometry.js';
 import { createFurnitureMaterial } from './furnitureKit.js';
 
 /** Portée des jardins autour du point de reconstruction, en mètres. */
@@ -184,10 +184,10 @@ function blend(a, b, t) {
 
 const HALF_PICKET = PICKET_WIDTH_M / 2;
 /** Une travée : la planche, sa pointe, et la lisse, derrière donc plus sombre. */
-const FENCE_BAY = [
+const FENCE_BAY = planeModel([
   { points: [[-HALF_PICKET, 0, 0], [HALF_PICKET, 0, 0], [HALF_PICKET, PICKET_HEIGHT_M, 0], [0, PICKET_HEIGHT_M + PICKET_CAP_M, 0], [-HALF_PICKET, PICKET_HEIGHT_M, 0]] },
   { points: [[0, RAIL_Y_M, 0], [0, RAIL_Y_M, 1], [0, RAIL_Y_M + RAIL_HEIGHT_M, 1], [0, RAIL_Y_M + RAIL_HEIGHT_M, 0]], shade: 0.88 },
-];
+]);
 
 /** Pousse un triangle et sa normale de face dans un accumulateur. */
 function pushTriangle(buffer, a, b, c, color, normal = null) {

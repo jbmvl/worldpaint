@@ -50,6 +50,7 @@ import { defaultTheme } from '../themes/default.js';
 import { LabelAtlas, pushLabelQuad, labelFontPxForCellHeight, LABEL_PX_PER_M } from '../materials/labelAtlas.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
 import { NAMED_BUILDINGS } from '../core/namedBuildings.js';
+import { FacadeBays, installFacadeBays, windowPanels } from './facadeBays.js';
 import { createFacetBuffer, facetGeometry, pushValues } from './facetBuffers.js';
 import { CellMeshes } from './cellMeshes.js';
 import { ChimneySmoke } from './chimneySmoke.js';
@@ -761,6 +762,31 @@ export function pushBand(buffer, a, b, bottomA, bottomB, topA, topB, nx, nz, col
   pushValues(buffer.colors, setPanelColors(color, color));
 }
 
+/** Écart au-delà duquel le haut d'un soubassement fait un coude, en mètres : en deçà, il ne se voit pas. */
+const PLINTH_BEND_M = 0.01;
+
+/**
+ * Rangs où une suite de hauteurs à pas constant change de pente, bouts
+ * compris : un mur sur un sol droit tient en un pan, si long soit-il.
+ */
+export function bendsOf(heights, tolerance = PLINTH_BEND_M) {
+  const last = heights.length - 1;
+  const bends = [0];
+  let from = 0;
+  while (from < last) {
+    let to = from + 1;
+    for (let next = to + 1; next <= last && straight(heights, from, next, tolerance); next++) to = next;
+    bends.push((from = to));
+  }
+  return bends;
+}
+
+function straight(heights, from, to, tolerance) {
+  const slope = (heights[to] - heights[from]) / (to - from);
+  for (let i = from + 1; i < to; i++) if (Math.abs(heights[from] + slope * (i - from) - heights[i]) > tolerance) return false;
+  return true;
+}
+
 /** Pas du relevé du sol au pied d'un mur, en mètres — de l'ordre d'une baie. */
 export const WALL_GROUND_STEP_M = 2;
 
@@ -1329,7 +1355,7 @@ export function appendOpenings(
   minHeight,
   style,
   look = defaultTheme.windows,
-  { frame, skipGroundLevel = false, ground = null, clearAbove = -Infinity, door = null, sink = null, allowAt = null } = {}
+  { frame, skipGroundLevel = false, ground = null, clearAbove = -Infinity, door = null, sink = null, allowAt = null, bays = null } = {}
 ) {
   const length = Math.hypot(b.x - a.x, b.y - a.y);
   const storeys = height - minHeight;
@@ -1349,8 +1375,16 @@ export function appendOpenings(
   const uz = (b.y - a.y) / length;
   const half = look.widthM / 2;
   const frameHalf = half + WINDOW_FRAME_M;
-  const shutterWidth = look.widthM * SHUTTER_WIDTH_RATIO;
-  const frameTint = look.frameTint ?? WINDOW_FRAME_TINT;
+  // Seules les maisons portent des volets : c'est ce qui les distingue de loin d'un immeuble ou d'un hangar.
+  const panelStyle = {
+    frameM: WINDOW_FRAME_M,
+    shutterShare: style.shutters ? SHUTTER_WIDTH_RATIO : 0,
+    mullion: Boolean(look.mullion),
+    lift: WINDOW_LIFT_M,
+    tints: { frame: look.frameTint ?? WINDOW_FRAME_TINT, low: GLASS_DEEP, high: GLASS_SKY },
+  };
+  const openPanels = windowPanels({ ...panelStyle, closed: false });
+  const closedPanels = style.shutters ? windowPanels({ ...panelStyle, closed: true }) : null;
 
   // Un point du mur, décalé le long de lui et décollé de lui.
   const at = (along, lift) => ({
@@ -1383,88 +1417,22 @@ export function appendOpenings(
       if (ground && frameBottom < floorUnder(along - frameHalf, along + frameHalf) + PLINTH_HEIGHT_M) continue;
       const closed = style.shutters && randomAt(frame, anchor.x, anchor.z, level + 71) < SHUTTER_CLOSED_SHARE;
 
-      // 1. L'encadrement : une bande claire tout autour de la baie. Sans lui,
-      //    une fenêtre est un rectangle sombre collé sur un mur ; avec lui,
-      //    c'est un percement. Il coûte un quadrilatère.
-      const casing = at(along, WINDOW_LIFT_M.frame);
-      pushPanel(
-        walls,
-        { x: casing.x - ux * frameHalf, y: casing.z - uz * frameHalf },
-        { x: casing.x + ux * frameHalf, y: casing.z + uz * frameHalf },
-        sill - WINDOW_FRAME_M,
-        head + WINDOW_FRAME_M,
-        nx,
-        nz,
-        frameTint,
-        frameTint
-      );
-
-      // 2. Le vitrage — sauf volets clos, où il n'y a rien à voir derrière.
-      if (!closed) {
-        const glass = at(along, WINDOW_LIFT_M.glass);
-        pushPanel(
-          walls,
-          { x: glass.x - ux * half, y: glass.z - uz * half },
-          { x: glass.x + ux * half, y: glass.z + uz * half },
-          sill,
-          head,
-          nx,
-          nz,
-          GLASS_DEEP,
-          GLASS_SKY
-        );
-        // Meneau : la croisée à deux vantaux, une bande d'encadrement au milieu.
-        if (look.mullion) {
-          const bar = at(along, WINDOW_LIFT_M.shutter);
-          pushPanel(
-            walls,
-            { x: bar.x - ux * WINDOW_FRAME_M * 0.5, y: bar.z - uz * WINDOW_FRAME_M * 0.5 },
-            { x: bar.x + ux * WINDOW_FRAME_M * 0.5, y: bar.z + uz * WINDOW_FRAME_M * 0.5 },
-            sill,
-            head,
-            nx,
-            nz,
-            frameTint,
-            frameTint
-          );
-        }
-      }
-
-      // 3. Les volets : deux battants, ouverts de part et d'autre de la baie,
-      //    ou rabattus dessus. Seules les maisons en portent — un immeuble ou
-      //    un hangar n'en a pas, et c'est ce qui les distingue de loin.
-      if (style.shutters) {
-        const leaf = at(along, WINDOW_LIFT_M.shutter);
-        // Ouverts, les battants sont contre l'encadrement, dehors ; fermés,
-        // ils se rejoignent au milieu de la baie.
-        const inner = closed ? 0 : frameHalf;
-        const outer = closed ? half : frameHalf + shutterWidth;
-        // Les deux bornes sont **toujours** passées dans l'ordre croissant le
-        // long du mur : l'enroulement de `pushPanel` en dépend, et un battant
-        // pris à l'envers a sa face avant tournée vers l'intérieur — donc
-        // supprimé par le tri des faces arrière, donc invisible.
-        for (const [from, to] of [
-          [-outer, -inner],
-          [inner, outer],
-        ]) {
-          pushPanel(
-            walls,
-            { x: leaf.x + ux * from, y: leaf.z + uz * from },
-            { x: leaf.x + ux * to, y: leaf.z + uz * to },
-            sill - WINDOW_FRAME_M,
-            head + WINDOW_FRAME_M,
-            nx,
-            nz,
-            style.shutter,
-            style.shutter
-          );
+      const panels = closed ? closedPanels : openPanels;
+      if (bays) {
+        bays.window(panels, { x: anchor.x, y: sill, z: anchor.z }, nx, nz, look, style.shutter);
+      } else {
+        for (const { from, to, bottom, top, out, low, high } of panels) {
+          const left = at(along + from[0] + from[1] * look.widthM, out);
+          const right = at(along + to[0] + to[1] * look.widthM, out);
+          pushPanel(walls, { x: left.x, y: left.z }, { x: right.x, y: right.z },
+            sill + bottom[0] + bottom[1] * look.heightM, sill + top[0] + top[1] * look.heightM, nx, nz, low ?? style.shutter, high ?? style.shutter);
         }
       }
 
       openings.panes++;
       sink?.push({ x: anchor.x, y: (sill + head) / 2, z: anchor.z, level });
 
-      // 4. La lumière. Une fenêtre aux volets clos ne s'allume pas : c'est
+      // La lumière. Une fenêtre aux volets clos ne s'allume pas : c'est
       //    précisément ce qu'on voit d'une rue de village la nuit.
       const lit = openings.lit;
       if (!lit || closed) continue;
@@ -2333,6 +2301,9 @@ export class BuildingLayer {
     this.material = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.floodlights = createFloodlights(THREE, theme.floodlight ?? defaultTheme.floodlight);
     installFloodlight(this.material, this.floodlights);
+    this.bayShadowMaterial = installFacadeBays(THREE, this.material);
+    /** Maillages de travées (`facadeBays.js`), posés avec `cells`. */
+    this.bayMeshes = [];
     this.cells = new CellMeshes({ THREE, scene, material: this.material, name: 'buildings', castShadow: true });
 
     // Fenêtres allumées : un matériau à part, non éclairé et additif, dont
@@ -2531,6 +2502,7 @@ export class BuildingLayer {
 
     const walls = createFacetBuffer(this._wallValues);
     const lamps = createFacetBuffer(this._lampValues);
+    const bays = new FacadeBays(THREE);
     // Bâti d'une seule dalle (`terrainBubble.openGround`) : seules les bâtisses
     // qu'elle tient sont maillées, et ce qui est unique au monde — fumées,
     // projecteurs, enseignes — est publié pour `applyTown`.
@@ -2707,7 +2679,7 @@ export class BuildingLayer {
       // seconde porte donc bien plus loin que la première.
       const openings =
         this._detail && candidate.distance <= Math.min(PANE_RADIUS_M, radius)
-          ? { panes: 0, lit: candidate.distance <= Math.min(WINDOW_RADIUS_M, radius) ? lamps : null, budget: Infinity }
+          ? { panes: 0, lit: candidate.distance <= Math.min(WINDOW_RADIUS_M, radius) ? lamps : null, budget: Infinity, bays }
           : null;
       const firstColor = walls.colors.length;
       const landmarkCount = landmarks.length;
@@ -2760,6 +2732,7 @@ export class BuildingLayer {
     for (let i = 2; i < floodlit.length; i += 3) floodlit[i] = floodSlots.get(floodlit[i]) ?? 0;
     this.personalities = dalle ? personalities.filter((p) => dalle.holds(p.x, p.z)) : personalities;
     this._applyWindows(lamps);
+    this._applyBays(bays);
     this.labelRecipe = dalle ? labels : null;
     if (!dalle) this._applyLabels(labels);
     this._labels = this.labelAtlas;
@@ -3078,11 +3051,14 @@ export class BuildingLayer {
         pushPanel(walls, a, b, shopfrontTop, eaves, nx, nz, wallColor, wallColor);
       } else if (plinth) {
         const count = profile.along.length - 1;
-        for (let k = 0; k < count; k++) {
-          const p0 = { x: a.x + (b.x - a.x) * (k / count), y: a.y + (b.y - a.y) * (k / count) };
-          const p1 = { x: a.x + (b.x - a.x) * ((k + 1) / count), y: a.y + (b.y - a.y) * ((k + 1) / count) };
-          const top0 = Math.min(eaves, (look?.levelBase ? base : profile.y[k]) + plinthM);
-          const top1 = Math.min(eaves, (look?.levelBase ? base : profile.y[k + 1]) + plinthM);
+        const tops = profile.y.map((y) => Math.min(eaves, (look?.levelBase ? base : y) + plinthM));
+        const corners = bendsOf(tops);
+        for (let c = 1; c < corners.length; c++) {
+          const [from, to] = [corners[c - 1] / count, corners[c] / count];
+          const p0 = { x: a.x + (b.x - a.x) * from, y: a.y + (b.y - a.y) * from };
+          const p1 = { x: a.x + (b.x - a.x) * to, y: a.y + (b.y - a.y) * to };
+          const top0 = tops[corners[c - 1]];
+          const top1 = tops[corners[c]];
           pushBand(walls, p0, p1, bottom, bottom, top0, top1, nx, nz, bandColor);
           if (stripeSpans) pushStripedWall(walls, p0, p1, top0, top1, nx, nz, stripeSpans, wallColor, look.stripes.color);
           else pushBand(walls, p0, p1, top0, top1, eaves, eaves, nx, nz, wallColor);
@@ -3135,6 +3111,7 @@ export class BuildingLayer {
             windowStyle,
             windowLook, {
               frame: this.bubble.frame, skipGroundLevel: devanture, ground: profile,
+              bays: FLOODLIT_KINDS.has(kind) ? null : openings.bays,
               allowAt: kind === 'castle' ? along => facadeThickness(footprint, footprint[i], footprint[(i+1)%footprint.length], along / length) > 3.2 : null,
               clearAbove: devanture ? shopfrontTop : -Infinity,
               door: i === frontIndex && !devanture ? style.shutter : null,
@@ -3186,7 +3163,7 @@ export class BuildingLayer {
             const cloths = this.theme.shopfront.awningColors;
             const awning = srgb(cloths[Math.floor(randomAt(this.bubble.frame, box.cx, box.cz, 437) * cloths.length) % cloths.length]);
             appendAwning(walls, a, b, nx, nz, shopfrontTop, awning, this.theme.shopfront);
-            this._appendTerrace(walls, a, b, nx, nz, groundAt, minHeight, personalityClass);
+            this._appendTerrace(openings.bays, a, b, nx, nz, groundAt, minHeight, personalityClass);
           } else if (FUEL_CLASSES.has(personalityClass)) {
             // Même devanture qu'un commerce quelconque, mais ce qui déborde sur
             // la rue n'est pas une salle : ce sont des pompes, pas de toile
@@ -3561,7 +3538,7 @@ export class BuildingLayer {
    * `terraceClearanceM` de dégagement) est sautée plutôt que déplacée, pour
    * ne pas s'écarter de l'espacement régulier du reste de la rangée.
    *
-   * @param {Object} walls Accumulateur de la géométrie opaque.
+   * @param {FacadeBays} bays Reçoit les tables.
    * @param {{x:number,y:number}} a Début du pan de façade.
    * @param {{x:number,y:number}} b Fin du pan.
    * @param {number} nx Normale sortante, composante x.
@@ -3570,7 +3547,7 @@ export class BuildingLayer {
    * @param {number} minHeight Hauteur du dessous (surplomb).
    * @param {string} kind Classe du point d'intérêt — un restaurant dresse ses tables.
    */
-  _appendTerrace(walls, a, b, nx, nz, groundAt, minHeight, kind) {
+  _appendTerrace(bays, a, b, nx, nz, groundAt, minHeight, kind) {
     const theme = this.theme.shopfront;
     const length = Math.hypot(b.x - a.x, b.y - a.y);
     const ux = (b.x - a.x) / length;
@@ -3588,7 +3565,7 @@ export class BuildingLayer {
       const z = a.y + uz * along + nz * theme.terraceDepthM;
       if (this._roadIndex && this._roadIndex.query(x, z, theme.terraceClearanceM)) continue;
       const y = groundAt(x, z) + minHeight;
-      this._pushKitAt(walls, kit, x, y, z);
+      bays.kit(kit, x, y, z);
       this._terraceSink?.push({ x, y, z, top: y + TERRACE_TABLE_HEIGHT_M, facing: { x: nx, z: nz }, kind, chairs: terraceChairs(x, y, z) });
     }
   }
@@ -3648,6 +3625,20 @@ export class BuildingLayer {
     this.cells.release();
     this.windowMesh = null;
     this.windowGeometry = null;
+  }
+
+  _applyBays(bays) {
+    this._clearBays();
+    this.bayMeshes = bays.meshes(this.material, this.bayShadowMaterial);
+    for (const mesh of this.bayMeshes) this.scene.add(mesh);
+  }
+
+  _clearBays() {
+    for (const mesh of this.bayMeshes) {
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+    }
+    this.bayMeshes = [];
   }
 
   /** (Ré)alimente le maillage des fenêtres allumées. */
@@ -3763,10 +3754,12 @@ export class BuildingLayer {
     if (this.disposed) return;
     this.disposed = true;
     this.cells.dispose();
+    this._clearBays();
     this._clearWindows();
     this._clearLabels();
     this.smoke.dispose();
     this.material.dispose();
+    this.bayShadowMaterial.dispose();
     this.windowMaterial.dispose();
     this.labelMaterial.dispose();
     this.labelAtlas.dispose();

@@ -21,9 +21,14 @@ const FOOT = 'aBayFoot';
 /** Direction au sol (x, z), écart horizontal et dénivelé jusqu'à la travée suivante. */
 const AXIS = 'aBayAxis';
 const TONE = 'aBayTone';
+/** Par sommet du modèle : mètres vers la normale de l'axe, part de la teinte de la travée, part de son dénivelé. */
+const PART = 'aBayPart';
 
 /** Valeurs d'un maillage ordinaire : un axe nul laisse le sommet où il est. */
-export const BAY_DEFAULTS = Object.freeze({ [FOOT]: [0, 0, 0], [AXIS]: [0, 0, 0, 0], [TONE]: [1, 1, 1] });
+export const BAY_DEFAULTS = Object.freeze({ [FOOT]: [0, 0, 0], [AXIS]: [0, 0, 0, 0], [TONE]: [1, 1, 1], [PART]: [0, 1, 0] });
+
+/** Instruction GLSL d'un sommet de travée seulement. */
+export const ifBay = (statement) => `if (dot(${AXIS}.xy, ${AXIS}.xy) > 0.0) ${statement}`;
 
 /** Branche les travées dans un programme three ; à appeler après tout autre ajout à `begin_vertex`. */
 export function installBays(shader) {
@@ -31,19 +36,19 @@ export function installBays(shader) {
     .replace('#include <common>', `#include <common>
       attribute vec3 ${FOOT};
       attribute vec4 ${AXIS};
-      attribute vec3 ${TONE};`)
+      attribute vec3 ${TONE};
+      attribute vec3 ${PART};`)
     .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
-      if (dot(${AXIS}.xy, ${AXIS}.xy) > 0.0)
-        objectNormal = vec3(${AXIS}.x * normal.x + ${AXIS}.y * normal.z, normal.y, ${AXIS}.y * normal.x - ${AXIS}.x * normal.z);`)
+      ${ifBay(`objectNormal = vec3(${AXIS}.x * normal.x + ${AXIS}.y * normal.z, normal.y, ${AXIS}.y * normal.x - ${AXIS}.x * normal.z);`)}`)
     .replace('#include <color_vertex>', `#include <color_vertex>
       #ifdef USE_COLOR
-        vColor.rgb *= ${TONE};
+        vColor.rgb *= mix(vec3(1.0), ${TONE}, ${PART}.y);
       #endif`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
-      if (dot(${AXIS}.xy, ${AXIS}.xy) > 0.0) {
-        vec2 bayGround = ${AXIS}.xy * (position.x + position.z * ${AXIS}.z);
-        transformed = ${FOOT} + vec3(bayGround.x, position.y + position.z * ${AXIS}.w, bayGround.y);
-      }`);
+      ${ifBay(`{
+        vec2 bayGround = ${AXIS}.xy * (position.x + position.z * ${AXIS}.z) + vec2(${AXIS}.y, -${AXIS}.x) * ${PART}.x;
+        transformed = ${FOOT} + vec3(bayGround.x, position.y + ${PART}.z * ${AXIS}.w, bayGround.y);
+      }`)}`);
 }
 
 /** L'ombre des travées : celle de three ne connaît pas leur axe. */
@@ -79,37 +84,54 @@ export class BayBuffer {
 }
 
 /**
- * @param {Object} THREE
- * @param {BayBuffer} bays
- * @param {Array<{points: number[][], shade?: number}>} faces Polygones convexes du
- *        modèle, dans le plan de l'axe, sens direct vu avec l'axe vers la droite ;
- *        un point est `[along, up, reach]`.
+ * Modèle fait de polygones convexes parallèles à l'axe.
+ *
+ * @param {Array<{points: number[][], shade?: number, colors?: number[][], toned?: boolean}>} faces
+ *        Sens direct vu avec l'axe vers la droite ; un point est `[along, up, reach, out, climb]` —
+ *        `climb`, part du dénivelé, suit `reach` par défaut —,
+ *        `colors` donne une couleur par point à la place de `shade`, et
+ *        `toned: false` les garde de la teinte de la travée.
  */
-export function bayGeometry(THREE, bays, faces) {
-  const positions = [];
-  const normals = [];
-  const colors = [];
-  const index = [];
-  let height = 0;
-  let width = 0;
-  for (const { points, shade = 1 } of faces) {
-    const base = positions.length / 3;
-    points.forEach(([along, up, reach], i) => {
-      positions.push(along, up, reach);
-      normals.push(0, 0, 1);
-      colors.push(shade, shade, shade);
-      height = Math.max(height, Math.abs(up));
-      width = Math.max(width, Math.abs(along));
+export function planeModel(faces) {
+  const model = { positions: [], normals: [], colors: [], parts: [], index: [] };
+  for (const { points, shade = 1, colors, toned = true } of faces) {
+    const base = model.positions.length / 3;
+    points.forEach(([along, up, reach, out = 0, climb = reach], i) => {
+      model.positions.push(along, up, reach);
+      model.normals.push(0, 0, 1);
+      model.colors.push(...(colors?.[i] ?? [shade, shade, shade]));
+      model.parts.push(out, toned ? 1 : 0, climb);
       // Tournés vers la normale : une matière à deux faces la retourne au dos.
-      if (i > 1) index.push(base, base + i, base + i - 1);
+      if (i > 1) model.index.push(base, base + i, base + i - 1);
     });
   }
+  return model;
+}
 
+/** Modèle tiré d'un `Kit` : posé sur l'axe (1, 0), il garde ses coordonnées. */
+export function kitModel(kit) {
+  const model = { positions: [], normals: [], colors: Array.from(kit.colors), parts: [], index: [] };
+  for (let i = 0; i < kit.positions.length; i += 3) {
+    model.positions.push(kit.positions[i], kit.positions[i + 1], 0);
+    model.normals.push(kit.normals[i], kit.normals[i + 1], -kit.normals[i + 2]);
+    model.parts.push(-kit.positions[i + 2], 1, 0);
+    model.index.push(i / 3);
+  }
+  return model;
+}
+
+/**
+ * @param {Object} THREE
+ * @param {BayBuffer} bays
+ * @param {Object} model `planeModel` ou `kitModel`.
+ */
+export function bayGeometry(THREE, bays, model) {
   const geometry = new THREE.InstancedBufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
-  geometry.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(normals.map((n) => n * 127)), 3, true));
-  geometry.setAttribute('color', new THREE.BufferAttribute(new Uint16Array(colors.map((c) => Math.round(c * 65535))), 3, true));
-  geometry.setIndex(new THREE.BufferAttribute(new Uint16Array(index), 1));
+  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(model.positions), 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(model.normals.map((n) => Math.round(n * 127))), 3, true));
+  geometry.setAttribute('color', new THREE.BufferAttribute(new Uint16Array(model.colors.map((c) => Math.round(c * 65535))), 3, true));
+  geometry.setAttribute(PART, new THREE.BufferAttribute(new Float32Array(model.parts), 3));
+  geometry.setIndex(new THREE.BufferAttribute(new Uint16Array(model.index), 1));
 
   const { count } = bays;
   const perBay = (name, array, size, normalized = false) => {
@@ -121,18 +143,20 @@ export function bayGeometry(THREE, bays, faces) {
   perBay(AXIS, bays.axes, 4);
   perBay(TONE, bays.tones, 3, true);
   geometry.instanceCount = count;
-  geometry.boundingSphere = boundingSphere(THREE, bays, height, width);
+  geometry.boundingSphere = boundingSphere(THREE, bays, model);
   return geometry;
 }
 
-function boundingSphere(THREE, bays, height, width) {
+function boundingSphere(THREE, bays, { positions, parts }) {
   const { count, feet: { data: feet }, axes: { data: axes } } = bays;
   const box = new THREE.Box3();
   const point = new THREE.Vector3();
+  let size = 0;
+  for (let i = 0; i < positions.length / 3; i++) size = Math.max(size, Math.hypot(positions[i * 3], positions[i * 3 + 1], parts[i * 3]));
   let stretch = 0;
   for (let i = 0; i < count; i++) {
     box.expandByPoint(point.fromArray(feet, i * 3));
     stretch = Math.max(stretch, Math.hypot(axes[i * 4 + 2], axes[i * 4 + 3]));
   }
-  return box.expandByScalar(height + width + stretch).getBoundingSphere(new THREE.Sphere());
+  return box.expandByScalar(size + stretch).getBoundingSphere(new THREE.Sphere());
 }

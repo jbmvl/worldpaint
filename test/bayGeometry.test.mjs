@@ -2,13 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { BayBuffer, bayGeometry, installBays } from '../src/layers/bayGeometry.js';
+import { BayBuffer, bayGeometry, installBays, planeModel } from '../src/layers/bayGeometry.js';
 import { createFurnitureMaterial } from '../src/layers/furnitureKit.js';
 import { decodeSteps, encodeSteps } from '../src/core/graphCodec.js';
 import { dropArray } from '../src/layers/facetBuffers.js';
 import { finishGeneration } from '../src/core/generationSteps.js';
 
-const PLANK = [{ points: [[-0.1, 0, 0], [0.1, 0, 0], [0.1, 1, 0], [-0.1, 1, 0]] }];
+const PLANK = planeModel([{ points: [[-0.1, 0, 0], [0.1, 0, 0], [0.1, 1, 0], [-0.1, 1, 0]] }]);
 
 function fence() {
   const bays = new BayBuffer();
@@ -52,6 +52,8 @@ test('les travées se gardent sur disque', () => {
   assert.ok(back.isInstancedBufferGeometry);
   assert.equal(back.instanceCount, 2);
   assert.ok(back.attributes.aBayFoot.isInstancedBufferAttribute);
+  assert.equal(back.attributes.aBayFoot.count, 2);
   assert.equal(back.attributes.aBayFoot.meshPerAttribute, 1);
+  assert.deepEqual(back.boundingSphere, geometry.boundingSphere);
   assert.deepEqual(back.attributes.aBayFoot.array, geometry.attributes.aBayFoot.array);
 });

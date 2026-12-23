@@ -6,7 +6,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {isWallFootprint,facadeThickness,isTransitStop,isTransitShelter,isolatedTinyFootprintsSteps} from '../src/layers/buildingInterpretation.js';
-import {buildingPersonalityFor,appendOpenings,personalityLookFor} from '../src/layers/buildingLayer.js';
+import * as THREE from 'three';
+import {FacadeBays} from '../src/layers/facadeBays.js';
+import {bendsOf,buildingPersonalityFor,appendOpenings,personalityLookFor} from '../src/layers/buildingLayer.js';
 import {createLocalFrame} from '../src/core/tileMath.js';
 import { testFrame } from './testFrame.mjs';
 
@@ -74,4 +76,42 @@ test('une emprise minuscule n’est écartée qu’isolée, basse et relevée', 
   let step = steps.next();
   while (!step.done) step = steps.next();
   assert.deepEqual([...step.value], [alone]);
+});
+
+test('un mur ne se découpe qu’où le sol fait un coude', () => {
+  assert.deepEqual(bendsOf([1, 1, 1, 1, 1]), [0, 4]);
+  assert.deepEqual(bendsOf([0, 1, 2, 3, 3, 3]), [0, 3, 5]);
+  assert.deepEqual(bendsOf([0, 1]), [0, 1]);
+  assert.deepEqual(bendsOf([0, 0.2, 0]), [0, 1, 2]);
+});
+
+test('une fenêtre en travée porte les mêmes pans que dans le maillage', () => {
+  const style = { shutters: true, shutter: [0.5, 0.25, 0.1] };
+  const buffer = () => ({ positions: [], normals: [], colors: [] });
+  const wall = [{ x: 0, y: 0 }, { x: 20, y: 0 }, 0, -1, 100, 8, 0, style, undefined];
+  const merged = buffer();
+  appendOpenings({ panes: 0, budget: Infinity }, merged, ...wall, { frame: testFrame });
+  const bays = new FacadeBays(THREE);
+  const alone = buffer();
+  appendOpenings({ panes: 0, budget: Infinity }, alone, ...wall, { frame: testFrame, bays });
+  assert.equal(alone.positions.length, 0);
+
+  const placed = bays.meshes(null, null).flatMap(({ geometry: { attributes: g, instanceCount, index } }) => {
+    const points = [];
+    for (let n = 0; n < instanceCount; n++) {
+      const [dx, dz] = [g.aBayAxis.getX(n), g.aBayAxis.getY(n)];
+      for (const i of index.array) {
+        const along = g.position.getX(i) + g.position.getZ(i) * g.aBayAxis.getZ(n);
+        const up = g.position.getY(i) + g.aBayPart.getZ(i) * g.aBayAxis.getW(n);
+        const out = g.aBayPart.getX(i);
+        points.push([g.aBayFoot.getX(n) + dx * along + dz * out, g.aBayFoot.getY(n) + up, g.aBayFoot.getZ(n) + dz * along - dx * out]);
+      }
+    }
+    return points;
+  });
+  const key = (p) => p.map((v) => (Math.round(v * 1000) / 1000 + 0).toFixed(2)).join();
+  const before = new Set();
+  for (let i = 0; i < merged.positions.length; i += 3) before.add(key(merged.positions.slice(i, i + 3)));
+  assert.equal(placed.length, merged.positions.length / 3);
+  assert.deepEqual([...new Set(placed.map(key))].sort(), [...before].sort());
 });

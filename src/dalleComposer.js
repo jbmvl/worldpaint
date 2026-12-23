@@ -428,7 +428,7 @@ export class DalleComposer {
     const { THREE, layers: { buildings } } = this;
     return this._view(buildings, ground, scene, {
       cells: new CellMeshes({ THREE, scene, material: buildings.material, name: 'buildings', castShadow: true }),
-      windowMesh: null, windowGeometry: null,
+      bayMeshes: [], windowMesh: null, windowGeometry: null,
       houses: [], garlandFacades: [], footprints: [], terraces: [], shopfronts: [], landmarks: [], personalities: [],
       smokes: [], floodlit: [], labelRecipe: null,
     });
