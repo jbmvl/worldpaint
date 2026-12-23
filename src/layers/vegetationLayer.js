@@ -197,7 +197,7 @@ export const VEGETATION_BLOCKS_PER_TILE = 8;
  * rempliraient à peine des blocs de bois, et chaque bloc coûte un appel par
  * silhouette.
  */
-export const PLANTED_BLOCKS_PER_TILE = 6;
+export const PLANTED_BLOCKS_PER_TILE = 4;
 /** Sel du tirage de l'essence d'un bosquet. */
 const GROVE_SALT = 149;
 /** Sel de l'écart d'altitude d'un bosquet à ses plafonds (`beltAt`). */

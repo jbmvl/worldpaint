@@ -1659,6 +1659,44 @@ export class RoadIndex {
     };
   }
 
+  /**
+   * Ne garde que les cellules d'une boîte et les tronçons qu'elles citent, dans
+   * leur ordre : toute question posée dans la boîte garde sa réponse.
+   */
+  trimTo({ minX, maxX, minZ, maxZ }) {
+    const { cell } = this;
+    const x0 = Math.floor(minX / cell), x1 = Math.floor(maxX / cell);
+    const z0 = Math.floor(minZ / cell), z1 = Math.floor(maxZ / cell);
+    const starts = new Int32Array((x1 - x0 + 1) * (z1 - z0 + 1) + 1);
+    const kept = [];
+    let c = 0;
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cz = z0; cz <= z1; cz++) {
+        const slot = this._slot(cx, cz);
+        if (slot >= 0) for (let i = this._starts[slot]; i < this._starts[slot + 1]; i++) kept.push(this._entries[i]);
+        starts[++c] = kept.length;
+      }
+    }
+    const rankOf = (offset) => {
+      const used = new Set();
+      for (let i = offset; i < kept.length; i += 3) used.add(kept[i]);
+      return new Map([...used].sort((a, b) => a - b).map((old, rank) => [old, rank]));
+    };
+    const segments = rankOf(0), edges = rankOf(2);
+    const boxes = new Float32Array(edges.size * 4);
+    for (const [old, rank] of edges) boxes.set(this._boxes.subarray(old * 4, old * 4 + 4), rank * 4);
+    this._entries = Int32Array.from(kept, (v, i) => (i % 3 === 0 ? segments.get(v) : i % 3 === 2 ? edges.get(v) : v));
+    this._starts = starts;
+    this._boxes = boxes;
+    this._stamps = null;
+    this._sparse = null;
+    this._minX = x0;
+    this._minZ = z0;
+    this._width = x1 - x0 + 1;
+    this._height = z1 - z0 + 1;
+    this.segments = [...segments.keys()].map((old) => this.segments[old]);
+  }
+
   /** Rang de la cellule dans `_starts`, ou -1 si elle ne porte aucune arête. */
   _slot(cx, cz) {
     let slot;

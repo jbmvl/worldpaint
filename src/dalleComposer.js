@@ -44,6 +44,8 @@ const DOSSIER_MARGIN_M = 650;
 const DOSSIERS_KEPT = 8;
 /** Au-delà de cette distance, rien de ce qui borde une route n'atteint la dalle, en mètres. */
 const ROADSIDE_REACH_M = 40;
+/** Débord des index gardés une fois la dalle posée, en mètres : ce que lit une sonde au bord. */
+const KEPT_MARGIN_M = 60;
 /** Matière sous la chaussée au-delà de laquelle un point est dans l'eau — sonde de `waterRelief`. */
 const WATER_PROBE = {};
 
@@ -53,10 +55,29 @@ function disposeGroup(group) {
   group.traverse((node) => node.geometry?.dispose());
 }
 
-/** Ce qui n'a servi qu'à composer : une dalle ne garde que ce qu'elle publie. */
-function forgetWorkings({ buildings, roads }) {
+/**
+ * Oublie ce qui n'a servi qu'à composer. Les index s'analysent sur toute la
+ * marge ; posée, une dalle n'est plus interrogée que sur son sol.
+ */
+function forgetWorkings({ dalle, ground, buildings, roads, railways, streets }) {
   buildings.houses = buildings.garlandFacades = buildings._surfaceAt = null;
-  if (roads) roads._graphMemo = roads._continuity = null;
+  if (!roads) return;
+  roads._graphMemo = roads._continuity = null;
+  roads.transportCrossings = [];
+  const box = {
+    minX: dalle.minX - KEPT_MARGIN_M, maxX: dalle.maxX + KEPT_MARGIN_M,
+    minZ: dalle.minZ - KEPT_MARGIN_M, maxZ: dalle.maxZ + KEPT_MARGIN_M,
+  };
+  const cut = ground._roadCut;
+  const indexes = new Set([
+    roads.index, roads.elevationIndex, roads.deckIndex, railways.index, streets.index,
+    ...(cut?.indexes ?? [cut]), roads.earthworks, roads.junctionAreas,
+  ]);
+  for (const index of indexes) index?.trimTo(box);
+  roads.roadSegments = roads.roadSegments.filter(({ path }) => dalle.touches(boundsOf(path), KEPT_MARGIN_M));
+  // Leurs rangs de carrefour valaient pour le réseau entier.
+  for (const segment of roads.roadSegments) segment.junction = segment.junctionCuts = null;
+  roads.junctions = roads.junctions.filter(({ x, z }) => dalle.touches({ minX: x, maxX: x, minZ: z, maxZ: z }, KEPT_MARGIN_M));
 }
 
 export class DalleComposer {
@@ -296,7 +317,7 @@ export class DalleComposer {
   }
 
   async _buildFar(content, { tiles, settlement, townMemo }, source, run) {
-    content.buildings = this._buildingsView(content.ground, content.group);
+    content.buildings = this._buildingsView(content.ground, content.group, content.dalle);
     return run('batiments', content.buildings.rebuildSteps(source, tiles, content.dalle.centre, {
       roadIndex: null,
       builtUp: settlement.builtUp,
@@ -355,7 +376,7 @@ export class DalleComposer {
     });
     if (!await once('rails', () => railways.rebuild(source, tiles, here))) return false;
 
-    const buildings = content.buildings = this._buildingsView(ground, group);
+    const buildings = content.buildings = this._buildingsView(ground, group, dalle);
     if (!await run('batiments', buildings.rebuildSteps(source, tiles, here, {
       roadIndex: roads.index,
       builtUp,
@@ -374,7 +395,7 @@ export class DalleComposer {
     // Les index gardent le réseau et sa marge ; ce qui borde une route ne suit que celles d'ici.
     const passing = roads.roadSegments.filter(({ path }) => dalle.touches(boundsOf(path), ROADSIDE_REACH_M));
     const streets = content.streets = this._view(layers.streets, ground, continuous, {
-      cells: new CellMeshes({ THREE, scene: group, material: layers.streets.material, name: 'streets' }),
+      cells: new CellMeshes({ THREE, scene: group, material: layers.streets.material, name: 'streets', dalle }),
       markingMesh: null, index: null,
     });
     if (!await run('rues', streets.rebuildSteps(passing, here, {
@@ -424,10 +445,10 @@ export class DalleComposer {
     return Object.assign(Object.create(layer), { bubble: ground, scene }, own);
   }
 
-  _buildingsView(ground, scene) {
+  _buildingsView(ground, scene, dalle) {
     const { THREE, layers: { buildings } } = this;
     return this._view(buildings, ground, scene, {
-      cells: new CellMeshes({ THREE, scene, material: buildings.material, name: 'buildings', castShadow: true }),
+      cells: new CellMeshes({ THREE, scene, material: buildings.material, name: 'buildings', castShadow: true, dalle }),
       bayMeshes: [], windowMesh: null, windowGeometry: null,
       houses: [], garlandFacades: [], footprints: [], terraces: [], shopfronts: [], landmarks: [], personalities: [],
       smokes: [], floodlit: [], labelRecipe: null,
@@ -481,9 +502,12 @@ export class DalleComposer {
     this.roads.revision++;
   }
 
-  /** Fin d'une passe : l'inventaire de la ville, lourd et vite relu, ne se garde pas entre deux. */
+  /** Fin d'une passe : l'inventaire de la ville et le graphe des routes, lourds et relus au besoin, ne se gardent pas entre deux. */
   rest() {
-    for (const { townMemo } of this._dossiers.values()) townMemo.town = null;
+    for (const dossier of this._dossiers.values()) {
+      dossier.townMemo.town = null;
+      dossier.graphMemo = new RoadGraphMemo();
+    }
   }
 
   /** Rend tout : changement de repère, ou fin du monde. */

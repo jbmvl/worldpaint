@@ -141,6 +141,13 @@ export class TransportEarthworks {
     this.supports = new RoadIndex(segments.filter((s) => s.paved || s.profile === 'rail'), { margin: bench + ROAD_CUT_BLEND_M });
   }
 
+  /** Ne garde que ce qui répond dans une boîte. */
+  trimTo(box) {
+    this.index.trimTo(box);
+    this.supports.trimTo(box);
+    this.segments = this.index.segments;
+  }
+
   /** Dessus de la butte à l'aplomb d'une voûte près de ses portails, `-Infinity` ailleurs. */
   vaultTopAt(x, z) {
     return this.covers ? this.covers.topAt(x, z) : -Infinity;

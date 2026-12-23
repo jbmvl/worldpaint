@@ -16,21 +16,31 @@
  * - **les cases partagent les tampons.** Sommets et index restent uniques, au
  *   format de `facetBuffers` : seul l'ordre de l'index change, et rien n'est
  *   copié en plus sur le GPU ;
+ * - **les cases d'une dalle s'arrêtent à ses bords** : une grille étrangère à la
+ *   dalle la découperait en lamelles, un appel de dessin chacune ;
  * - **la case n'est pas une donnée du décor.** Elle ne décide que de ce qui est
  *   envoyé au GPU : la taille et l'origine des cases ne changent pas l'image.
  */
 
 /** Côté d'une case, en mètres : quelques cases dans le carré d'ombre, quelques dizaines dans la portée du détail. */
 export const MESH_CELL_M = 96;
+/** Cases par côté d'une dalle. */
+const CELLS_PER_DALLE = 3;
 
 /**
  * Range l'index d'une géométrie par case du sol (centre de chaque triangle) et
  * rend une géométrie par case, aux tampons partagés. À appeler avant l'envoi
  * au GPU : les positions sont relues.
  *
+ * @param {{minX:number, maxX:number, minZ:number, maxZ:number}} [dalle] Range par
+ *        cases de cette dalle ; ce qui en déborde va à la case du bord.
  * @returns {Array<Object>} Géométries de case ; la géométrie reçue ne sert plus.
  */
-export function splitByCells(THREE, geometry, cellM = MESH_CELL_M) {
+export function splitByCells(THREE, geometry, dalle = null) {
+  const cellM = dalle ? (dalle.maxX - dalle.minX) / CELLS_PER_DALLE : MESH_CELL_M;
+  const originX = dalle?.minX ?? 0;
+  const originZ = dalle?.minZ ?? 0;
+  const cellOf = dalle ? (v) => Math.min(CELLS_PER_DALLE - 1, Math.max(0, Math.floor(v / cellM))) : (v) => Math.floor(v / cellM);
   const index = geometry.index;
   const positions = geometry.attributes.position.array;
   const source = index.array;
@@ -44,8 +54,8 @@ export function splitByCells(THREE, geometry, cellM = MESH_CELL_M) {
     const a = source[t * 3] * 3;
     const b = source[t * 3 + 1] * 3;
     const c = source[t * 3 + 2] * 3;
-    const cx = Math.floor((positions[a] + positions[b] + positions[c]) / (3 * cellM));
-    const cz = Math.floor((positions[a + 2] + positions[b + 2] + positions[c + 2]) / (3 * cellM));
+    const cx = cellOf((positions[a] + positions[b] + positions[c]) / 3 - originX);
+    const cz = cellOf((positions[a + 2] + positions[b + 2] + positions[c + 2]) / 3 - originZ);
     const key = cx * 65536 + cz;
     // Deux triangles voisins dans l'index le sont presque toujours au sol.
     if (key !== lastKey) {
@@ -112,12 +122,14 @@ export class CellMeshes {
    * @param {Object} options.material
    * @param {string} options.name Nom du groupe et de ses maillages.
    * @param {boolean} [options.castShadow]
+   * @param {Object} [options.dalle] Dalle dont la couche est le contenu.
    */
-  constructor({ THREE, scene, material, name, castShadow = false }) {
+  constructor({ THREE, scene, material, name, castShadow = false, dalle = null }) {
     this.THREE = THREE;
     this.scene = scene;
     this.material = material;
     this.castShadow = castShadow;
+    this.dalle = dalle;
     this.group = new THREE.Group();
     this.group.name = name;
     this.group.matrixAutoUpdate = false;
@@ -132,7 +144,7 @@ export class CellMeshes {
       this.scene.remove(group);
       return;
     }
-    for (const part of splitByCells(THREE, geometry)) {
+    for (const part of splitByCells(THREE, geometry, this.dalle)) {
       const mesh = new THREE.Mesh(part, this.material);
       mesh.name = group.name;
       mesh.matrixAutoUpdate = false;

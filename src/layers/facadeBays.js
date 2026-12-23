@@ -2,9 +2,9 @@
  * Ce qu'une façade répète à l'identique — la fenêtre d'un même style, la table
  * d'une terrasse — dressé par la carte graphique (`bayGeometry.js`).
  *
- * - **Un modèle par style de fenêtre, pas par teinte** : seuls les volets
- *   prennent la couleur de la maison, portée par la travée. Un modèle est un
- *   appel de dessin par dalle.
+ * - **Un modèle est un appel de dessin par dalle** : il n'y en a que deux pour
+ *   toutes les fenêtres, la vitre dans son encadrement et le pan uni (volet,
+ *   croisée). La travée en porte la taille et la teinte ; un modèle par style en compterait des dizaines.
  * - **`windowPanels` est la seule description d'une fenêtre.** Un repère éclairé
  *   la nuit garde ses fenêtres dans le maillage du bâti, dont les couleurs
  *   portent le rang du projecteur (`landmarkFloodlight.js`) : les deux chemins
@@ -50,6 +50,17 @@ export function windowPanels({ frameM, shutterShare, closed, mullion, lift, tint
 }
 
 const WHITE = [1, 1, 1];
+
+/** Pan uni sur son milieu bas, étiré par l'écart et le dénivelé de sa travée. */
+const plainPanel = () => planeModel([{ points: [[0, 0, -0.5, 0, 0], [0, 0, 0.5, 0, 0], [0, 0, 0.5, 0, 1], [0, 0, -0.5, 0, 1]] }]);
+
+/** Une vitre et son encadrement, seul à prendre la teinte de la travée. */
+const glazedPanels = (panels) => planeModel(panels.map(({ from, to, bottom, top, out, low, high }) => ({
+  points: [[from, bottom], [to, bottom], [to, top], [from, top]].map(([x, y]) => [x[0], y[0], x[1], out, y[1]]),
+  colors: low === high ? undefined : [low, low, high, high],
+  toned: low === high,
+})));
+
 /** Un kit est translaté, jamais tourné. */
 const UNTURNED = { x: 1, z: 0 };
 
@@ -58,19 +69,25 @@ export class FacadeBays {
     this.THREE = THREE;
     /** @type {Map<string|Object, {bays: BayBuffer, model: Function, castShadow: boolean}>} */
     this.runs = new Map();
-    /** Clé d'une liste de pans déjà lue : une façade la repasse à chaque fenêtre. */
-    this._keys = new WeakMap();
   }
 
   /** @param {Array<Object>} panels `windowPanels`. @param {{x,y,z}} sill Milieu de l'appui, sur le mur. */
   window(panels, sill, nx, nz, { widthM, heightM }, shutter) {
-    let key = this._keys.get(panels);
-    if (!key) this._keys.set(panels, (key = JSON.stringify(panels)));
-    this._run(key, () => planeModel(panels.map(({ from, to, bottom, top, out, low, high }) => ({
-      points: [[from, bottom], [to, bottom], [to, top], [from, top]].map(([x, y]) => [x[0], y[0], x[1], out, y[1]]),
-      colors: low ? [low, low, high, high] : [WHITE, WHITE, WHITE, WHITE],
-      toned: !low,
-    }))), false).push(sill, { x: -nz, z: nx }, widthM, heightM, shutter ?? WHITE);
+    const direction = { x: -nz, z: nx };
+    const glazed = panels[1].low !== panels[1].high;
+    if (glazed) {
+      this._run('vitre', () => glazedPanels(panels.slice(0, 2)), false).push(sill, direction, widthM, heightM, panels[0].low);
+    }
+    for (let i = glazed ? 2 : 0; i < panels.length; i++) {
+      const { from, to, bottom, top, out, low } = panels[i];
+      const left = from[0] + from[1] * widthM;
+      const right = to[0] + to[1] * widthM;
+      const foot = bottom[0] + bottom[1] * heightM;
+      const along = (left + right) / 2;
+      this._run('pan', plainPanel, false).push(
+        { x: sill.x - nz * along + nx * out, y: sill.y + foot, z: sill.z + nx * along + nz * out },
+        direction, right - left, top[0] + top[1] * heightM - foot, low ?? shutter ?? WHITE);
+    }
   }
 
   /** Pose une pièce partagée (`Kit`), la même pour tous ses exemplaires. */

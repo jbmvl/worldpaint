@@ -1218,7 +1218,13 @@ export class JunctionAreas {
       }
     }
 
+    this._file(area);
+  }
+
+  /** Inscrit une surface dans les cellules qu'elle peut toucher. */
+  _file(area) {
     const reach = JUNCTION_REACH_M;
+    const { index } = area;
     for (let cx = Math.floor((area.box.minX - reach) / this.cell); cx <= Math.floor((area.box.maxX + reach) / this.cell); cx++) {
       for (let cz = Math.floor((area.box.minZ - reach) / this.cell); cz <= Math.floor((area.box.maxZ + reach) / this.cell); cz++) {
         const key = cellKey(cx, cz);
@@ -1227,6 +1233,20 @@ export class JunctionAreas {
         this._cells = null;
       }
     }
+  }
+
+  /**
+   * Ne garde que les surfaces à portée d'une boîte. Les rangs changent : ceux
+   * que les tronçons portaient sont à oublier avec elles.
+   */
+  trimTo({ minX, maxX, minZ, maxZ }) {
+    const kept = this.areas.filter(({ box }) => box.maxX + JUNCTION_REACH_M >= minX && box.minX - JUNCTION_REACH_M <= maxX
+      && box.maxZ + JUNCTION_REACH_M >= minZ && box.minZ - JUNCTION_REACH_M <= maxZ);
+    this.feeders = kept.map((area) => this.feeders[area.index]);
+    this.areas = kept;
+    this.buckets = new Map();
+    this._cells = null;
+    kept.forEach((area, index) => { area.index = index; this._file(area); });
   }
 
   get length() {
