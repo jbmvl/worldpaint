@@ -285,7 +285,8 @@ function encoded(THREE, attribute, Type, scale) {
   return new THREE.BufferAttribute(array, attribute.itemSize, true);
 }
 
-function dropArray() {
+/** Nommée et partagée : `dalleArchive` la reconnaît d'une visite à l'autre. */
+export function dropArray() {
   this.array = null;
 }
 

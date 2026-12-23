@@ -130,6 +130,11 @@ export const DETAIL_LEVELS = ['full', 'light'];
  *        (`UNDERSTORY_LIGHT_M`) et ne calcule que trois octaves des nuages
  *        (`CLOUD_OCTAVES_LIGHT`) ; ce qui est semé et posé ne change pas, et un
  *        sous-étage plus clair est un sous-ensemble du complet.
+ * @param {{version: string}|null} [options.cache] Garde les dalles finies sur le
+ *        disque du navigateur (IndexedDB) et les relit aux visites suivantes. La
+ *        `version` est à changer à chaque publication de l'application, de
+ *        WorldPaint ou de ses données : une dalle gardée sous la même version
+ *        revient telle quelle. Absente, tout se bâtit à chaque visite.
  * @param {Object|null} [options.theme] Direction artistique — tranches
  *        entières qui remplacent celles de `defaultTheme`, voir `resolveTheme`.
  * @param {Object|null} [options.sky] Ciel, soleil et brouillard. `null` (le
@@ -158,6 +163,7 @@ export function createWorld({
   view = {},
   reach = null,
   detail = null,
+  cache = null,
   theme = null,
   sky = null,
 }) {
@@ -191,6 +197,7 @@ export function createWorld({
     theme: resolved,
     reach: Number.isFinite(reach) && reach > 0 ? reach : Infinity,
     detail: detail || {},
+    archiveVersion: cache?.version != null ? String(cache.version) : null,
     far: settings.farBlockSize > 0
       ? {
           elevation: field.atZoom(Math.min(field.zoom, Math.max(0, Math.min(FAR_ZOOM, settings.zoom) - FAR_DEM_ZOOM_DROP))),

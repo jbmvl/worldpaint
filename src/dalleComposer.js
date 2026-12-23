@@ -53,20 +53,29 @@ function disposeGroup(group) {
   group.traverse((node) => node.geometry?.dispose());
 }
 
+/** Ce qui n'a servi qu'à composer : une dalle ne garde que ce qu'elle publie. */
+function forgetWorkings({ buildings, roads }) {
+  buildings.houses = buildings.garlandFacades = buildings._surfaceAt = null;
+  if (roads) roads._graphMemo = roads._continuity = null;
+}
+
 export class DalleComposer {
   /**
    * @param {Object} options
    * @param {Object} options.root Groupe où se posent les dalles.
    * @param {Object} options.layers `{roads, railways, bridges, buildings,
    *        streets, gardens, waterSteps, furniture}`, partagées par toutes.
+   * @param {DalleArchive|null} [options.archive]
    */
-  constructor({ THREE, root, bubble, groundClass, theme, layers }) {
+  constructor({ THREE, root, bubble, groundClass, theme, layers, archive = null }) {
     this.THREE = THREE;
     this.root = root;
     this.bubble = bubble;
     this.groundClass = groundClass;
     this.theme = theme;
     this.layers = layers;
+    /** Dalles finies relues d'une visite à l'autre ; `null` : tout se bâtit. */
+    this.archive = archive;
     /** Dalles posées. @type {Map<string, Object>} */
     this.live = new Map();
     /** Avance quand tout le décor est à refaire ; une dalle plus vieille reste posée jusqu'à son tour. */
@@ -167,18 +176,13 @@ export class DalleComposer {
       this._dossiers.set(key, known);
       return known;
     }
-    const k = 2 ** (frame.zoom - source.zoom);
-    const dem = new Map();
-    for (const t of tiles) {
-      for (const d of bubble._demTiles(t.x * k - 1, t.y * k - 1, k + 2)) dem.set(`${d.x}/${d.y}`, d);
-    }
-    const [heights] = await Promise.all([
-      Promise.all([...dem.values()].map((d) => bubble.elevation.load(d.x, d.y))),
+    const [{ reliefMissing }] = await Promise.all([
+      this._loadRelief(tiles, source.zoom),
       ...tiles.map((t) => source.load(t.x, t.y)),
     ]);
     if (bubble.frame !== frame) return null;
 
-    const elevationAt = (x, z) => bubble._sample(frame.origin.x + x / frame.scale, frame.origin.y + z / frame.scale, NaN);
+    const elevationAt = this._reliefReader();
     const roofCut = new RoofCut({ frame, elevationAt });
     if (!await run('toits', roofCut.rebuildSteps(source, tiles))) return null;
     const waterRelief = new WaterRelief({
@@ -190,7 +194,8 @@ export class DalleComposer {
       frame, tiles, key,
       missing: source.missing(tiles),
       /** Clés des tuiles d'altitude qui ont manqué. */
-      reliefMissing: [...dem.keys()].filter((_, i) => !heights[i]),
+      reliefMissing,
+      elevationAt,
       settlement: readSettlement(source, tiles, frame),
       cover: splitEntityView(source, tiles, CLASS_SOURCE_LAYERS),
       roofCut: roofCut.count ? roofCut : null,
@@ -215,6 +220,8 @@ export class DalleComposer {
    * @returns {Promise<Object|null>} Le contenu à poser, ou `null` si abandonné.
    */
   async build(source, { dalle, near }, region, run) {
+    const kept = await this._reread(source, { dalle, near }, region, run);
+    if (kept) return kept;
     const dossier = await this._dossier(source, dalle, run);
     if (!dossier) return null;
     const { THREE } = this;
@@ -238,10 +245,54 @@ export class DalleComposer {
       done = near
         ? await this._buildNear(content, dossier, source, region, run)
         : await this._buildFar(content, dossier, source, run);
+      if (done) forgetWorkings(content);
+      if (done && this.archive) await this.archive.keep(this, content, dossier.elevationAt, source, region, run);
       return done ? content : null;
     } finally {
       if (!done) disposeGroup(group);
     }
+  }
+
+  /** La dalle gardée d'une visite précédente, posable telle quelle ; `null` : à bâtir. */
+  async _reread(source, { dalle, near }, region, run) {
+    if (!this.archive) return null;
+    const { bubble } = this;
+    const { frame } = bubble;
+    const tiles = this._tilesFor(dalle, source.zoom);
+    // Le sol se maille sur le relief, que l'archive ne garde pas.
+    const [flat, { reliefMissing }] = await Promise.all([
+      this.archive.find({ dalle, near, source, region, world: this }),
+      this._loadRelief(tiles, source.zoom),
+    ]);
+    if (!flat || reliefMissing.length || bubble.frame !== frame) return null;
+    const ground = bubble.openGround(dalle, dalle.halfDiagonal + DALLE_MARGIN_M, near);
+    const parts = await this.archive.revive(this, flat, { ground, dalle, elevationAt: this._reliefReader() }, run);
+    if (!parts) return null;
+    const { roofCut, waterRelief, roadIndex, junctions, earthworks } = parts.cuts;
+    ground.setRoofCut(roofCut);
+    ground.setWaterRelief(waterRelief);
+    ground.setRoadCut(roadIndex, junctions, earthworks);
+    delete parts.cuts;
+    return { dalle, near, epoch: this.epoch, missing: 0, reliefMissing, tiles, ground, ...parts };
+  }
+
+  /** Altitude nue, dans le repère du moment. */
+  _reliefReader() {
+    const { bubble } = this;
+    const { frame } = bubble;
+    return (x, z) => bubble._sample(frame.origin.x + x / frame.scale, frame.origin.y + z / frame.scale, NaN);
+  }
+
+  /** Charge le relief sous des tuiles vectorielles ; rend les clés de ce qui manque. */
+  async _loadRelief(tiles, zoom) {
+    const { bubble } = this;
+    const k = 2 ** (bubble.frame.zoom - zoom);
+    const dem = new Map();
+    for (const t of tiles) {
+      for (const d of bubble._demTiles(t.x * k - 1, t.y * k - 1, k + 2)) dem.set(`${d.x}/${d.y}`, d);
+    }
+    const heights = await Promise.all([...dem.values()].map((d) => bubble.elevation.load(d.x, d.y)));
+    return { reliefMissing: [...dem.keys()].filter((_, i) => !heights[i]) };
   }
 
   async _buildFar(content, { tiles, settlement, townMemo }, source, run) {
@@ -365,8 +416,6 @@ export class DalleComposer {
     continuous.add(content.linear);
 
     if (!await run('coupe', this._clipSteps(continuous, dalle))) return false;
-    // Les tampons de composition ne servent plus : la dalle ne garde que ce qu'elle publie.
-    buildings.houses = buildings.garlandFacades = null;
     return true;
   }
 

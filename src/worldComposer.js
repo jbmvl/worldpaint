@@ -71,6 +71,7 @@ import { WaterRelief } from './terrain/waterRelief.js';
 import { WaterSteps } from './layers/waterSteps.js';
 import { splitEntityView } from './layers/tileEntities.js';
 import { CLASS_SOURCE_LAYERS } from './terrain/surfaceClassification.js';
+import { DalleArchive } from './dalleArchive.js';
 import { DalleComposer } from './dalleComposer.js';
 import { DALLE_ZOOM, dalleKey, pathAhead, wantedDalles } from './core/dalles.js';
 import { emptyLot } from './layers/furniture/lot.js';
@@ -177,6 +178,7 @@ export class WorldComposer {
    * @param {{elevation: Object, blockSize: number}|null} [options.far] Relief lointain :
    *        son `ElevationField` et son côté en tuiles. Absent, rien au-delà de la bulle.
    *        Il n'est à l'image que sans portée.
+   * @param {string|null} [options.archiveVersion] Voir `createWorld`.
    */
   constructor({
     THREE,
@@ -191,6 +193,7 @@ export class WorldComposer {
     reach = Infinity,
     detail = {},
     far = null,
+    archiveVersion = null,
   }) {
     this.THREE = THREE;
     this.theme = theme;
@@ -389,6 +392,7 @@ export class WorldComposer {
         roads: this.roadLayer, railways: this.railways, bridges: this.bridges, buildings: this.buildings,
         streets: this.streets, gardens: this.gardens, waterSteps: this.waterSteps, furniture: this.furniture,
       },
+      archive: archiveVersion ? new DalleArchive({ THREE, version: archiveVersion, context: { level: detail.level, zoom, far: Boolean(far) } }) : null,
     });
     /** Réseau routier publié : celui de toutes les dalles posées. */
     this.roads = this.dalles.roads;
@@ -1296,6 +1300,7 @@ export class WorldComposer {
     this.tractors.dispose();
     this.trains.dispose();
     this.dalles.clear();
+    this.dalles.archive?.dispose();
     this.furniture.dispose();
     this.crops.dispose();
     this.vegetation.dispose();

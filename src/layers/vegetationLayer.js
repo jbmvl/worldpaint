@@ -70,7 +70,8 @@ import { installCanopyRide } from '../terrain/canopyRise.js';
  *    le reste de la tuile, et le même bois ne se plantait pas deux fois pareil
  *    selon que la route était connue ou non.
  * 2. **Une tuile retient ce qu'elle savait en semant** (`_partial` : carte de
- *    classes *et* portée des emprises) et se resème quand elle en sait plus.
+ *    classes *et* portée des emprises, chez elle et chez ses voisines) et se
+ *    resème quand elle en sait plus.
  *    Sans ça une tuile semée à 1 400 m, hors de portée de l'index des
  *    chaussées, plantait des arbres sur la route et ne les enlevait jamais.
  *    La relève est **sans trou** (`_swap`) : le maillage en place ne s'en va
@@ -989,7 +990,7 @@ export class VegetationLayer {
       // « Plus qu'alors », pas « incomplète » : sinon une tuile de coin, qui
       // déborde structurellement du carré couvert, serait resemée à chaque repeinte.
       const before = this._partial.get(key);
-      if (before !== undefined && this._knowledgeOf(tile) > before + BLIND_EPSILON) {
+      if (before !== undefined && this._knowledgeAround(tile) > before + BLIND_EPSILON) {
         this._stale.add(key);
       }
     }
@@ -1091,6 +1092,15 @@ export class VegetationLayer {
     return Math.min(classed, infra);
   }
 
+  /** La même chose, sommée sur la tuile et ses huit voisines : l'éclaircie les lit toutes. */
+  _knowledgeAround({ x, y }) {
+    let sum = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) sum += this._knowledgeOf({ x: x + dx, y: y + dy });
+    }
+    return sum;
+  }
+
   /** Ce qu'une maille du peuplement attend : son bosquet, ses tiges et son fourré. */
   _standCell(frame, composition, centreX, centreZ) {
     const { groundClass } = this;
@@ -1161,7 +1171,8 @@ export class VegetationLayer {
 
     // Prise avant de semer, et retenue pour décider de recommencer plus tard.
     const known = this._knowledgeOf(tile);
-    if (known < 1) this._partial.set(tile.key, known);
+    const around = this._knowledgeAround(tile);
+    if (around < 9) this._partial.set(tile.key, around);
     else this._partial.delete(tile.key);
 
     const composition = this._forestComposition();
