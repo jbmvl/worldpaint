@@ -85,7 +85,10 @@ de murs bâtis (60 km) et le pas de relève se resserre avec lui : le coût d'un
 reconstruction suit la densité du lieu, pas sa seule étendue. Une tentative de téléchargement sans nouvelle donnée
 ne relance pas la génération. Le compositeur cède après un
 budget CPU de 8 ms, entre couches et entre étapes des routes, bâtiments et
-familles de mobilier. Les étapes publient les maillages à la fin de leur
+familles de mobilier. Une vue entière à rebâtir (`refresh({ force: true })`,
+changement de portée) suit ce que l'image laisse libre, entre 8 et 12 ms
+(`ImageRoom`) ; un recentrage garde 8 ms, car une image manquée s'y voit plus
+que l'attente. Les étapes publient les maillages à la fin de leur
 couche ; les semis par image attendent la fin de la génération.
 Les couches gardent aussi leur méthode synchrone `rebuild`.
 Au montage (`mountAt`), que personne ne regarde encore, la cession rend la main

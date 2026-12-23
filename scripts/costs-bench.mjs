@@ -55,7 +55,8 @@ const port = Number(process.env.PORT) || 4300 + Math.floor(Math.random() * 500);
 if (root !== here) {
   cpSync(join(here, 'demo/lab/costs.html'), join(root, 'demo/lab/costs.html'));
   if (!existsSync(join(root, 'demo/lab/suncalc-global.js'))) cpSync(join(here, 'demo/lab/suncalc-global.js'), join(root, 'demo/lab/suncalc-global.js'));
-  if (!existsSync(join(root, 'demo/lab/places', lieu))) cpSync(join(here, 'demo/lab/places', lieu), join(root, 'demo/lab/places', lieu), { recursive: true });
+  // Le manifeste est suivi par git, pas les tuiles : un dossier sans relief mesurerait un monde plat.
+  if (!existsSync(join(root, 'demo/lab/places', lieu, 'dem'))) cpSync(join(here, 'demo/lab/places', lieu), join(root, 'demo/lab/places', lieu), { recursive: true });
   if (!existsSync(join(root, 'node_modules'))) symlinkSync(join(here, 'node_modules'), join(root, 'node_modules'));
 }
 

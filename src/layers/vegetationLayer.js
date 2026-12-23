@@ -79,8 +79,8 @@ import { installCanopyRide } from '../terrain/canopyRise.js';
  * 3. **Le budget d'une tuile s'éclaircit sans marche** (`standThinning.js`) :
  *    la part gardée, tirée du semis attendu et non de la portée, se raccorde
  *    à celle des tuiles voisines. Le plafond conserve ensuite les arbres
- *    déjà décrits (`stableStand`) ; un complément de données ne change ni la
- *    taille ni l'essence d'un survivant.
+ *    déjà décrits (`stableStand`) par un semis pleinement renseigné ; un
+ *    complément de données ne change ni la taille ni l'essence d'un survivant.
  *
  * La strate basse n'est pas une strate haute en réduction : elle tire dans ses
  * propres silhouettes, et chaque plante y porte sa taille (`understoryStrata`).
@@ -993,7 +993,8 @@ export class VegetationLayer {
     }
 
     // Les parts gardées ne servent qu'aux tuiles proches et à leurs voisines.
-    if (this._shares?.size > 64) this._shares.clear();
+    // Elles se lisent dans le sol et l'altitude, que `resettle` annonce changés.
+    if (resettle || this._shares?.size > 64) this._shares?.clear();
     this.queue.length = 0;
     for (const tile of this.bubble.tiles.values()) {
       if (tile.ring > this.maxRing || this._tileBeyondReach(tile)) continue;
@@ -1224,11 +1225,13 @@ export class VegetationLayer {
     // de densité à la frontière. Le plafond ne rogne plus que l'aléa du tirage.
     const shares = new Map();
     let thinning = false;
+    let informed = known >= 1;
     for (let dy = -1; dy <= 1; dy++) {
       for (let dx = -1; dx <= 1; dx++) {
         const share = this._tileShare(tile.x + dx, tile.y + dy);
         shares.set(`${tile.x + dx}/${tile.y + dy}`, share);
         thinning ||= share < 1;
+        informed &&= this._shares.get(`${tile.x + dx}/${tile.y + dy}`).known >= 1;
       }
       yield;
     }
@@ -1240,7 +1243,10 @@ export class VegetationLayer {
       MAX_TREES_PER_TILE,
       p => !inCorridor(index, p.x, p.z) && !groundClass.onWater?.(p.x, p.z),
     );
-    this._descriptions.set(tile.key, placements);
+    // Un semis aveugle, chez lui ou chez une voisine, n'engage pas le suivant :
+    // la forêt dépendrait sinon de la vitesse du réseau.
+    if (informed) this._descriptions.set(tile.key, placements);
+    else this._descriptions.delete(tile.key);
     yield;
     yield* this._settleSteps(placements);
     const stand = yield* this._meshSteps(placements, this.material, `vegetation-${tile.key}`, true, false);

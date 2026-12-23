@@ -691,7 +691,7 @@ export class WorldComposer {
       const cover = splitEntityView(this.vectorTiles, wanted, CLASS_SOURCE_LAYERS);
       const budgetOptions = {
         gate: this.generation,
-        ...(budgetMs ? { milliseconds: budgetMs } : {}),
+        ...(budgetMs ? { milliseconds: budgetMs } : { followImage: force }),
         ...(pause ? { pause } : {}),
         onPause: ms => this.metrics?.record('attenteGeneration', ms),
       };

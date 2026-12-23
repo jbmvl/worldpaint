@@ -3,15 +3,49 @@
  * Hors navigateur, les mêmes étapes restent exécutables sans boucle de rendu.
  * Un montage, que personne ne regarde encore, cède sans attendre d'image
  * (`pauseBetweenTasks`).
+ * Avec `followImage`, le budget suit le temps que l'image laisse libre
+ * (`ImageRoom`), jamais moins de `BUDGET_MS` : pour bâtir une vue entière,
+ * pas pour un recentrage, où une image manquée se voit plus que l'attente.
  */
+const BUDGET_MS = 8;
+const BUDGET_MAX_MS = 12;
+/** Part de l'image gardée pour une étape qui dépasse et pour la présentation. */
+const IMAGE_MARGIN_MS = 2;
+const IMAGE_INTERVAL_MS = 1000 / 60;
+
+/** Temps CPU qu'une image laisse à la génération, d'après les images passées. */
+export class ImageRoom {
+  constructor() {
+    this.interval = IMAGE_INTERVAL_MS;
+    this.cost = Infinity;
+    this.last = NaN;
+  }
+  /** `stamp` : début de l'image (horodatage de `requestAnimationFrame`) ; `resumed` : fin de son travail. */
+  observe(stamp, resumed) {
+    const delta = stamp - this.last;
+    this.last = stamp;
+    // Le plus court intervalle vu est celui de l'écran ; il remonte lentement,
+    // jamais au-delà de 60 Hz : une image manquée ne donne pas droit à plus.
+    if (delta > 0) this.interval = Math.min(IMAGE_INTERVAL_MS, delta, this.interval * 1.01);
+    const cost = Math.max(0, resumed - stamp);
+    // Une image chère compte tout de suite, une image légère peu à peu.
+    this.cost = cost >= this.cost || this.cost === Infinity ? cost : this.cost + (cost - this.cost) * 0.2;
+  }
+  get milliseconds() {
+    return Math.min(BUDGET_MAX_MS, Math.max(BUDGET_MS, this.interval - this.cost - IMAGE_MARGIN_MS));
+  }
+}
+
+const room = new ImageRoom();
+
 function pauseGeneration() {
   if (typeof window === 'undefined') return Promise.resolve();
   return new Promise(resolve => {
     if (typeof requestAnimationFrame === 'function' && !document.hidden) {
       let frame;
-      const finish = () => { clearTimeout(fallback); cancelAnimationFrame(frame); resolve(); };
+      const finish = (stamp) => { if (stamp !== undefined) room.observe(stamp, performance.now()); clearTimeout(fallback); cancelAnimationFrame(frame); resolve(); };
       const fallback = setTimeout(finish, 50);
-      frame = requestAnimationFrame(() => setTimeout(finish, 0));
+      frame = requestAnimationFrame((stamp) => setTimeout(finish, 0, stamp));
     } else setTimeout(resolve, 0);
   });
 }
@@ -31,9 +65,10 @@ export function pauseBetweenTasks() {
 }
 
 export class GenerationBudget {
-  constructor({ milliseconds = 8, now = () => performance.now(), pause = pauseGeneration, onPause, gate = null } = {}) {
+  constructor({ milliseconds = BUDGET_MS, followImage = false, now = () => performance.now(), pause = pauseGeneration, onPause, gate = null } = {}) {
     this.gate = gate;
-    this.milliseconds = milliseconds;
+    this.followImage = followImage;
+    this.milliseconds = followImage ? room.milliseconds : milliseconds;
     this.now = now;
     this.pause = pause;
     this.onPause = onPause;
@@ -46,8 +81,9 @@ export class GenerationBudget {
    */
   checkpoint() {
     // Une étape vient de tourner : l'application écarte les images qu'elle a retardées de ses mesures.
-    if (this.gate) this.gate.lastWorkAt = this.now();
-    if (!this.gate?.paused && this.now() - this.start < this.milliseconds) return undefined;
+    const now = this.now();
+    if (this.gate) this.gate.lastWorkAt = now;
+    if (!this.gate?.paused && now - this.start < this.milliseconds) return undefined;
     return this._yield();
   }
   async _yield() {
@@ -60,6 +96,7 @@ export class GenerationBudget {
     await this.pause();
     if (this.gate?.paused) await this.gate.wait();
     this.onPause?.(this.now() - start);
+    if (this.followImage) this.milliseconds = room.milliseconds;
     this.start = this.now();
   }
 }

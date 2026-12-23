@@ -18,18 +18,74 @@ import { vaultProfile, PORTAL_CLEARANCE_M, TUNNEL_COVER_M, PORTAL_COVER_ZONE_M }
 import { defaultTheme } from '../themes/default.js';
 import { ROAD_MAX_GRADE } from './roadProfile.js';
 
+/** Jeu des boîtes d'emprise, en mètres : l'arrondi de la projection ne les fait jamais écarter à tort. */
+const BOX_SLACK_M = 1e-3;
+
+/**
+ * Le bâti des tuiles, interrogé pour quelques milieux de tunnel seulement : les
+ * emprises restent en coordonnées géographiques, tassées, et ne se projettent
+ * que si leur boîte contient le point.
+ */
+export class TunnelBuildings {
+  constructor(frame) {
+    this._frame = frame;
+    this._polygons = [];
+  }
+
+  _x(lng) { return (lngToTileX(lng, this._frame.zoom) - this._frame.origin.x) * this._frame.scale; }
+
+  _z(lat) { return (latToTileY(lat, this._frame.zoom) - this._frame.origin.y) * this._frame.scale; }
+
+  /** @param {Array<Array<[number, number]>>} rings Contour extérieur puis cours, en `[lng, lat]`. */
+  add(rings) {
+    let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
+    for (const [lng, lat] of rings[0]) {
+      if (lng < west) west = lng;
+      if (lng > east) east = lng;
+      if (lat < south) south = lat;
+      if (lat > north) north = lat;
+    }
+    this._polygons.push({
+      minX: this._x(west) - BOX_SLACK_M, maxX: this._x(east) + BOX_SLACK_M,
+      minZ: this._z(north) - BOX_SLACK_M, maxZ: this._z(south) + BOX_SLACK_M,
+      rings: rings.map(packRing),
+    });
+  }
+
+  /** Vrai si `(x, z)`, en mètres locaux, tombe dans une emprise et hors de ses cours. */
+  covers(x, z) {
+    return this._polygons.some(({ minX, maxX, minZ, maxZ, rings }) => {
+      if (x < minX || x > maxX || z < minZ || z > maxZ) return false;
+      const [outer, ...courts] = rings.map(ring => this._project(ring));
+      return pointInAreas([outer], x, z) && !pointInAreas(courts, x, z);
+    });
+  }
+
+  _project(ring) {
+    const points = [];
+    for (let i = 0; i < ring.length; i += 2) points.push({ x: this._x(ring[i]), z: this._z(ring[i + 1]) });
+    return points;
+  }
+}
+
+function packRing(ring) {
+  const packed = new Float64Array(ring.length * 2);
+  for (let i = 0; i < ring.length; i++) {
+    packed[i * 2] = ring[i][0];
+    packed[i * 2 + 1] = ring[i][1];
+  }
+  return packed;
+}
+
 export function collectTunnelBuildings(...args) { return finishGeneration(collectTunnelBuildingsSteps(...args)); }
 
 export function* collectTunnelBuildingsSteps(source, tiles, frame) {
-  const polygons = [];
+  const buildings = new TunnelBuildings(frame);
   yield* visitFeatures(source, 'building', tiles, geometry => {
     const parts = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.type === 'MultiPolygon' ? geometry.coordinates : [];
-    for (const rings of parts) polygons.push(rings.map(ring => ring.map(([lng, lat]) => ({
-      x: (lngToTileX(lng, frame.zoom) - frame.origin.x) * frame.scale,
-      z: (latToTileY(lat, frame.zoom) - frame.origin.y) * frame.scale,
-    }))));
+    for (const rings of parts) buildings.add(rings);
   });
-  return polygons;
+  return buildings;
 }
 const lerp = (a, b, t) => a + (b - a) * t;
 /**
@@ -56,7 +112,6 @@ function hideRows(segment, from, to) {
   segment.tunnelHidden ??= new Uint8Array(segment.path.length);
   segment.tunnelHidden.fill(WORK_TUNNEL, from, to + 1);
 }
-export const inBuilding = (polygons, p) => polygons.some(rings => pointInAreas([rings[0]], p.x, p.z) && !pointInAreas(rings.slice(1), p.x, p.z));
 
 function coordinate(record, p) {
   const dx = p.x - record.a.x, dz = p.z - record.a.z;
@@ -72,7 +127,7 @@ function compatible(a, b) {
   return heights(a).every((h,i) => Math.abs(h-heights(b)[i]) <= 1.5);
 }
 
-export function resolveTunnelProfiles(segments, rails, elevation, { frame, buildings = [], centres = [], theme = defaultTheme } = {}) {
+export function resolveTunnelProfiles(segments, rails, elevation, { frame, buildings = null, centres = [], theme = defaultTheme } = {}) {
   for (const segment of segments) { segment.tunnelStructures = []; segment.tunnelHidden = null; }
   const tunnels = segments.filter(s=>s.works?.includes(WORK_TUNNEL));
   if (!tunnels.length) return 0;
@@ -95,7 +150,7 @@ export function resolveTunnelProfiles(segments, rails, elevation, { frame, build
         });
       }
       const middle=segment.path[Math.floor((run.from+run.to)/2)];
-      const kind=length<=40 && inBuilding(buildings,middle) ? 'building' : length<=80 && crossings.length ? 'underpass' : 'tunnel';
+      const kind=length<=40 && buildings?.covers(middle.x,middle.z) ? 'building' : length<=80 && crossings.length ? 'underpass' : 'tunnel';
       records.push({segment,run,a,b,length,dx:(b.x-a.x)/length,dz:(b.z-a.z)/length,kind,crossings,
         level:segment.levels?.[run.from]??-1,complete:run.from>0 && run.to<segment.path.length-1});
     }

@@ -2,9 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { resolveTunnelProfiles, tunnelAt } from '../src/layers/transportTunnels.js';
+import { resolveTunnelProfiles, tunnelAt, TunnelBuildings } from '../src/layers/transportTunnels.js';
 import { BridgeLayer } from '../src/layers/bridgeLayer.js';
 import { TransportEarthworks } from '../src/terrain/transportEarthworks.js';
+import { tileXToLng, tileYToLat } from '../src/core/tileMath.js';
 import { testFrame } from './testFrame.mjs';
 
 function tunnel(z=0,{length=60,width=3,height=50,reverse=false,level=-1}={}) {
@@ -107,7 +108,7 @@ test('une galerie longue sans couverture abaisse ses accès sans ouvrir son toit
 
 test('un passage bâti court conserve son niveau et ne porte aucune lampe',()=>{
   const segment=tunnel(0,{length:8});
-  const buildings=[[[{x:-6,z:-10},{x:6,z:-10},{x:6,z:10},{x:-6,z:10}]]];
+  const buildings={covers:(x,z)=>Math.abs(x)<=6 && Math.abs(z)<=10};
   resolveTunnelProfiles([segment],[],ground,{buildings,frame:testFrame});
   assert.equal(roofs([segment])[0].kind,'building');
   assert.ok(segment.platform.every(h=>h===50));
@@ -310,4 +311,14 @@ test('le plancher d’un portail ne retient que le déblai qui descendrait dans 
   assert.equal(hill.floorAt(-50,0,80,75),75,'une chaussée au-dessus de la voûte creuse jusqu’à sa cote');
   assert.equal(hill.floorAt(-50,0,80,top-3),top,'l’accès s’arrête sur la butte');
   assert.equal(hill.floorAt(-50,25,80),-Infinity,'hors du plateau de la voûte, aucun plancher');
+});
+
+test('le bâti au-dessus d’un tunnel s’arrête à ses murs et à ses cours', () => {
+  const lngLat=([x,z])=>[tileXToLng(testFrame.origin.x+x/testFrame.scale,testFrame.zoom),tileYToLat(testFrame.origin.y+z/testFrame.scale,testFrame.zoom)];
+  const square=r=>[[-r,-r],[r,-r],[r,r],[-r,r],[-r,-r]].map(lngLat);
+  const buildings=new TunnelBuildings(testFrame);
+  buildings.add([square(20),square(5)]);
+  assert.equal(buildings.covers(12,0),true);
+  assert.equal(buildings.covers(0,0),false,'la cour est à ciel ouvert');
+  assert.equal(buildings.covers(21,0),false);
 });

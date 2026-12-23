@@ -77,11 +77,25 @@ export function fitLabelText({
     return { width: measure(text, fontPx) + spacing * Math.max(0, text.length - 1), spacing };
   };
 
-  let fontPx = Math.max(minFontPx, maxFontPx);
+  const largest = Math.max(minFontPx, maxFontPx);
+  let fontPx = largest;
   let fit = widthAt(fontPx);
-  while (fontPx > minFontPx && fit.width > maxWidthPx) {
-    fontPx -= 1;
-    fit = widthAt(fontPx);
+  if (fit.width > maxWidthPx) {
+    // La plus grande taille qui tient, un pixel à la fois depuis `largest`. La
+    // largeur suit presque la taille : on part de l'estimation, car mesurer un
+    // texte à une taille neuve coûte cher.
+    const lowest = Math.max(0, Math.ceil(largest - minFontPx));
+    let down = Math.min(lowest, Math.max(Math.min(1, lowest), Math.ceil(largest * (1 - maxWidthPx / fit.width))));
+    let current = down ? widthAt(largest - down) : fit;
+    while (down < lowest && current.width > maxWidthPx) current = widthAt(largest - ++down);
+    while (down > 1) {
+      const above = widthAt(largest - down + 1);
+      if (above.width > maxWidthPx) break;
+      down--;
+      current = above;
+    }
+    fontPx = largest - down;
+    fit = current;
   }
 
   return { fontPx, letterSpacingPx: fit.spacing, widthPx: Math.max(fit.width, 1) };
@@ -90,6 +104,27 @@ export function fitLabelText({
 function createCanvas(width, height) {
   if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height);
   return Object.assign(document.createElement('canvas'), { width, height });
+}
+
+/**
+ * Largeurs déjà mesurées, communes à tous les atlas : une reconstruction repose
+ * les mêmes enseignes, et mesurer un texte à une taille neuve coûte cher.
+ */
+const WIDTHS_MAX = 20000;
+const widths = new Map();
+
+/** Largeur de `text`, sans interlettrage. Laisse la fonte de `ctx` indéterminée. */
+function textWidth(ctx, text, fontPx, family) {
+  const font = `${LABEL_FONT_WEIGHT} ${fontPx}px ${family}`;
+  const key = `${font} ${text}`;
+  let width = widths.get(key);
+  if (width === undefined) {
+    ctx.font = font;
+    width = ctx.measureText(text).width;
+    if (widths.size >= WIDTHS_MAX) widths.clear();
+    widths.set(key, width);
+  }
+  return width;
 }
 
 /**
@@ -243,10 +278,7 @@ export class LabelAtlas {
     const cached = this._cache.get(key);
     if (cached) return cached;
 
-    const measure = (t, fontPx) => {
-      this.ctx.font = `${LABEL_FONT_WEIGHT} ${fontPx}px ${font}`;
-      return this.ctx.measureText(t).width;
-    };
+    const measure = (t, fontPx) => textWidth(this.ctx, t, fontPx, font);
     const fit = fitLabelText({ text, maxWidthPx, maxFontPx, minFontPx, measure });
     if (!fit) return null;
 
@@ -345,10 +377,7 @@ export class LabelAtlas {
     if (layout.name) {
       const box = layout.name;
       const maxFontPx = Math.max(1, box.height / LABEL_LINE_HEIGHT_RATIO);
-      const measure = (t, fontPx) => {
-        ctx.font = `${LABEL_FONT_WEIGHT} ${fontPx}px ${LABEL_FONT_FAMILY}`;
-        return ctx.measureText(t).width;
-      };
+      const measure = (t, fontPx) => textWidth(ctx, t, fontPx, LABEL_FONT_FAMILY);
       const fit = fitLabelText({ text: name, maxWidthPx: box.width, maxFontPx, minFontPx: Math.min(8, maxFontPx), measure });
       ctx.font = `${LABEL_FONT_WEIGHT} ${fit.fontPx}px ${LABEL_FONT_FAMILY}`;
       ctx.fillStyle = ink;

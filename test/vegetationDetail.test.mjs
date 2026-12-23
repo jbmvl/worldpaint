@@ -86,3 +86,30 @@ test('la destruction libère chacun des prototypes une seule fois', () => {
   layer.dispose(); layer.dispose();
   assert.ok(counts.every(c => c.count === 1));
 });
+
+test('un bois semé avant l’arrivée de ses données finit comme semé d’un coup', () => {
+  /** Le bois est plein là où la donnée est arrivée, clairsemé ailleurs. */
+  const sow = (steps) => {
+    const layer = new VegetationLayer({ THREE, scene: new THREE.Scene(), bubble: { frame: testFrame, surfaceElevationAtLocal: () => 0 } });
+    let descriptions;
+    for (const { own, around } of steps) {
+      const tile = { key: 't', x: Math.floor(testFrame.origin.x), y: Math.floor(testFrame.origin.y) };
+      layer._knowledgeOf = ({ x, y }) => (x === tile.x && y === tile.y ? own : around);
+      layer.groundClass = { woodAt: (x, z) => {
+        const { origin, scale } = testFrame;
+        const inside = Math.floor(origin.x + x / scale) === tile.x && Math.floor(origin.y + z / scale) === tile.y;
+        return (inside ? own : around) >= 1 || Math.floor((x + z) / 30) % 3 === 0 ? 1 : 0;
+      }, coverAt: () => null };
+      layer._build(tile);
+      descriptions = layer._descriptions.get('t')?.map(({ x, z, height, variant }) => [x, z, height, variant].join(' ')).sort().join('\n');
+    }
+    layer.dispose();
+    return descriptions;
+  };
+  const complete = { own: 1, around: 1 };
+  const expected = sow([complete]);
+  assert.ok(expected.split('\n').length > 100);
+  assert.equal(sow([{ own: 0.4, around: 0.4 }]), undefined, 'un semis aveugle ne se retient pas');
+  assert.ok(expected === sow([{ own: 0.4, around: 0.4 }, complete]));
+  assert.ok(expected === sow([{ own: 1, around: 0.4 }, complete]), 'une voisine aveugle suffit');
+});

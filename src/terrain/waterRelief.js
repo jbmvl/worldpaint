@@ -136,6 +136,11 @@ function addToGrid(grid, item, box, margin) {
     }
 }
 
+/** Cote d'un nœud de profil prolongée jusqu'au point, `NaN` sans nœud. */
+function levelFrom(node,x,z) {
+  return node ? node.h+node.slope*((x-node.x)*node.dx+(z-node.z)*node.dz) : NaN;
+}
+
 export class WaterRelief {
   constructor({ source, tiles, frame, elevationAt, waterways, benchM = 8 }) {
     this.benchM=benchM;
@@ -273,9 +278,8 @@ export class WaterRelief {
   profileAt(x,z,component) {
     const gx=(x+this.originX)/PROFILE_STEP, gz=(z+this.originZ)/PROFILE_STEP;
     const ix=Math.floor(gx), iz=Math.floor(gz), tx=gx-ix, tz=gz-iz;
-    const at=(node)=>node ? node.h+node.slope*((x-node.x)*node.dx+(z-node.z)*node.dz) : NaN;
-    const a=at(this._profileNode(ix,iz,component)),b=at(this._profileNode(ix+1,iz,component));
-    const c=at(this._profileNode(ix,iz+1,component)),d=at(this._profileNode(ix+1,iz+1,component));
+    const a=levelFrom(this._profileNode(ix,iz,component),x,z),b=levelFrom(this._profileNode(ix+1,iz,component),x,z);
+    const c=levelFrom(this._profileNode(ix,iz+1,component),x,z),d=levelFrom(this._profileNode(ix+1,iz+1,component),x,z);
     return (a+(b-a)*tx)*(1-tz)+(c+(d-c)*tx)*tz;
   }
 
@@ -332,6 +336,7 @@ export class WaterRelief {
     best.axis=null;
     for(const axis of axes) {
       if(component && axis.component!==component) continue;
+      if(best.axis && !nearBox(x,z,axis.box,best.distance+1e-7)) continue;
       closer(best,projection(x,z,axis.a,axis.b),axis);
     }
     return best.axis ? best : null;
@@ -362,23 +367,28 @@ export class WaterRelief {
     const entries=this.grid.get(cell);
     if(!entries) {out.elevation=raw;out.mask=0;out.inWater=false;return out;}
     let height=Infinity,weight=0,insideWater=false,inWater=false;
-    for(const {piece,group,axis} of entries) {
+    const reach=this.benchM+BANK_BLEND;
+    for(const entry of entries) {
+      const piece=entry.piece, group=entry.group, axis=entry.axis;
       let distance,level;
       if(piece) {
-        if(!nearBox(x,z,piece.box,this.benchM+BANK_BLEND)) continue;
+        if(!nearBox(x,z,piece.box,reach)) continue;
         if(inside(x,z,piece.bands)) distance=0;
+        // Déjà dans une nappe : ni la rive d'une autre ni un axe n'y changent rien.
+        else if(insideWater) continue;
         else {
           distance=Infinity;
           const banks=piece.banks.get(cell);
           if(banks) for(const edge of banks)
             distance=Math.min(distance,projection(x,z,edge.a,edge.b).distance);
         }
-        if(distance>this.benchM+BANK_BLEND) continue;
+        if(distance>reach) continue;
         level=Number.isFinite(group.level) ? group.level : this.axisLevel(x,z,group.axes);
       } else {
+        if(insideWater || !nearBox(x,z,axis.box,axis.halfWidth+reach+1e-7)) continue;
         const hit=projection(x,z,axis.a,axis.b);
         distance=Math.max(0,hit.distance-axis.halfWidth);
-        if(distance>this.benchM+BANK_BLEND) continue;
+        if(distance>reach) continue;
         level=this.profileAt(hit.x,hit.z,axis.component);
       }
       if(!Number.isFinite(level)) continue;

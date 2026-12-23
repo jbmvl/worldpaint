@@ -353,6 +353,9 @@ for (let id = 0; id <= SURFACE_KINDS.length; id++) {
   RED_TO_SIGNATURE[id * SURFACE_ID_STEP] = surfaceSignature(id);
 }
 for (let crop = 0; crop <= CROP_KINDS.length; crop++) GREEN_IS_CROP[crop * CROP_ID_STEP] = 1;
+/** Rang de matière et de culture le plus proche d'un octet : le tracé des limites les lit à chaque texel. */
+const RED_TO_ID = Uint8Array.from({ length: 256 }, (_, red) => Math.round(red / SURFACE_ID_STEP));
+const GREEN_TO_CROP = Uint8Array.from({ length: 256 }, (_, green) => Math.round(green / CROP_ID_STEP));
 
 /** Voisins consultés pour réparer un texel de bord : les huit, une limite oblique ne laissant parfois que les diagonales. */
 const REPAIR_OFFSETS = [
@@ -404,38 +407,40 @@ export function* repairSurfaceEdgesSteps(data, pixels = CLASS_PIXELS, scratch = 
 
   // Un texel est peint si son rouge tombe pile sur un identifiant, que son bleu
   // en porte la signature, et que son vert tombe pile sur une culture connue.
-  for (let p = 0; p < total; p++) {
-    if (p % (pixels * REPAIR_ROWS_PER_STEP) === 0 && p > 0) yield;
-    const i = p * 4;
-    if (data[i + 2] === RED_TO_SIGNATURE[data[i]] && GREEN_IS_CROP[data[i + 1]] === 1) {
-      painted[p] = 1;
-    } else {
-      suspects++;
+  const band = pixels * REPAIR_ROWS_PER_STEP;
+  for (let from = 0; from < total; from += band) {
+    if (from > 0) yield;
+    const end = Math.min(total, from + band);
+    for (let p = from, i = from * 4; p < end; p++, i += 4) {
+      if (data[i + 2] === RED_TO_SIGNATURE[data[i]] && GREEN_IS_CROP[data[i + 1]] === 1) painted[p] = 1;
+      else suspects++;
     }
   }
   if (suspects === 0) return 0;
 
   yield;
   let repaired = 0;
-  for (let p = 0; p < total; p++) {
-    if (p % (pixels * REPAIR_ROWS_PER_STEP) === 0 && p > 0) yield;
+  for (let p = 0, next = band; p < total; p++) {
+    if (p === next) { next += band; yield; }
     if (painted[p]) continue;
     const i = p * 4;
+    const red = data[i];
+    const green = data[i + 1];
     const x = p % pixels;
     const y = (p - x) / pixels;
 
     let bestScore = Infinity;
     let best = -1;
-    for (const [dx, dy] of REPAIR_OFFSETS) {
-      const nx = x + dx;
-      const ny = y + dy;
+    for (let o = 0; o < REPAIR_OFFSETS.length; o++) {
+      const nx = x + REPAIR_OFFSETS[o][0];
+      const ny = y + REPAIR_OFFSETS[o][1];
       if (nx < 0 || ny < 0 || nx >= pixels || ny >= pixels) continue;
       const q = ny * pixels + nx;
       if (!painted[q]) continue;
       const j = q * 4;
       // Le rouge décide, le vert départage : deux parcelles de la même matière
       // et de cultures différentes ne diffèrent que par lui.
-      const score = Math.abs(data[j] - data[i]) * 1024 + Math.abs(data[j + 1] - data[i + 1]);
+      const score = Math.abs(data[j] - red) * 1024 + Math.abs(data[j + 1] - green);
       if (score < bestScore) {
         bestScore = score;
         best = j;
@@ -485,22 +490,30 @@ export const FARMLAND_ID = SURFACE_KINDS.indexOf('farmland') + 1;
 export function* drawSurfaceContoursSteps(data, pixels = CLASS_PIXELS, scratch = new ScratchArrays()) {
   const total = pixels * pixels;
   const labels = scratch.take('contourLabels', Uint8Array, total);
-  for (let p = 0; p < total; p++) {
-    if (p % (pixels * REPAIR_ROWS_PER_STEP) === 0 && p > 0) yield;
-    const id = Math.round(data[p * 4] / SURFACE_ID_STEP);
-    const crop = Math.round(data[p * 4 + 1] / CROP_ID_STEP);
-    labels[p] = id === FARMLAND_ID && crop > 0 ? CROP_LABEL_BASE + crop : id;
+  const band = pixels * REPAIR_ROWS_PER_STEP;
+  for (let from = 0; from < total; from += band) {
+    if (from > 0) yield;
+    const end = Math.min(total, from + band);
+    for (let p = from, i = from * 4; p < end; p++, i += 4) {
+      const id = RED_TO_ID[data[i]];
+      const crop = id === FARMLAND_ID ? GREEN_TO_CROP[data[i + 1]] : 0;
+      labels[p] = crop > 0 ? CROP_LABEL_BASE + crop : id;
+    }
   }
   yield;
   const { distance, other } = yield* contourSurfaceSteps(labels, pixels, scratch);
-  for (let p = 0; p < total; p++) {
-    if (p % (pixels * REPAIR_ROWS_PER_STEP) === 0) yield;
-    const i = p * 4;
-    const crop = labels[p] >= CROP_LABEL_BASE;
-    data[i] = (crop ? FARMLAND_ID : labels[p]) * SURFACE_ID_STEP;
-    data[i + 1] = crop ? (labels[p] - CROP_LABEL_BASE) * CROP_ID_STEP : 0;
-    data[i + 2] = Math.round((distance[p] / CONTOUR_REACH_TEXELS) * 255);
-    data[i + 3] = other[p] + 1;
+  for (let from = 0; from < total; from += band) {
+    yield;
+    const end = Math.min(total, from + band);
+    for (let p = from, i = from * 4; p < end; p++, i += 4) {
+      const label = labels[p];
+      const crop = label >= CROP_LABEL_BASE;
+      const reach = distance[p];
+      data[i] = (crop ? FARMLAND_ID : label) * SURFACE_ID_STEP;
+      data[i + 1] = crop ? (label - CROP_LABEL_BASE) * CROP_ID_STEP : 0;
+      data[i + 2] = reach === CONTOUR_REACH_TEXELS ? 255 : Math.round((reach / CONTOUR_REACH_TEXELS) * 255);
+      data[i + 3] = other[p] + 1;
+    }
   }
 }
 

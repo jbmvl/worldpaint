@@ -1,7 +1,7 @@
 import { visitFeatures } from '../core/featureSteps.js';
 import { coloredProfileGeometrySteps, ribbonProfileGeometrySteps } from './profileGeometry.js';
 import { RoadGraphMemo } from './roadGraphMemo.js';
-import { collectTunnelBuildingsSteps, inBuilding, resolveTunnelProfiles } from './transportTunnels.js';
+import { collectTunnelBuildingsSteps, resolveTunnelProfiles } from './transportTunnels.js';
 import { passageMiddle } from './buildingInterpretation.js';
 import { finishGeneration } from '../core/generationSteps.js';
 import { DECOR_STEP_M, reachedRadius } from '../core/decorReach.js';
@@ -879,7 +879,7 @@ export function* collectRoadLinesSteps(rawSource, tiles, frame, roads = defaultT
   if (covered.length) {
     const buildings = yield* buildingsSteps();
     for (const { entry, middle, hidden } of covered) {
-      if (inBuilding(buildings, middle)) lines.push({ ...entry, works: WORK_NONE, level: LEVEL_GROUND });
+      if (buildings.covers(middle.x, middle.z)) lines.push({ ...entry, works: WORK_NONE, level: LEVEL_GROUND });
       else if (!hidden) lines.push(entry);
     }
   }

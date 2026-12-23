@@ -149,8 +149,11 @@ export function* traceChainsSteps(labels, pixels, scratch = new ScratchArrays())
   const horizontal = scratch.take('traceHorizontal', Uint8Array, stride * stride);
   for (let y = 0; y < n; y++) {
     if (y % TRACE_ROWS_PER_STEP === 0 && y > 0) yield;
-    for (let x = 1; x < n; x++) {
-      if (labels[y * n + x - 1] !== labels[y * n + x]) vertical[y * stride + x] = 1;
+    let previous = labels[y * n];
+    for (let x = 1, p = y * n + 1; x < n; x++, p++) {
+      const label = labels[p];
+      if (label !== previous) vertical[y * stride + x] = 1;
+      previous = label;
     }
   }
   for (let y = 1; y < n; y++) {
@@ -239,8 +242,11 @@ export function* traceChainsSteps(labels, pixels, scratch = new ScratchArrays())
   for (let y = 0; y <= n; y++) {
     if (y % TRACE_ROWS_PER_STEP === 0 && y > 0) yield;
     for (let x = 0; x <= n; x++) {
+      // Presque tous les coins sont sans arête : écartés avant tout appel.
+      const k = y * stride + x;
+      if (!(horizontal[k] | vertical[k] | (k > 0 ? horizontal[k - 1] : 0) | (y > 0 ? vertical[k - stride] : 0))) continue;
       const d = degree(x, y);
-      if (d === 0 || d === 2 || saddle(x, y)) continue;
+      if (d === 2 || saddle(x, y)) continue;
       for (let dir = 0; dir < 4; dir++) if (edge(x, y, dir) === 1) walk(x, y, dir, false);
     }
   }
@@ -264,17 +270,22 @@ export function simplify(points, closed, tolerance = CONTOUR_TOLERANCE_TEXELS) {
   const px = (i) => points[(i % count) * 2];
   const py = (i) => points[(i % count) * 2 + 1];
 
+  let distance2 = -1;
+  /** Point le plus loin du segment (a, b) ; son écart au carré reste dans `distance2`. */
   const farthest = (a, b) => {
-    const dx = px(b) - px(a);
-    const dy = py(b) - py(a);
+    const ax = px(a);
+    const ay = py(a);
+    const dx = px(b) - ax;
+    const dy = py(b) - ay;
     const length2 = dx * dx + dy * dy;
     let best = -1;
     let bestDistance2 = -1;
     for (let i = a + 1; i < b; i++) {
       // Écart au segment, pas à sa droite : une chaîne qui part d'une
       // jonction et y revient a une corde de quelques texels.
-      const ex = px(i) - px(a);
-      const ey = py(i) - py(a);
+      const k = i < count ? i * 2 : (i - count) * 2;
+      const ex = points[k] - ax;
+      const ey = points[k + 1] - ay;
       const t = length2 > 0 ? Math.max(0, Math.min(1, (ex * dx + ey * dy) / length2)) : 0;
       const d2 = (ex - t * dx) ** 2 + (ey - t * dy) ** 2;
       if (d2 > bestDistance2) {
@@ -282,7 +293,8 @@ export function simplify(points, closed, tolerance = CONTOUR_TOLERANCE_TEXELS) {
         best = i;
       }
     }
-    return { best, distance2: bestDistance2 };
+    distance2 = bestDistance2;
+    return best;
   };
   const reduce = (a, b) => {
     const stack = [a, b];
@@ -290,7 +302,7 @@ export function simplify(points, closed, tolerance = CONTOUR_TOLERANCE_TEXELS) {
       const j = stack.pop();
       const i = stack.pop();
       if (j - i < 2) continue;
-      const { best, distance2 } = farthest(i, j);
+      const best = farthest(i, j);
       if (distance2 <= tolerance2) continue;
       keep[best % count] = 1;
       stack.push(i, best, best, j);
@@ -311,7 +323,7 @@ export function simplify(points, closed, tolerance = CONTOUR_TOLERANCE_TEXELS) {
     keep[0] = 1;
     keep[far] = 1;
     for (const [a, b] of [[0, far], [far, count]]) {
-      if (b - a >= 2) keep[farthest(a, b).best % count] = 1;
+      if (b - a >= 2) keep[farthest(a, b) % count] = 1;
       reduce(a, b);
     }
   }
