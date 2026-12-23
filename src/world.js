@@ -40,28 +40,29 @@ import {
   skyPaletteFor,
 } from './environment/sceneEnvironment.js';
 import { tileSizeMeters, lngLatToTile } from './core/tileMath.js';
-import { FAR_DEM_ZOOM_DROP } from './terrain/farRelief.js';
+import { DALLE_ZOOM } from './core/dalles.js';
+import { FAR_DEM_ZOOM_DROP, FAR_ZOOM } from './terrain/farRelief.js';
 import { resolveTheme } from './themes/theme.js';
 import { defaultTheme } from './themes/default.js';
 
 /**
- * Réglages de la bulle. Zoom 15 : assez fin pour le relief à hauteur d'homme,
- * assez large pour qu'un bloc de 3×3 tuiles couvre plus loin que le brouillard.
+ * Réglages du terrain. Ses tuiles sont celles des dalles (`core/dalles.js`), et
+ * le bloc va partout au moins jusqu'au brouillard : `blockSize` n'a que cet effet.
  * La finesse de maille décroît par anneau (détail au centre, silhouette autour).
  * Les anneaux entaillés font exception et gardent la maille fine : c'est le plus
  * grossier d'entre eux qui fixe la largeur du fond plat du déblai
  * (`roadCut.cutBenchAt`), et un fond plat large se lit comme une terrasse.
  *
- * `farBlockSize` est le côté, en tuiles, du relief lointain (`farRelief.js`) :
+ * `farBlockSize` est le côté, en tuiles de zoom 15, du relief lointain (`farRelief.js`) :
  * il ne se monte qu'en pays de relief, et le brouillard s'écarte alors au-delà
  * de son bord (`FAR_FOG_REACH`), sauf si l'application a fixé `sky.fogRadius`.
  * Zéro le retire.
  */
 export const DEFAULT_VIEW = {
-  zoom: 15,
-  blockSize: 3,
+  zoom: DALLE_ZOOM,
+  blockSize: 7,
   farBlockSize: 31,
-  segmentsByRing: [192, 192, 48],
+  segmentsByRing: [96, 96, 96, 48, 48],
   maxAnisotropy: 4,
 };
 
@@ -190,9 +191,9 @@ export function createWorld({
     theme: resolved,
     reach: Number.isFinite(reach) && reach > 0 ? reach : Infinity,
     detail: detail || {},
-    far: settings.farBlockSize > settings.blockSize
+    far: settings.farBlockSize > 0
       ? {
-          elevation: field.atZoom(Math.min(field.zoom, Math.max(0, settings.zoom - FAR_DEM_ZOOM_DROP))),
+          elevation: field.atZoom(Math.min(field.zoom, Math.max(0, Math.min(FAR_ZOOM, settings.zoom) - FAR_DEM_ZOOM_DROP))),
           blockSize: settings.farBlockSize,
         }
       : null,
@@ -205,7 +206,7 @@ export function createWorld({
       THREE,
       Sky: sky.Sky,
       scene,
-      fogRadius: sky.fogRadius ?? (settings.blockSize / 2) * tileSizeMeters(settings.zoom, latitude),
+      fogRadius: sky.fogRadius ?? Math.floor(settings.blockSize / 2) * tileSizeMeters(settings.zoom, latitude),
       shadowMapSize: sky.shadowMapSize,
       toneMappingExposure: sky.toneMappingExposure,
       toneMappingSaturation: sky.toneMappingSaturation,

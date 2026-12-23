@@ -75,7 +75,7 @@ import { splitEntityView } from './layers/tileEntities.js';
 import { CLASS_SOURCE_LAYERS } from './terrain/surfaceClassification.js';
 import { RoofCut } from './terrain/roofCut.js';
 import { GroundClassMap, SURFACE_KINDS } from './terrain/groundClassMap.js';
-import { FarRelief, FAR_DEM_ZOOM_DROP } from './terrain/farRelief.js';
+import { FarRelief, FAR_DEM_ZOOM_DROP, FAR_ZOOM } from './terrain/farRelief.js';
 import { farGapRules } from './terrain/farCover.js';
 import { VolcanoFire } from './layers/volcanoFire.js';
 import { RoadNetwork, createRoadMaterials, ROAD_RADIUS_M } from './layers/roadNetwork.js';
@@ -136,7 +136,7 @@ function plugFarCover(far, bubble, vectorConfig) {
   if (!far || !vectorConfig) return;
   far.setCoverSource(new VectorTileSource({
     tiles: vectorConfig.tiles,
-    zoom: Math.max(0, Math.min(bubble.zoom - FAR_DEM_ZOOM_DROP, vectorConfig.maxZoom)),
+    zoom: Math.max(0, Math.min(Math.min(FAR_ZOOM, bubble.zoom) - FAR_DEM_ZOOM_DROP, vectorConfig.maxZoom)),
     fetchTile: vectorConfig.fetchTile,
     maxTiles: 4,
   }));

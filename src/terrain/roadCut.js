@@ -43,8 +43,8 @@ export function cutBenchAt(meshStepM) {
  */
 export const ROAD_CUT_BLEND_M = 5;
 
-/** Anneau de tuiles au-delà duquel on ne creuse plus (le réseau ne porte qu'à `ROAD_RADIUS_M`). */
-export const ROAD_CUT_MAX_RING = 1;
+/** Anneau de tuiles dont la maille, la plus grossière à être creusée, fixe le fond plat du déblai. */
+export const ROAD_CUT_MAX_RING = 2;
 
 /**
  * Altitude du terrain entaillé, à `distance` de l'axe d'une chaussée : plate

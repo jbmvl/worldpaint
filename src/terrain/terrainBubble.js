@@ -159,6 +159,7 @@ export class TerrainBubble {
     this.frame = null;
     this.disposed = false;
     this._abort = new AbortController();
+    this._groundCount = 0;
     this._centerTile = null;
     /** Incrémenté à chaque recentrage : sert à ignorer les chargements périmés. */
     this._generation = 0;
@@ -201,6 +202,73 @@ export class TerrainBubble {
     /** Toits pris pour du relief (`RoofCut`), ou `null` — voir `setRoofCut`. */
     this._roofCut = null;
     this._roofGeneration = 0;
+    /** @type {Map<string, Object>} terrassement de chaque dalle vivante (`openGround`), par clé de tuile. */
+    this._grounds = new Map();
+  }
+
+  /**
+   * Ouvre le terrassement d'une dalle : une vue du terrain qui en partage le
+   * relief, le repère et les tuiles, mais porte ses propres chaussées, eaux et
+   * toits. Une couche construite pour la dalle lit cette vue comme elle lirait
+   * le terrain entier ; ce qu'elle publie (`setRoadCut`…) ne creuse que la
+   * tuile de la dalle.
+   *
+   * La vue ne sert au reste du monde qu'une fois posée (`layGround`) : le
+   * terrain affiché reste celui d'avant tant que la dalle n'est pas prête.
+   *
+   * @param {Dalle} dalle
+   * @param {number} reachM Portée de ses couches autour de son centre.
+   */
+  openGround(dalle, reachM) {
+    const ground = Object.create(this);
+    ground.dalle = dalle;
+    ground.terrain = this;
+    ground._grounds = null;
+    ground._reachDisc = null;
+    ground._roadCut = null;
+    ground._junctions = null;
+    ground._earthworks = null;
+    ground._waterRelief = null;
+    ground._roofCut = null;
+    ground._ownHits = [];
+    // Sa propre suite de numéros : ceux de deux terrassements ne se confondent pas.
+    ground._cutGeneration = ground._waterGeneration = ground._roofGeneration = `${++this._groundCount}`;
+    Object.defineProperty(ground, 'decorReachMeters', { value: reachM });
+    ground.setRoadCut = (index, areas = null, earthworks = null) => {
+      ground._roadCut = index || null;
+      ground._earthworks = earthworks;
+      ground._junctions = (index && areas) || null;
+    };
+    ground.setWaterRelief = (index) => { ground._waterRelief = index || null; };
+    ground.setRoofCut = (index) => { ground._roofCut = index || null; };
+    ground.processRebuildQueue = () => false;
+    return ground;
+  }
+
+  /** Pose le terrassement d'une dalle : sa tuile passe en tête de la file. */
+  layGround(ground) {
+    const { key } = ground.dalle;
+    this._grounds.set(key, ground);
+    this._queueFirst(key);
+  }
+
+  /** Retire le terrassement d'une dalle rendue ; sa tuile revient au relief nu si elle est encore montée. */
+  dropGround(key) {
+    if (this._grounds.delete(key) && this.tiles.has(key)) this._queueFirst(key);
+  }
+
+  _queueFirst(key) {
+    if (!this.tiles.has(key)) return;
+    const at = this._rebuildQueue.indexOf(key);
+    if (at >= 0) this._rebuildQueue.splice(at, 1);
+    this._rebuildQueue.unshift(key);
+  }
+
+  /** Terrassement posé sous un point, ou `null` là où le relief est nu. */
+  groundAt(x, z) {
+    if (!this._grounds || !this.frame) return null;
+    const { origin, scale } = this.frame;
+    return this._grounds.get(tileKey(this.zoom, Math.floor(origin.x + x / scale), Math.floor(origin.y + z / scale))) ?? null;
   }
 
   /**
@@ -333,6 +401,7 @@ export class TerrainBubble {
     const needsFrame = !this.frame || this._frameTooFar(lng, lat);
     if (needsFrame) {
       this._clearTiles();
+      this._grounds?.clear();
       this.frame = createLocalFrame(lng, lat, this.zoom);
       this.materials?.setFrame(this.frame);
       this._waterRelief = null;
@@ -403,8 +472,8 @@ export class TerrainBubble {
         continue;
       }
       const now = !tile.mesh || (tile.edgeIncomplete && this._neighboursLoaded(tile.x, tile.y));
-      if (!now && this._meshOutdated(tile)) this._rebuildQueue.push(tile.key);
-      for (const _ of now ? this._buildMeshSteps(tile) : []) {
+      if (!now && this._groundOf(tile)._meshOutdated(tile)) this._rebuildQueue.push(tile.key);
+      for (const _ of now ? this._groundOf(tile)._buildMeshSteps(tile) : []) {
         const pause = budget.checkpoint();
         if (pause) await pause;
         if (this.disposed || generation !== this._generation) return true;
@@ -607,7 +676,6 @@ export class TerrainBubble {
     this._junctions = (index && areas) || null;
     this._cutGeneration++;
     for (const tile of this.tiles.values()) {
-      if (tile.ring > ROAD_CUT_MAX_RING) continue;
       if (!this._rebuildQueue.includes(tile.key)) this._rebuildQueue.push(tile.key);
     }
   }
@@ -623,6 +691,8 @@ export class TerrainBubble {
    * @param {number} raw Altitude naturelle, en mètres (échelle du MNT).
    */
   cutElevation(x, z, raw) {
+    const laid = this._grounds?.size ? this.groundAt(x, z) : null;
+    if (laid) return laid.cutElevation(x, z, raw);
     // Le toit pris pour du relief d'abord : c'est la donnée qu'on corrige.
     const ground = this._roofCut ? this._roofCut.elevationAt(x, z, raw) : raw;
     const water = this._waterRelief?.sample(x, z, ground, WATER_AT);
@@ -632,6 +702,8 @@ export class TerrainBubble {
   }
 
   _naturalAt(x, z, raw) {
+    const laid = this._grounds?.size ? this.groundAt(x, z) : null;
+    if (laid) return laid._naturalAt(x, z, raw);
     const ground = this._roofCut ? this._roofCut.elevationAt(x, z, raw) : raw;
     return this._waterRelief?.elevationAtPoint(x, z, ground) ?? ground;
   }
@@ -883,7 +955,7 @@ export class TerrainBubble {
     const n = this.segmentsForTile(tile.x, tile.y);
     if (tile.segments !== n) return true;
     // Un nouvel index de chaussées périme le terrassement déjà creusé.
-    if (tile.ring <= ROAD_CUT_MAX_RING && tile.cutGeneration !== this._cutGeneration) return true;
+    if (tile.cutGeneration !== this._cutGeneration) return true;
     if (tile.waterGeneration !== this._waterGeneration && (tile.hadWater || this._waterTouches(tile))) return true;
     if (tile.roofGeneration !== this._roofGeneration && (tile.hadRoof || this._roofTouches(tile))) return true;
     const wanted = this._edgeSegmentsFor(tile, n);
@@ -908,14 +980,15 @@ export class TerrainBubble {
     while (!this._pendingBuild) {
       if (this._rebuildQueue.length === 0) return false;
       const tile = this.tiles.get(this._rebuildQueue.shift());
-      if (tile && this._meshOutdated(tile)) {
-        this._pendingBuild = { tile, steps: this._buildMeshSteps(tile), state: this._buildState() };
+      const ground = tile && this._groundOf(tile);
+      if (ground?._meshOutdated(tile)) {
+        this._pendingBuild = { tile, steps: ground._buildMeshSteps(tile), state: ground._buildState() };
       } else {
         this._settleSurface();
       }
     }
     const pending = this._pendingBuild;
-    if (this.tiles.get(pending.tile.key) !== pending.tile || pending.state !== this._buildState()) {
+    if (this.tiles.get(pending.tile.key) !== pending.tile || pending.state !== this._groundOf(pending.tile)._buildState()) {
       this._cancelPendingBuild();
       if (this.tiles.has(pending.tile.key)) this._rebuildQueue.unshift(pending.tile.key);
       return true;
@@ -938,13 +1011,18 @@ export class TerrainBubble {
     return `${this._cutGeneration}:${this._waterGeneration}:${this._roofGeneration}:${this.elevation?.revision}`;
   }
 
+  /** Ce qui creuse une tuile : le terrassement de sa dalle, ou le relief nu. */
+  _groundOf(tile) {
+    return this._grounds?.get(tile.key) ?? this;
+  }
+
   _cancelPendingBuild() {
     this._pendingBuild?.steps.return();
     this._pendingBuild = null;
   }
 
   _buildMesh(tile) {
-    finishGeneration(this._buildMeshSteps(tile));
+    finishGeneration(this._groundOf(tile)._buildMeshSteps(tile));
   }
 
   /** `_buildMesh` en étapes, une par ligne de sommets ; la tuile n'est touchée qu'à la dernière. */
@@ -977,9 +1055,7 @@ export class TerrainBubble {
     // pente : leur différence centrée suffit. Ailleurs, chaque sommet lit le
     // MNT à ce pas, comme un sommet de bord.
     const meshSlope = Math.abs(1 / n - slopeStep) < 1e-9;
-    // Le déblai ne s'applique qu'aux tuiles proches (au-delà, la requête
-    // d'index ne rendrait rien).
-    const carving = !!this._roadCut && tile.ring <= ROAD_CUT_MAX_RING;
+    const carving = !!this._roadCut;
     // Tranché une fois pour la tuile entière : sans ça, chaque sommet
     // interrogerait chaque index cinq fois pour rien, soit deux cent mille
     // requêtes inutiles par tuile.
@@ -1182,6 +1258,7 @@ export class TerrainBubble {
     this._waterRelief = null;
     this._rebuildQueue.length = 0;
     this._clearTiles();
+    this._grounds?.clear();
     this.materials.dispose();
     this.scene.remove(this.group);
   }

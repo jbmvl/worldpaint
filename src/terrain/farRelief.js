@@ -53,6 +53,8 @@ const WATER_ID = surfaceId('water');
 
 /** Écart entre le zoom de la bulle et celui du MNT lointain : une tuile de MNT en couvre trente-deux de côté. */
 export const FAR_DEM_ZOOM_DROP = 5;
+/** Zoom des tuiles de la nappe. */
+export const FAR_ZOOM = 15;
 /** Mailles par tuile de la bulle et par côté : un pixel du MNT lointain. */
 export const FAR_CELLS_PER_TILE = 8;
 /** Plongée de la nappe sous la bulle, en mètres. */
@@ -128,7 +130,9 @@ export class FarRelief {
    * @param {Object} options.elevation  `ElevationField` du lointain. La nappe en devient propriétaire.
    * @param {number} options.blockSize  Côté de la nappe, en tuiles de la bulle (impair).
    */
-  constructor({ THREE, scene, bubble, elevation, blockSize }) {
+  constructor({ THREE, scene, bubble, elevation, blockSize, zoom = Math.min(FAR_ZOOM, bubble.zoom) }) {
+    /** Zoom de ses propres tuiles, plus grandes que celles du terrain. */
+    this.zoom = zoom;
     this.THREE = THREE;
     this.bubble = bubble;
     this.elevation = elevation;
@@ -204,7 +208,7 @@ export class FarRelief {
 
   /** Demi-côté de la nappe, en mètres. */
   get radiusMeters() {
-    return this.bubble.frame ? (this.blockSize / 2) * this.bubble.frame.scale : 0;
+    return this.bubble.frame ? (this.blockSize / 2) * this.bubble.frame.scale * this._fine : 0;
   }
 
   /**
@@ -324,6 +328,11 @@ export class FarRelief {
         #include <colorspace_fragment>`);
   }
 
+  /** Tuiles de terrain dans le côté d'une tuile de la nappe. */
+  get _fine() {
+    return 2 ** (this.bubble.zoom - this.zoom);
+  }
+
   /**
    * Recale la nappe sur la bulle. Ne fait rien tant que ni le repère, ni la
    * tuile centrale, ni les tuiles maillées n'ont changé : s'appelle à chaque image.
@@ -335,15 +344,16 @@ export class FarRelief {
 
     const frame = bubble.frame;
     const half = (this.blockSize - 1) / 2;
-    const x0 = centre.x - half;
-    const y0 = centre.y - half;
+    const fine = this._fine;
+    const x0 = Math.floor(centre.x / fine) - half;
+    const y0 = Math.floor(centre.y / fine) - half;
     const meshed = new Set();
     let stamp = 0;
     for (const tile of bubble.tiles.values()) {
       if (!tile.mesh) continue;
-      const i = tile.x - x0;
-      const j = tile.y - y0;
-      meshed.add(j * this.blockSize + i);
+      const i = tile.x - x0 * fine;
+      const j = tile.y - y0 * fine;
+      meshed.add(j * this.blockSize * fine + i);
       stamp += (i + 1) * 31 + (j + 1) * 1009;
     }
     const signature = `${frame.originLng}/${frame.originLat}/${x0}/${y0}/${meshed.size}/${stamp}`;
@@ -352,7 +362,7 @@ export class FarRelief {
 
     const key = `${frame.originLng}/${frame.originLat}/${x0}/${y0}`;
     if (key !== this._heightsKey) {
-      const wanted = tilesCovering(x0, y0, this.blockSize, bubble.zoom, this.elevation.zoom);
+      const wanted = tilesCovering(x0, y0, this.blockSize, this.zoom, this.elevation.zoom);
       await Promise.all(wanted.map((t) => this.elevation.load(t.x, t.y, this._abort.signal)));
       if (this.disposed || this._pending !== signature) return;
       this._readHeights(x0, y0);
@@ -364,10 +374,10 @@ export class FarRelief {
         const side = this.blockSize * FAR_CELLS_PER_TILE + 1;
         const coverKinds = new Uint8Array(side * side);
         if (this._cover) {
-          const wanted = tilesCovering(x0, y0, this.blockSize, bubble.zoom, this._cover.zoom);
+          const wanted = tilesCovering(x0, y0, this.blockSize, this.zoom, this._cover.zoom);
           const tiles = (await Promise.all(wanted.map((t) => this._cover.load(t.x, t.y, this._abort.signal)))).filter(Boolean);
           if (this.disposed || this._pending !== signature) return;
-          const grid = { x0, y0, zoom: bubble.zoom, cells: FAR_CELLS_PER_TILE, side };
+          const grid = { x0, y0, zoom: this.zoom, cells: FAR_CELLS_PER_TILE, side };
           const budget = new GenerationBudget({ gate: bubble.generation });
           const lines = [];
           for (const steps of [paintFarCoverSteps(coverKinds, tiles, grid), readFarRiversSteps(lines, tiles, grid)]) {
@@ -396,7 +406,7 @@ export class FarRelief {
   _readHeights(x0, y0) {
     const cells = FAR_CELLS_PER_TILE;
     const side = this.blockSize * cells + 1;
-    const k = Math.pow(2, this.elevation.zoom - this.bubble.zoom);
+    const k = Math.pow(2, this.elevation.zoom - this.zoom);
     const heights = new Float32Array(side * side);
     let low = Infinity;
     let high = -Infinity;
@@ -421,7 +431,7 @@ export class FarRelief {
     const { frame, x0, y0 } = this._grid;
     const kinds = this._coverKinds.slice();
     if (this._rules) {
-      fillFarGap(kinds, this._heights, this._rules, { side, step: frame.scale / cells, origin: frame.tileToLocal(x0, y0), frame });
+      fillFarGap(kinds, this._heights, this._rules, { side, step: (frame.scale * this._fine) / cells, origin: frame.tileToLocal(x0 * this._fine, y0 * this._fine), frame });
     }
     this._kinds = kinds;
   }
@@ -436,11 +446,13 @@ export class FarRelief {
     const n = this.blockSize * cells;
     const side = n + 1;
     const heights = this._heights;
-    const covered = (i, j) => meshed.has(Math.floor(j / cells) * this.blockSize + Math.floor(i / cells));
+    const fine = this._fine;
+    const cellsPerTile = cells / fine;
+    const covered = (i, j) => meshed.has(Math.floor(j / cellsPerTile) * this.blockSize * fine + Math.floor(i / cellsPerTile));
     const { role, index } = farGrid(n, covered, heights);
 
-    const origin = frame.tileToLocal(x0, y0);
-    const step = frame.scale / cells;
+    const origin = frame.tileToLocal(x0 * fine, y0 * fine);
+    const step = (frame.scale * fine) / cells;
     const vertical = this.bubble.verticalScale || 1;
     const positions = new Float32Array(side * side * 3);
     const sea = new Uint8Array(side * side);
