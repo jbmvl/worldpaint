@@ -82,6 +82,12 @@ export function isSettlementEdgeRun(previous, minGapM = SIGN_PLACE_NAME_MIN_GAP_
   const gap = previous.rows[previous.rows.length - 1].distance - previous.rows[0].distance;
   return gap >= minGapM;
 }
+/**
+ * Ce qu'on lit d'une route au-delà de la dalle qu'on bâtit : de quoi juger
+ * l'entrée de ville (`SIGN_PLACE_NAME_MIN_GAP_M`) et mener murs et lisières
+ * jusqu'à la limite comme le fait la dalle voisine.
+ */
+const ROADSIDE_READ_MARGIN_M = 200;
 /** Arbres de rue : écart à la rive, dégagement minimal d'une façade (aussi pour l'alignement), décalage du pas sur celui des lampadaires, en mètres. */
 const STREET_TREE_SETBACK_M = 2.2;
 const STREET_TREE_CLEARANCE_M = 2.5;
@@ -128,6 +134,8 @@ export function buildRoadside(layer, context, roadSegments, builtUp) {
 
 export function* buildRoadsideSteps(layer, context, roadSegments, builtUp) {
   const { placements, here } = context;
+  const { dalle } = layer.bubble;
+  const reach = reachedRadius(FURNITURE_RADIUS_M, layer.bubble);
 
   for (const segment of roadSegments) {
     yield;
@@ -139,6 +147,11 @@ export function* buildRoadsideSteps(layer, context, roadSegments, builtUp) {
     const frames = segment.frames ?? pathFrames(path);
     for (let r = 0; r < rows; r++) {
       if (r % 64 === 0) yield;
+      if (Math.hypot(path[r].x - here.x, path[r].z - here.z) > reach
+        || dalle?.distanceTo(path[r].x, path[r].z) > ROADSIDE_READ_MARGIN_M) {
+        rowsInfo.push(null);
+        continue;
+      }
       const { slope, uphill } = crossSlope(edges[r * 2], edges[r * 2 + 1], probeSpan);
       // Terrain de part et d'autre, à quatre mètres au-delà de la rive : c'est
       // lui qui dit jusqu'où monte le mur amont et jusqu'où descend l'aval.
@@ -188,8 +201,7 @@ export function* buildRoadsideSteps(layer, context, roadSegments, builtUp) {
     // sous un tablier), ni haie, ni poteau, ni alignement d'arbres à
     // cinquante mètres du sol. Le pont a ses propres garde-corps, posés par
     // `bridgeLayer` avec son tablier.
-    const inReach = (row) =>
-      !row.work && Math.hypot(row.x - here.x, row.z - here.z) <= reachedRadius(FURNITURE_RADIUS_M, layer.bubble);
+    const inReach = (row) => row && !row.work;
     for (const near of contiguousRuns(rowsInfo, inReach, 4)) {
       yield;
       measureRoom(layer, segment, near);

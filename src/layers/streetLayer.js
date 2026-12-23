@@ -38,6 +38,11 @@ import { defaultTheme } from '../themes/default.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
 import { createProfileStore, drainProfileBuffer } from './facetBuffers.js';
 
+/** Autour d'une dalle, ce qu'on relève encore du sol sous une bordure : deux pas de route, et leur largeur. */
+const SUPPORT_REACH_M = 20;
+/** Autour d'une dalle, les coins de rue que lisent encore ses sondes de bord. */
+const CORNER_REACH_M = 60;
+
 /** Chaussées qui peuvent porter un trottoir (dessertes ; pas de voie rapide, chemin, sentier ou piste cyclable). */
 export const STREET_PROFILES = new Set(['major', 'minor', 'lane']);
 
@@ -540,6 +545,7 @@ export class StreetLayer {
    */
   *_buildCorners(buffer, bands, { here, builtUp, fabric, roadIndex, areas, urban, store }) {
     if (!areas || areas.length === 0) return 0;
+    const { dalle } = this.bubble;
     const streets = this.theme.streets;
     let built = 0;
 
@@ -550,6 +556,7 @@ export class StreetLayer {
       if (!Number.isFinite(area.deck)) continue;
       if (!STREET_PROFILES.has(area.profile)) continue;
       if (Math.hypot(area.x - here.x, area.z - here.z) > this._radius()) continue;
+      if (dalle && !dalle.touches(area.box, CORNER_REACH_M)) continue;
 
       for (const edge of area.edges || []) {
         const points = edge.points;
@@ -639,7 +646,10 @@ export class StreetLayer {
       }
       return lastGround;
     };
+    const { dalle } = this.bubble;
     for (let r = 0; r < points.length; r++) {
+      // Ce qui sera coupé à la limite de la dalle se passe du relevé du sol.
+      if (dalle?.distanceTo(points[r].x, points[r].z) > SUPPORT_REACH_M) continue;
       const pied = side * (halfWidth + streets.gutterWidth);
       const supportPied = groundAt(
         points[r].x + used[r * 4 + 2] * pied,
