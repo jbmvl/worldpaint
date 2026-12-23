@@ -733,6 +733,19 @@ export class World {
   }
 
   /**
+   * Parcours que l'observateur va suivre, du départ à l'arrivée : le décor s'y
+   * bâtit en détail plus d'un kilomètre d'avance, le plus proche d'abord. La
+   * position courante est retrouvée le long de la ligne ; à plus de 300 m, le
+   * parcours est ignoré jusqu'à ce qu'on y revienne. Prend effet au prochain
+   * `refresh`.
+   *
+   * @param {{lng: number, lat: number}[]|null} points `null` : aucun parcours.
+   */
+  setPath(points) {
+    this.composer.setPath(points);
+  }
+
+  /**
    * Portée du monde, en mètres ; `null` : la bulle entière. Prend effet au
    * prochain `refresh` ou `mountAt`.
    *

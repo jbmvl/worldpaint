@@ -194,9 +194,11 @@ function inventory() {
 }
 
 /** Tour sur place (`turnFrames`), puis trajet droit à `speed` m/s (`runFrames`), recentrage comme la démo. */
-async function move({ turnFrames = 240, runFrames = 1500, speed = 40, height = 30 } = {}) {
+async function move({ turnFrames = 240, runFrames = 1500, speed = 40, height = 30, path = false } = {}) {
   heapPeak = 0;
   const p = camera.position;
+  // Le parcours est connu d'avance : le détail se bâtit dans son couloir.
+  if (path) world.setPath([0, (runFrames / 60) * speed + 1200].map((dx) => world.frame.toLngLat(p.x + dx, p.z)));
   p.y = groundAt(p.x, p.z) + height;
   const delta = 1 / 60;
   const frames = [];

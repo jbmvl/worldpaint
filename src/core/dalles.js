@@ -102,6 +102,55 @@ export function dalleUrgency(dalle, here, path = null) {
   return Math.min(direct, best);
 }
 
+/** Un mètre d'écart à la ligne vaut autant que cinquante mètres de recul ou d'avance sur le parcours. */
+const PATH_JUMP_COST = 0.02;
+
+/**
+ * Ce qu'il reste à courir d'un parcours, coupé à `horizon` mètres.
+ *
+ * Un aller-retour ou une boucle repasse au même endroit : à écart égal, le
+ * passage le plus proche du dernier point connu (`along`) l'emporte.
+ *
+ * @param {{x, z}[]} points Le parcours entier.
+ * @param {{x, z}} here
+ * @param {object} options
+ * @param {number} options.horizon Longueur gardée devant l'observateur.
+ * @param {number} options.maxOff Au-delà de cet écart, on n'est plus sur le parcours.
+ * @param {number} [options.along] Mètres déjà courus au dernier appel.
+ * @returns {{ahead: {x, z}[], along: number}|null}
+ */
+export function pathAhead(points, here, { horizon, maxOff, along = 0 }) {
+  let best = null;
+  let run = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const dx = points[i].x - a.x;
+    const dz = points[i].z - a.z;
+    const length = Math.hypot(dx, dz);
+    if (length > 0) {
+      const t = Math.min(1, Math.max(0, ((here.x - a.x) * dx + (here.z - a.z) * dz) / (length * length)));
+      const off = Math.hypot(a.x + dx * t - here.x, a.z + dz * t - here.z);
+      const at = run + length * t;
+      const score = off + Math.abs(at - along) * PATH_JUMP_COST;
+      if (off <= maxOff && (!best || score < best.score)) {
+        best = { score, along: at, next: i, from: { x: a.x + dx * t, z: a.z + dz * t } };
+      }
+    }
+    run += length;
+  }
+  if (!best) return null;
+  const ahead = [best.from];
+  let left = horizon;
+  for (let i = best.next; i < points.length && left > 0; i++) {
+    const from = ahead[ahead.length - 1];
+    const length = Math.hypot(points[i].x - from.x, points[i].z - from.z);
+    const t = length > left ? left / length : 1;
+    ahead.push({ x: from.x + (points[i].x - from.x) * t, z: from.z + (points[i].z - from.z) * t });
+    left -= length;
+  }
+  return { ahead, along: best.along };
+}
+
 /**
  * Les dalles qui doivent vivre, de la plus pressée à la moins pressée.
  *

@@ -72,7 +72,7 @@ import { WaterSteps } from './layers/waterSteps.js';
 import { splitEntityView } from './layers/tileEntities.js';
 import { CLASS_SOURCE_LAYERS } from './terrain/surfaceClassification.js';
 import { DalleComposer } from './dalleComposer.js';
-import { dalleKey } from './core/dalles.js';
+import { DALLE_ZOOM, dalleKey, pathAhead, wantedDalles } from './core/dalles.js';
 import { emptyLot } from './layers/furniture/lot.js';
 import { GroundClassMap, SURFACE_KINDS } from './terrain/groundClassMap.js';
 import { FarRelief, FAR_DEM_ZOOM_DROP, FAR_ZOOM } from './terrain/farRelief.js';
@@ -121,6 +121,15 @@ export const WORLD_ATTRIBUTION =
   '© OpenStreetMap contributors — relief © Mapterhorn (mapterhorn.com/attribution)';
 
 export { FAUNA_CROSS_AHEAD_M } from './layers/faunaCrossing.js';
+
+/**
+ * Couloir détaillé le long du parcours. Sa longueur, augmentée d'une dalle,
+ * reste sous la demi-largeur de la carte du sol.
+ */
+const CORRIDOR_LENGTH_M = 1200;
+const CORRIDOR_HALF_WIDTH_M = 150;
+/** Plus loin que cela de la ligne, l'observateur n'est pas sur son parcours. */
+const CORRIDOR_MAX_OFF_M = 300;
 
 /**
  * Détail bâti avant la première image d'un montage à portée réduite, en
@@ -644,7 +653,36 @@ export class WorldComposer {
     return this.dalles.plan(this.vectorTiles, here, {
       near: this._opening ? Math.min(near, OPENING_RADIUS_M) : near,
       far: reachedRadius(BUILDING_RADIUS_M, this.bubble),
+    }, { path: this._opening ? null : this._pathAhead(here), corridor: CORRIDOR_HALF_WIDTH_M });
+  }
+
+  /**
+   * Le parcours que l'observateur va suivre : le détail s'y bâtit d'avance, en
+   * commençant par ce qu'il atteindra le plus tôt.
+   *
+   * @param {{lng: number, lat: number}[]|null} points `null` ou vide : aucun parcours.
+   */
+  setPath(points) {
+    this._path = points?.length > 1 ? points.map(({ lng, lat }) => ({ lng, lat })) : null;
+    this._pathLocal = null;
+    this._pathAlong = 0;
+  }
+
+  _pathAhead(here) {
+    if (!this._path) return null;
+    const { frame } = this.bubble;
+    if (this._pathLocal?.frame !== frame) {
+      this._pathLocal = { frame, points: this._path.map(({ lng, lat }) => frame.toLocal(lng, lat)) };
+    }
+    const found = pathAhead(this._pathLocal.points, here, {
+      // En ville le budget resserre le disque, et le couloir porte deux fois plus loin que lui.
+      horizon: Math.min(CORRIDOR_LENGTH_M, this.bubble.sowingReachMeters, 2 * this.bubble.decorReachMeters),
+      maxOff: CORRIDOR_MAX_OFF_M,
+      along: this._pathAlong,
     });
+    if (!found) return null;
+    this._pathAlong = found.along;
+    return found.ahead;
   }
 
   /** Une liste publiée par les dalles, sans ce que leurs marges répètent. */
@@ -985,7 +1023,26 @@ export class WorldComposer {
       this.bubble.zoom,
       this.vectorTiles.zoom
     );
-    return this._tilesWithin(tiles, lng, lat, this.bubble.reachMeters);
+    return this._withCorridor(this._tilesWithin(tiles, lng, lat, this.bubble.reachMeters), lng, lat);
+  }
+
+  /** La carte du sol se peint des tuiles demandées : celles du couloir en font partie, sinon ses dalles naîtraient sans sol. */
+  _withCorridor(tiles, lng, lat) {
+    const { frame } = this.bubble;
+    const ahead = frame && !this._opening ? this._pathAhead(frame.toLocal(lng, lat)) : null;
+    if (!ahead) return tiles;
+    const { zoom } = this.vectorTiles;
+    const known = new Set(tiles.map((t) => `${t.x}/${t.y}`));
+    const all = [...tiles];
+    for (const dalle of wantedDalles(frame, ahead[0], 0, { path: ahead, corridor: CORRIDOR_HALF_WIDTH_M })) {
+      const k = 2 ** (zoom - DALLE_ZOOM);
+      const x = Math.floor(dalle.x * k);
+      const y = Math.floor(dalle.y * k);
+      if (known.has(`${x}/${y}`)) continue;
+      known.add(`${x}/${y}`);
+      all.push({ z: zoom, x, y });
+    }
+    return all;
   }
 
   /** Carré de la portée du décor autour d'un point local, marge comprise ; `null` sans portée. */

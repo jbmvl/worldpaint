@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createLocalFrame } from '../src/core/tileMath.js';
-import { Dalle, dalleIndexAt, dalleKey, wantedDalles, DALLE_HYSTERESIS_M } from '../src/core/dalles.js';
+import { Dalle, dalleIndexAt, dalleKey, pathAhead, wantedDalles, DALLE_HYSTERESIS_M } from '../src/core/dalles.js';
 import { clipGeometry } from '../src/core/clipRect.js';
 
 const frame = createLocalFrame(4.835, 45.767, 15);
@@ -104,4 +104,20 @@ test('ce qui tient dans la dalle n’est pas retouché, ce qui est dehors dispar
   assert.ok(clipGeometry(THREE, inside, { minX: -50, minZ: -50, maxX: 50, maxZ: 50 }));
   assert.equal(inside.attributes.position, before);
   assert.equal(clipGeometry(THREE, strip(), { minX: 30, minZ: 0, maxX: 40, maxZ: 10 }), false);
+});
+
+test('le parcours restant part de l’observateur et s’arrête à l’horizon', () => {
+  const line = [{ x: 0, z: 0 }, { x: 1000, z: 0 }, { x: 1000, z: 1000 }];
+  const { ahead, along } = pathAhead(line, { x: 700, z: 20 }, { horizon: 500, maxOff: 100 });
+  assert.equal(along, 700);
+  assert.deepEqual(ahead, [{ x: 700, z: 0 }, { x: 1000, z: 0 }, { x: 1000, z: 200 }]);
+  assert.equal(pathAhead(line, { x: 500, z: 400 }, { horizon: 500, maxOff: 100 }), null);
+});
+
+test('sur un aller-retour, on reste dans le sens où l’on court', () => {
+  const line = [{ x: 0, z: 0 }, { x: 1000, z: 0 }, { x: 0, z: 0 }];
+  const outward = pathAhead(line, { x: 400, z: 0 }, { horizon: 100, maxOff: 50, along: 380 });
+  const back = pathAhead(line, { x: 400, z: 0 }, { horizon: 100, maxOff: 50, along: 1580 });
+  assert.equal(outward.ahead.at(-1).x, 500);
+  assert.equal(back.ahead.at(-1).x, 300);
 });
