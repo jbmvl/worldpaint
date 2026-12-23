@@ -351,7 +351,7 @@ export class DalleComposer {
     continuous.add(railGroup);
     const railways = content.railways = this._view(layers.railways, ground, continuous, {
       group: railGroup, ballastMesh: null, ballastGeometry: null, railMesh: null, railGeometry: null,
-      catenaryMesh: null, catenaryGeometry: null, index: null, tracks: [], _anchor: null, _frame: null,
+      catenaryMesh: null, catenaryGeometry: null, index: null, _anchor: null, _frame: null,
     });
     if (!await once('rails', () => railways.rebuild(source, tiles, here))) return false;
 

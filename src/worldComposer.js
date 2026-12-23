@@ -623,7 +623,10 @@ export class WorldComposer {
 
   /** Dalles à bâtir et à rendre autour d'un point — voir `DalleComposer.plan`. */
   _planDalles(here) {
-    const near = reachedRadius(DETAIL_RADIUS_M, this.bubble);
+    // Une dalle déborde déjà de la portée : on garantit le détail à un pas de relève
+    // en deçà. Une portée finie borne le monde visible, elle se couvre en entier.
+    const reach = reachedRadius(DETAIL_RADIUS_M, this.bubble);
+    const near = Number.isFinite(this.bubble.reachMeters) ? reach : reach - this.bubble.decorStepMeters;
     return this.dalles.plan(this.vectorTiles, here, {
       near: this._opening ? Math.min(near, OPENING_RADIUS_M) : near,
       far: reachedRadius(BUILDING_RADIUS_M, this.bubble),
@@ -696,13 +699,7 @@ export class WorldComposer {
 
   /** Voies que parcourent les trains : entières, donc lues hors des dalles, qui les coupent. */
   _tracksAround(tiles, here) {
-    const survey = Object.assign(Object.create(this.railways), {
-      group: new this.THREE.Group(), ballastMesh: null, ballastGeometry: null, railMesh: null, railGeometry: null,
-      catenaryMesh: null, catenaryGeometry: null, index: null, tracks: [],
-    });
-    survey.rebuild(this.vectorTiles, tiles, here);
-    survey.group.traverse((node) => node.geometry?.dispose());
-    return survey.tracks;
+    return this.railways.tracksAround(this.vectorTiles, tiles, here);
   }
 
   /** Mobilier de la scène : les lots des dalles, plus les repères lointains. */

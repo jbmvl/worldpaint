@@ -139,3 +139,18 @@ test('écarter avant la coupe ne change pas ce qui reste dans le carré', () => 
   assert.ok(trimmed.indices.length < indices.length);
   assert.deepEqual(cut(trimmed), cut({ positions, colors, indices }));
 });
+
+test('une dalle ne garde d’un tracé que ce qui la touche, points et abscisses du tracé entier', async () => {
+  const { pathRunsNear } = await import('../src/core/clipRect.js');
+  const path = Array.from({ length: 101 }, (_, i) => ({ x: i * 10, z: 0, distance: i * 10 }));
+  const dalle = {
+    touches: (b, m = 0) => b.maxX >= 400 - m && b.minX <= 500 + m && b.maxZ >= -50 - m && b.minZ <= 50 + m,
+  };
+  const [run, ...others] = pathRunsNear(path, dalle, 20);
+  assert.equal(others.length, 0);
+  assert.ok(run[0].distance <= 380 && run.at(-1).distance >= 520, 'la marge est couverte');
+  assert.ok(run.length < 20 && run.every((p) => path.includes(p)));
+  assert.deepEqual(pathRunsNear(path, null, 20), [path]);
+  const back = [...path.slice(0, 60), { x: 590, z: 400, distance: 990 }, { x: 450, z: 400, distance: 1130 }, { x: 450, z: 0, distance: 1530 }];
+  assert.equal(pathRunsNear(back, dalle, 20).length, 2, 'un tracé qui sort et revient fait deux portions');
+});

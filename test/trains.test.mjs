@@ -128,12 +128,12 @@ test('la voie ferrée publie ses voies recousues, sans les voies de service', as
     _apply() {},
     _applyCatenary() {},
   });
-  layer.rebuild(source, [], { x: 0, z: 0 });
-  assert.equal(layer.tracks.length, 1, 'deux tronçons de tuile, une seule voie ; le garage est écarté');
-  const xs = layer.tracks[0].map((p) => p.x);
+  const tracks = layer.tracksAround(source, [], { x: 0, z: 0 });
+  assert.equal(tracks.length, 1, 'deux tronçons de tuile, une seule voie ; le garage est écarté');
+  const xs = tracks[0].map((p) => p.x);
   close(Math.min(...xs), -300, 0.5);
   close(Math.max(...xs), 300, 0.5);
-  assert.ok(layer.tracks[0].every((p) => p.y === 100 + RAILWAY_LIFT_M), 'altitude de la voie relevée portée par chaque point');
+  assert.ok(tracks[0].every((p) => p.y === 100 + RAILWAY_LIFT_M), 'altitude de la voie relevée portée par chaque point');
 });
 
 test('les poteaux de caténaire ne bougent ni avec les bouts de la voie ni avec son sens', async () => {

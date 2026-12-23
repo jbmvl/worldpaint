@@ -123,6 +123,35 @@ export function clipTriangles(attributes, index, count, rect) {
 const TRIM_MARGIN_M = 30;
 
 /**
+ * Portions d'un tracé qui passent à moins de `margin` d'une dalle, un point de
+ * plus à chaque bout. Chaque portion garde les points et les abscisses du tracé
+ * entier. Sans dalle, le tracé lui-même.
+ *
+ * @param {Array<{x:number, z:number}>} path
+ * @param {{touches: Function}|null} dalle
+ */
+export function pathRunsNear(path, dalle, margin) {
+  if (!dalle) return [path];
+  const runs = [];
+  let from = -1;
+  let to = -1;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i];
+    const near = dalle.touches({
+      minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x), minZ: Math.min(a.z, b.z), maxZ: Math.max(a.z, b.z),
+    }, margin);
+    if (!near) continue;
+    if (from < 0 || i - 1 > to + 1) {
+      if (from >= 0) runs.push([from, to]);
+      from = Math.max(0, i - 2);
+    }
+    to = Math.min(path.length - 1, i + 1);
+  }
+  if (from >= 0) runs.push([from, to]);
+  return runs.map(([a, b]) => path.slice(a, b + 1));
+}
+
+/**
  * Écarte d'un tampon les triangles qui ne touchent pas le carré, avant qu'on en
  * calcule normales et encodage. La coupe elle-même reste à `clipGeometry`.
  *
