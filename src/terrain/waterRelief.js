@@ -17,6 +17,8 @@
 import { classPolygons, waterSurfaceFor, waterwayStyleFor } from './surfaceClassification.js';
 
 const CELL = 128;
+/** Portée du lit autour d'un nœud, en cellules. */
+const NEAREST_RINGS = 2;
 const PROFILE_STEP = 32;
 const BANK_BLEND = 16;
 const BAND = 8;
@@ -53,9 +55,12 @@ function projection(x, z, a, b, out = HIT) {
   return out;
 }
 
-/** Retient `hit` dans `best` s'il est plus proche, à égalité le plus à l'ouest puis au nord. */
+/**
+ * Retient `hit` dans `best` s'il est plus proche, à égalité le plus à l'ouest puis au nord,
+ * puis le premier axe dans l'ordre du monde : l'ordre de visite ne décide de rien.
+ */
 function closer(best, hit, axis) {
-  if (!best.axis || hit.distance<best.distance-1e-7 || (Math.abs(hit.distance-best.distance)<1e-7 && (hit.x<best.x || (hit.x===best.x && hit.z<best.z)))) {
+  if (!best.axis || hit.distance<best.distance-1e-7 || (Math.abs(hit.distance-best.distance)<1e-7 && (hit.x<best.x || (hit.x===best.x && (hit.z<best.z || (hit.z===best.z && axis.rank<best.axis.rank)))))) {
     best.x = hit.x; best.z = hit.z; best.distance = hit.distance; best.axis = axis;
   }
 }
@@ -145,7 +150,6 @@ export class WaterRelief {
   constructor({ source, tiles, frame, elevationAt, waterways, benchM = 8 }) {
     this.benchM=benchM;
     this.grid=new Map();
-    this.axisGrid=new Map();
     this.axisCells=new WeakMap();
     this.elevationAt=elevationAt;
     // La grille de sondage reste ancrée au monde quand le repère est recentré.
@@ -194,16 +198,18 @@ export class WaterRelief {
       }
     }, properties=>!!waterwayStyleFor(properties,waterways));
     axes.sort((a,b)=>a.a.x-b.a.x || a.a.z-b.a.z || a.b.x-b.b.x || a.b.z-b.b.z || a.halfWidth-b.halfWidth);
-    for (const axis of axes) {
+    const touching=new Map();
+    axes.forEach((axis,rank)=>{
       axis.parent=axis;
-      addToGrid(this.axisGrid,axis,axis.box,256);
-    }
+      axis.rank=rank;
+      addToGrid(touching,axis,axis.box,1);
+    });
     const root=axis=>{
       while(axis.parent!==axis) { axis.parent=axis.parent.parent;axis=axis.parent; }
       return axis;
     };
     for(const axis of axes) for(const p of [axis.a,axis.b]) {
-      const neighbors=this.axisGrid.get(key(Math.floor(p.x/CELL),Math.floor(p.z/CELL))) || [];
+      const neighbors=touching.get(key(Math.floor(p.x/CELL),Math.floor(p.z/CELL))) || [];
       for(const other of neighbors) {
         if(other===axis || !nearBox(p.x,p.z,other.box,1)) continue;
         if(projection(p.x,p.z,other.a,other.b).distance<1) root(axis).parent=root(other);
@@ -211,8 +217,9 @@ export class WaterRelief {
     }
     for(const axis of axes) {
       const r=root(axis);
-      r.component ||= {profiles:new Map()};
+      r.component ||= {profiles:new Map(),axes:[]};
       axis.component=r.component;
+      axis.component.axes.push(axis);
     }
     for(const group of groups.values()) {
       if(group.kind==='ocean') group.level=0;
@@ -329,28 +336,25 @@ export class WaterRelief {
     return node;
   }
 
-  /** Axe le plus proche dans la cellule du point, écrit dans `best` s'il est fourni. */
-  nearestAxis(x,z,component,best={x:0,z:0,distance:Infinity,axis:null}) {
-    const axes=this.axisGrid.get(key(Math.floor(x/CELL),Math.floor(z/CELL)));
-    if(!axes) return null;
-    best.axis=null;
-    for(const axis of axes) {
-      if(component && axis.component!==component) continue;
-      if(best.axis && !nearBox(x,z,axis.box,best.distance+1e-7)) continue;
-      closer(best,projection(x,z,axis.a,axis.b),axis);
-    }
-    return best.axis ? best : null;
+  /** Axe de la rivière le plus proche, à `NEAREST_RINGS` cellules au plus, écrit dans `best`. */
+  nearestAxis(x,z,component,best) {
+    return this._nearest(x,z,component.axes,best,NEAREST_RINGS);
   }
 
   axisLevel(x,z,axes) {
+    const best=this._nearest(x,z,axes,BEST,Infinity);
+    return best ? this.profileAt(best.x,best.z,best.axis.component) : NaN;
+  }
+
+  /** Cherche de proche en proche, anneau par anneau, et s'arrête dès qu'un axe plus lointain ne peut plus gagner. */
+  _nearest(x,z,axes,best,rings) {
     let index=this.axisCells.get(axes);
     if(!index) this.axisCells.set(axes,index=axisCells(axes));
     const {cells}=index;
     const cx=Math.floor(x/CELL), cz=Math.floor(z/CELL);
-    const reach=Math.max(cx-index.minX,index.maxX-cx,cz-index.minZ,index.maxZ-cz);
+    const reach=Math.min(rings,Math.max(cx-index.minX,index.maxX-cx,cz-index.minZ,index.maxZ-cz));
     // Marge du point dans sa cellule : un axe absent des anneaux déjà lus est au moins à cette distance, plus un anneau.
     const margin=Math.min(x-cx*CELL,(cx+1)*CELL-x,z-cz*CELL,(cz+1)*CELL-z);
-    const best=BEST;
     best.axis=null;
     for(let ring=0;ring<=reach;ring++) {
       if(best.axis && best.distance+1e-7<margin+(ring-1)*CELL) break;
@@ -358,7 +362,7 @@ export class WaterRelief {
       for(let i=-ring;i<=ring;i++) { visitAxes(cells.get(key(cx+i,cz-ring)),x,z,best); visitAxes(cells.get(key(cx+i,cz+ring)),x,z,best); }
       for(let j=1-ring;j<ring;j++) { visitAxes(cells.get(key(cx-ring,cz+j)),x,z,best); visitAxes(cells.get(key(cx+ring,cz+j)),x,z,best); }
     }
-    return best.axis ? this.profileAt(best.x,best.z,best.axis.component) : NaN;
+    return best.axis ? best : null;
   }
 
   /** `out`, s'il est fourni, reçoit le résultat : un appelant par sommet de terrain y passe sa réserve. */
