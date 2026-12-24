@@ -48,3 +48,44 @@ test('l’appui d’une dalle est celui des triangles qu’elle aura', () => {
     assert.ok(Math.abs(ground.renderedSupportAtLocal(x, z).y - shown.y) < 1e-6);
   }
 });
+
+test('une dalle creusée jusqu’à sa limite et sa voisine nue partagent les cotes de leur bord', () => {
+  class Attribute { constructor(array) { this.array = array; } }
+  const THREE = {
+    BufferGeometry: class {
+      constructor() { this.attributes = {}; }
+      setAttribute(name, attribute) { this.attributes[name] = attribute; }
+      getAttribute(name) { return this.attributes[name]; }
+      setIndex(attribute) { this.index = attribute; }
+      computeBoundingSphere() {}
+      dispose() {}
+    },
+    BufferAttribute: Attribute,
+    Mesh: class { constructor(geometry) { this.geometry = geometry; } updateMatrix() {} },
+  };
+  for (const [near, far] of [[N, N], [N, N / 2]]) {
+    const tx = Math.floor(frame.origin.x), ty = Math.floor(frame.origin.y);
+    const bubble = Object.assign(terrain(), {
+      THREE, group: { add() {} }, materials: { material: {} }, elevation: { has: () => true, sampleTile: relief }, _demScale: 1,
+      _cutGeneration: 0, _meshSegments: (x) => (x === tx ? near : far),
+    });
+    const tiles = [tx, tx + 1].map((x) => ({ x, y: ty, ring: 0, key: `16/${x}/${ty}`, mesh: null, edgeIncomplete: true }));
+    const ground = bubble.openGround({ key: tiles[0].key }, 500, true);
+    ground.setRoofCut({ elevationAt: (x, z, raw) => raw - 5 - Math.sin(z / 9), touches: () => true });
+    bubble._buildMesh(tiles[1]);
+    bubble._grounds.set(tiles[0].key, ground);
+    assert.ok(bubble._meshOutdated(tiles[1]), 'la voisine se refait quand la dalle se pose');
+    for (const tile of tiles) bubble._groundOf(tile)._buildMesh(tile);
+    assert.ok(!bubble._meshOutdated(tiles[1]));
+
+    const at = (tile, column, t) => {
+      const n = tile.segments, y = tile.mesh.geometry.attributes.position.array;
+      const k = Math.min(n - 1, Math.floor(t * n)), f = t * n - k;
+      const row = (j) => y[(j * (n + 1) + column * n) * 3 + 1];
+      return row(k) * (1 - f) + row(k + 1) * f;
+    };
+    for (let j = 0; j <= N; j++) {
+      assert.ok(Math.abs(at(tiles[0], 1, j / N) - at(tiles[1], 0, j / N)) < 1e-4, `rang ${j}, ${near}/${far}`);
+    }
+  }
+});

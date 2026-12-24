@@ -3607,11 +3607,12 @@ export class BuildingLayer {
   /**
    * Pose ce que le bâti a d'unique au monde, pour l'ensemble des dalles.
    * @param {Object[]} smokes Cheminées qui fument.
-   * @param {Object[]} recipes `labelRecipe` des dalles, la plus proche d'abord.
+   * @param {Object[]} recipes `labelRecipe` des dalles.
+   * @param {{x:number, z:number}} here Observateur.
    */
-  applyTown(smokes, recipes) {
+  applyTown(smokes, recipes, here) {
     this.smoke.set(smokes);
-    this._applyLabels(this.labelAtlas.unfold(recipes));
+    this._applyLabels(this.labelAtlas.unfold(recipes, here));
   }
 
   /** Rangs de projecteurs des repères d'une dalle — voir `FloodSlots`. */

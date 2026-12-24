@@ -688,7 +688,7 @@ export class WorldComposer {
     }
     buildings._frame = frame;
     const nearest = this._nearestDalles(here);
-    buildings.applyTown(nearest.flatMap((d) => d.buildings.smokes ?? []), nearest.map((d) => d.buildings.labelRecipe).filter(Boolean));
+    buildings.applyTown(nearest.flatMap((d) => d.buildings.smokes ?? []), nearest.map((d) => d.buildings.labelRecipe).filter(Boolean), here);
   }
 
   /** Dalles posées, la plus proche d'abord. */

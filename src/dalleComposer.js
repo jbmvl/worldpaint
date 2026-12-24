@@ -61,7 +61,10 @@ function disposeGroup(group) {
  */
 function forgetWorkings({ dalle, ground, buildings, roads, railways, streets }) {
   buildings.houses = buildings.garlandFacades = buildings._surfaceAt = null;
-  if (!roads) return;
+  if (!roads) {
+    railways.index = null;
+    return;
+  }
   roads._graphMemo = roads._continuity = null;
   roads.transportCrossings = [];
   const box = {
@@ -317,6 +320,11 @@ export class DalleComposer {
   }
 
   async _buildFar(content, { tiles, settlement, townMemo }, source, run) {
+    const continuous = new this.THREE.Group();
+    content.group.add(continuous);
+    if (!await run('rails', this._railwaySteps(content, continuous, source, tiles))) return false;
+    if (!await run('coupe', this._clipSteps(continuous, content.dalle))) return false;
+
     content.buildings = this._buildingsView(content.ground, content.group, content.dalle);
     return run('batiments', content.buildings.rebuildSteps(source, tiles, content.dalle.centre, {
       roadIndex: null,
@@ -367,14 +375,8 @@ export class DalleComposer {
       earthworks: roads.earthworks, areas: roads.junctionAreas, roadIndex: roads.elevationIndex,
     }))) return false;
 
-    const railGroup = new THREE.Group();
-    railGroup.name = 'railway';
-    continuous.add(railGroup);
-    const railways = content.railways = this._view(layers.railways, ground, continuous, {
-      group: railGroup, ballastMesh: null, ballastGeometry: null, railMesh: null, railGeometry: null,
-      catenaryMesh: null, catenaryGeometry: null, index: null, _anchor: null, _frame: null,
-    });
-    if (!await once('rails', () => railways.rebuild(source, tiles, here))) return false;
+    if (!await run('rails', this._railwaySteps(content, continuous, source, tiles))) return false;
+    const { railways } = content;
 
     const buildings = content.buildings = this._buildingsView(ground, group, dalle);
     if (!await run('batiments', buildings.rebuildSteps(source, tiles, here, {
@@ -438,6 +440,18 @@ export class DalleComposer {
 
     if (!await run('coupe', this._clipSteps(continuous, dalle))) return false;
     return true;
+  }
+
+  /** Les voies ferrées d'une dalle, proche ou lointaine : une ligne se suit des yeux jusqu'à l'horizon. */
+  *_railwaySteps(content, scene, source, tiles) {
+    const group = new this.THREE.Group();
+    group.name = 'railway';
+    scene.add(group);
+    content.railways = this._view(this.layers.railways, content.ground, scene, {
+      group, ballastMesh: null, ballastGeometry: null, railMesh: null, railGeometry: null,
+      catenaryMesh: null, catenaryGeometry: null, index: null, _anchor: null, _frame: null,
+    });
+    content.railways.rebuild(source, tiles, content.dalle.centre);
   }
 
   /** Une vue de couche : ses propres publications sur les réglages partagés. */

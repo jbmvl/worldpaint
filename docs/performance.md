@@ -240,11 +240,11 @@ entre colonnes, pas avec celles d'une machine de jeu.
 
 | | première image, bâtie | relue | scène complète, bâtie | relue |
 | --- | --- | --- | --- | --- |
-| Lyon | 7 490 ms | 2 440 ms | 23 022 ms | 8 744 ms |
-| Saint-Gervais | 4 166 ms | 1 485 ms | 34 005 ms | 8 568 ms |
-| Montreuil-Bellay | 4 889 ms | 2 025 ms | 23 227 ms | 7 720 ms |
+| Lyon | 8 410 ms | 2 342 ms | 20 481 ms | 8 587 ms |
+| Saint-Gervais | 4 958 ms | 2 116 ms | 25 709 ms | 9 073 ms |
+| Montreuil-Bellay | 5 013 ms | 1 971 ms | 20 191 ms | 7 482 ms |
 
-Sur le disque, 10, 26 et 15 dalles y prennent 42,5, 62,2 et 68,3 Mo. Dans un
+Sur le disque, 8, 26 et 15 dalles y prennent 28,7, 33,3 et 54,2 Mo. Dans un
 vignoble, les rangs de vigne font l'essentiel de la géométrie. Une part de la
 scène complète est de l'attente voulue entre deux images, pour ne pas saccader.
 

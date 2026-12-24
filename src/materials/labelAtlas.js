@@ -343,21 +343,38 @@ export class LabelAtlas {
   }
 
   /**
-   * Repeint l'atlas pour des étiquettes notées au carnet, dans l'ordre reçu :
-   * quand il est plein, ce sont les dernières qui manquent.
+   * Repeint l'atlas pour des étiquettes notées au carnet, la plus proche
+   * d'abord : quand il est plein, ce sont les plus lointaines qui manquent.
    *
    * @param {Object[]} recipes `{positions, uvs, normals, painted, requests, notes}` :
    *        `requests` dit la demande de chaque quad, un rang dans `notes`.
+   * @param {{x:number, z:number}} here Observateur, dans le repère des positions.
    * @returns {Object} les quads servis, prêts à mailler.
    */
-  unfold(recipes) {
+  unfold(recipes, here) {
     this.reset();
-    const out = { positions: [], uvs: [], normals: [], painted: [] };
+    const asked = [];
     for (const recipe of recipes) {
-      const cells = recipe.notes.map(({ kind, args }) => this[kind](...args));
+      const byNote = new Map();
       recipe.requests.forEach((request, quad) => {
-        const cell = cells[request];
-        if (!cell) return;
+        const at = quad * 18;
+        const distance = Math.hypot(recipe.positions[at] - here.x, recipe.positions[at + 2] - here.z);
+        let ask = byNote.get(request);
+        if (!ask) {
+          byNote.set(request, (ask = { recipe, note: recipe.notes[request], distance, quads: [] }));
+          asked.push(ask);
+        }
+        ask.distance = Math.min(ask.distance, distance);
+        ask.quads.push(quad);
+      });
+    }
+    asked.sort((a, b) => a.distance - b.distance);
+
+    const out = { positions: [], uvs: [], normals: [], painted: [] };
+    for (const { recipe, note: { kind, args }, quads } of asked) {
+      const cell = this[kind](...args);
+      if (!cell) continue;
+      for (const quad of quads) {
         for (let v = quad * 6; v < quad * 6 + 6; v++) {
           for (let k = v * 3; k < v * 3 + 3; k++) {
             out.positions.push(recipe.positions[k]);
@@ -369,7 +386,7 @@ export class LabelAtlas {
             cell.v0 + recipe.uvs[v * 2 + 1] * (cell.v1 - cell.v0)
           );
         }
-      });
+      }
     }
     return out;
   }

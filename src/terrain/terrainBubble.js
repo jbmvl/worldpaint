@@ -97,6 +97,11 @@ function nearestEdge({ segments, rows, distances }, count, i) {
   return nearest;
 }
 
+/** Les huit tuiles autour d'une tuile. */
+const AROUND = [[0, -1], [0, 1], [-1, 0], [1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]];
+/** Ce qui l'emporte à un bord partagé : une dalle proche, puis une lointaine, puis le relief nu. */
+const groundRank = (ground) => (ground.fine ? 2 : ground.dalle ? 1 : 0);
+
 export class TerrainBubble {
   /**
    * @param {Object} options
@@ -302,9 +307,9 @@ export class TerrainBubble {
     if (this._grounds.delete(key)) this._queueAround(ground.dalle);
   }
 
-  /** La tuile en tête de file, puis ses voisines : leurs coutures suivent sa finesse. */
+  /** La tuile en tête de file, puis ses voisines : leurs coutures suivent sa finesse et son terrassement. */
   _queueAround({ x, y, key }) {
-    for (const [i, j] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) this._queueFirst(tileKey(this.zoom, x + i, y + j));
+    for (const [i, j] of AROUND) this._queueFirst(tileKey(this.zoom, x + i, y + j));
     this._queueFirst(key);
   }
 
@@ -758,6 +763,17 @@ export class TerrainBubble {
     return this._roadCutAt(x, z, level);
   }
 
+  /** `cutElevation` d'un seul terrassement, avec l'emprise au même point : ce qu'un sommet de maille en retient. */
+  _cutWithMask(x, z, raw, out) {
+    const ground = this._roofCut ? this._roofCut.elevationAt(x, z, raw) : raw;
+    const water = this._waterRelief?.sample(x, z, ground, WATER_AT);
+    const wet = water?.inWater, level = water ? water.elevation : ground, mask = water ? water.mask : 0;
+    this._roadCutWithMask(x, z, level, out);
+    if (wet) out.elevation = level;
+    out.mask = Math.max(mask, out.mask);
+    return out;
+  }
+
   _naturalAt(x, z, raw) {
     const laid = this._grounds?.size ? this.groundAt(x, z) : null;
     if (laid) return laid._naturalAt(x, z, raw);
@@ -1009,6 +1025,38 @@ export class TerrainBubble {
     };
   }
 
+  /**
+   * Terrassement qui fait foi sur un sommet de bord, entre les tuiles qui s'y
+   * touchent : `side` va de -1 à 1 sur chaque axe, 0 hors du bord. Une dalle
+   * proche creuse jusqu'à sa limite et sa voisine ne creuse rien ; sans
+   * arbitre commun, le sol s'ouvrirait entre les deux. À rang égal, deux
+   * terrassements s'accordent déjà : la tuile garde le sien.
+   */
+  _borderGround(tile, sideX, sideY) {
+    const { terrain = this } = this;
+    let best = this;
+    let rank = groundRank(this);
+    for (const [i, j] of AROUND) {
+      if ((i && i !== sideX) || (j && j !== sideY)) continue;
+      const ground = terrain._grounds?.get(tileKey(this.zoom, tile.x + i, tile.y + j));
+      if (ground && groundRank(ground) > rank) { best = ground; rank = groundRank(ground); }
+    }
+    return best;
+  }
+
+  /** Les terrassements voisins dont une tuile suit la cote à son bord. */
+  _borderState(tile) {
+    const { terrain = this } = this;
+    if (!terrain._grounds?.size) return '';
+    const rank = groundRank(this);
+    let state = '';
+    for (const [i, j] of AROUND) {
+      const ground = terrain._grounds.get(tileKey(this.zoom, tile.x + i, tile.y + j));
+      state += ground && groundRank(ground) > rank ? `${ground._cutGeneration}:` : ':';
+    }
+    return state;
+  }
+
   /** Vrai si la géométrie d'une tuile ne correspond plus à ce qu'elle devrait être (anneau, finesse, ou couture de bord). */
   _meshOutdated(tile) {
     if (!tile.mesh || !tile.edgeSegments) return true;
@@ -1018,6 +1066,7 @@ export class TerrainBubble {
     if (tile.cutGeneration !== this._cutGeneration) return true;
     if (tile.waterGeneration !== this._waterGeneration && (tile.hadWater || this._waterTouches(tile))) return true;
     if (tile.roofGeneration !== this._roofGeneration && (tile.hadRoof || this._roofTouches(tile))) return true;
+    if (tile.borderState !== this._borderState(tile)) return true;
     const wanted = this._edgeSegmentsFor(tile, n);
     return (
       wanted.north !== tile.edgeSegments.north ||
@@ -1121,6 +1170,7 @@ export class TerrainBubble {
     // requêtes inutiles par tuile.
     const roofing = this._roofTouches(tile);
     const watering = this._waterTouches(tile);
+    const borderState = this._borderState(tile);
     // Réserves propres à cette construction : elle s'étale sur plusieurs images.
     const water = { elevation: 0, mask: 0, inWater: false };
     const earth = { elevation: 0, mask: 0 };
@@ -1145,6 +1195,34 @@ export class TerrainBubble {
       return atVertex;
     };
     const cut = (x, z, raw) => cutWithMask(x, z, raw).elevation;
+    // Cote d'un bord cousu : celle du terrassement qui fait foi, prise aux
+    // seuls sommets que les deux tuiles partagent. Creuser après avoir
+    // interpolé rouvrirait la fente, l'entaille n'étant pas droite entre deux.
+    const groundAt = [];
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) groundAt.push(this._borderGround(tile, i, j));
+    const seam = { elevation: 0, mask: 0 };
+    const seamAt = (alongX, side, t, m) => {
+      const g = Math.min(m, t * m);
+      const k = Math.min(m - 1, Math.floor(g + 1e-9));
+      const f = Math.max(0, g - k);
+      seam.elevation = seam.mask = 0;
+      for (const [q, weight] of [[k, 1 - f], [k + 1, f]]) {
+        if (weight < 1e-9) continue;
+        const end = q === 0 ? -1 : q === m ? 1 : 0;
+        const u = alongX ? q / m : (side + 1) / 2, v = alongX ? (side + 1) / 2 : q / m;
+        const ground = alongX ? groundAt[(side + 1) * 3 + end + 1] : groundAt[(end + 1) * 3 + side + 1];
+        const { x, z } = this.frame.tileToLocal(tile.x + u, tile.y + v);
+        ground._cutWithMask(x, z, this._sample(tile.x + u, tile.y + v), earth);
+        seam.elevation += earth.elevation * weight;
+        seam.mask += earth.mask * weight;
+      }
+      return seam;
+    };
+    // Entre deux terrassements de même rang et de même finesse, rien à recoudre.
+    const sewn = (alongX, side, m) => m < n || [-1, 0, 1].some((end) =>
+      (alongX ? groundAt[(side + 1) * 3 + end + 1] : groundAt[(end + 1) * 3 + side + 1]) !== this);
+    const sewNorth = sewn(true, -1, edge.north), sewSouth = sewn(true, 1, edge.south);
+    const sewWest = sewn(false, -1, edge.west), sewEast = sewn(false, 1, edge.east);
 
     const normalAt = (idx, hE, hW, hS, hN, spanX, spanZ) => {
       const nx = -(hE - hW) / spanX;
@@ -1198,14 +1276,18 @@ export class TerrainBubble {
           }
         }
         const raw = samples[idx * 5];
-        // Le déblai est une fonction du seul point du sol, donc la couture des bords reste exacte.
-        cutWithMask(localX, localZ, raw);
-        const h = atVertex.elevation * this.verticalScale;
+        // Un bord que rien ne départage se creuse point par point : les deux tuiles y lisent la même cote.
+        const at = j === 0 && sewNorth ? seamAt(true, -1, u, edge.north)
+          : j === n && sewSouth ? seamAt(true, 1, u, edge.south)
+          : i === 0 && sewWest ? seamAt(false, -1, v, edge.west)
+          : i === n && sewEast ? seamAt(false, 1, v, edge.east)
+          : cutWithMask(localX, localZ, raw);
+        const h = at.elevation * this.verticalScale;
 
         positions[idx * 3] = localX;
         positions[idx * 3 + 1] = h;
         positions[idx * 3 + 2] = localZ;
-        roadMask[idx] = atVertex.mask;
+        roadMask[idx] = at.mask;
 
         if (border || !meshSlope) {
           const hE = cut(localX + stepMeters, localZ, samples[idx * 5 + 1]) * this.verticalScale;
@@ -1282,6 +1364,7 @@ export class TerrainBubble {
     }
     tile.segments = n;
     tile.edgeSegments = edge;
+    tile.borderState = borderState;
     tile.cutGeneration = this._cutGeneration;
     tile.waterGeneration = this._waterGeneration;
     tile.hadWater = watering;

@@ -20,8 +20,8 @@ La marge n'est pas du confort : à 200 m, le profil en long d'une route arrive
 au bord avec jusqu'à 40 cm d'écart entre deux dalles ; à 300 m, l'écart est nul
 sur les trois lieux enregistrés.
 
-Une dalle est **proche** (tout le détail) ou **lointaine** (le bâti en masse et
-le sol qu'il corrige). Une dalle posée porte aussi son terrassement : la tuile
+Une dalle est **proche** (tout le détail) ou **lointaine** (le bâti en masse, le
+sol qu'il corrige et les voies ferrées). Une dalle posée porte aussi son terrassement : la tuile
 de terrain se creuse et se remblaie avec elle.
 
 `src/dalleComposer.js` fabrique, pose et retire. `worldComposer` dit lesquelles
