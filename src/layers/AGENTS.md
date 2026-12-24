@@ -36,6 +36,7 @@ son état.
 | `gardenLayer.js` | clôtures et buissons de maison |
 | `vineGeometry.js` | le rang de vigne taillé, pour un thème qui pose `hedges.vineRow.bare` (aucun thème livré ne le pose) : un cep par lobe d'été — tronc, bras sur le fil, coursons — au budget d'un lobe |
 | `facetBuffers.js` | les tampons des maillages fusionnés à facettes (bâti, fenêtres, jardins, voirie de rue) : accumulés en tableaux typés, normale sur un octet et couleur sur seize bits, pans indexés, copie côté page rendue après l'envoi au GPU — donc **illisibles ensuite** ; le mobilier linéaire (haies, vignes, murets) y passe aussi par `packColoredGeometry` |
+| `terraceMeshes.js` | tables de terrasse du bâti, en instances par case |
 | `cellMeshes.js` | un grand maillage fusionné (bâti, voirie de rue) dessiné par cases de 96 m : l'index est rangé par case, chaque case a son maillage aux tampons **partagés**, et three.js élague hors champ, caméra comme carte d'ombres. La case ne décide que de ce qui part au GPU, jamais de l'image |
 | `vegetationLayer.js`, `cropLayer.js` | arbres, cultures |
 | `standThinning.js` | l'éclaircie qui tient le budget d'arbres d'une tuile sans marche de densité à sa frontière |
