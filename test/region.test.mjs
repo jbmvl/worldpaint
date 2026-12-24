@@ -94,7 +94,9 @@ test('tout mot du vocabulaire se traduit en un concept que le moteur connaît', 
     assert.ok(entry.stand === undefined || STANDS.has(entry.stand), `${word} : peuplement inconnu ${entry.stand}`);
     assert.ok(entry.variants.length >= 1, `${word} : aucune silhouette`);
     for (const index of entry.variants) assert.ok(defaultTheme.trees.variants[index], `${word} : silhouette ${index} absente`);
-    assert.ok(entry.planted?.height > 0 && entry.planted?.aspect > 0, `${word} : arbre planté sans cotes`);
+    // `heightM`, quand elle existe, donne la hauteur plantée (sa moyenne).
+    const height = entry.heightM ? (entry.heightM[0] + entry.heightM[1]) / 2 : entry.planted?.height;
+    assert.ok(height > 0 && entry.planted?.aspect > 0, `${word} : arbre planté sans cotes`);
   }
 });
 
