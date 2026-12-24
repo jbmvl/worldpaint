@@ -34,7 +34,8 @@ import { finishGeneration } from '../core/generationSteps.js';
  */
 
 import { meshSupport } from './meshSupport.js';
-import { markRockFill } from './rockFill.js';
+import { CutFingerprint } from './cutFingerprint.js';
+import { ROCK_FILL_FLAG, markRockFill } from './rockFill.js';
 import {
   createLocalFrame,
   tilesAround,
@@ -148,6 +149,8 @@ export class TerrainBubble {
     /** Rayon fixe des objets, choisi par l'application (`detail.radius`) : le terrain n'y est pas borné. */
     this._detailRadius = Infinity;
     /** Disque de la portée autour du dernier centre, `null` sans portée : le déblai s'y limite. */
+    /** Résumé du déblai publié (`CutFingerprint`), fait à la première tuile creusée. */
+    this._fingerprint = null;
     this._reachDisc = null;
 
     this.group = new THREE.Group();
@@ -606,6 +609,8 @@ export class TerrainBubble {
     this._earthworks = earthworks;
     this._junctions = (index && areas) || null;
     this._cutGeneration++;
+    this._fingerprint?.settle();
+    this._fingerprint = null;
     for (const tile of this.tiles.values()) {
       if (tile.ring > ROAD_CUT_MAX_RING) continue;
       if (!this._rebuildQueue.includes(tile.key)) this._rebuildQueue.push(tile.key);
@@ -950,6 +955,55 @@ export class TerrainBubble {
     finishGeneration(this._buildMeshSteps(tile));
   }
 
+  /** Emprise d'une tuile dans le repère local. */
+  _tileBox(tile) {
+    const a = this.frame.tileToLocal(tile.x, tile.y);
+    const b = this.frame.tileToLocal(tile.x + 1, tile.y + 1);
+    return { minX: Math.min(a.x, b.x), minZ: Math.min(a.z, b.z), maxX: Math.max(a.x, b.x), maxZ: Math.max(a.z, b.z) };
+  }
+
+  /** Empreinte du déblai publié sur les tuiles creusées, faite à la première demande. */
+  _cutFingerprint(tile) {
+    const box = this._tileBox(tile);
+    const known = this._fingerprint;
+    if (known && known.disc === this._reachDisc && known.frame === this.frame && known.covers(box)) return known;
+    for (const other of this.tiles.values()) {
+      if (other.ring > ROAD_CUT_MAX_RING) continue;
+      const b = this._tileBox(other);
+      box.minX = Math.min(box.minX, b.minX);
+      box.minZ = Math.min(box.minZ, b.minZ);
+      box.maxX = Math.max(box.maxX, b.maxX);
+      box.maxZ = Math.max(box.maxZ, b.maxZ);
+    }
+    known?.settle();
+    return (this._fingerprint = new CutFingerprint({
+      box,
+      disc: this._reachDisc,
+      step: this._slopeStep * this.frame.scale,
+      bench: this.cutBenchM,
+      scale: this.verticalScale || 1,
+      frame: this.frame,
+      roads: this._roadCut,
+      junctions: this._junctions,
+      earthworks: this._earthworks,
+    }));
+  }
+
+  /**
+   * Cellules où l'entaille a changé depuis la maille affichée, si tout le reste
+   * — finesse, bords, MNT, eau, toits, thème — est resté le même ; `null` si la
+   * maille est à refaire en entier.
+   */
+  _cutChanges(tile, built) {
+    const before = tile.built;
+    if (!before?.cut || !built.cut || !tile.mesh) return null;
+    if (before.signature !== built.signature || before.source !== built.source || before.water !== built.water ||
+      before.roofs !== built.roofs || before.look !== built.look) return null;
+    const box = this._tileBox(tile);
+    if (!built.cut.comparable(before.cut) || !before.cut.covers(box) || !built.cut.covers(box)) return null;
+    return built.cut.changesFrom(before.cut);
+  }
+
   /** `_buildMesh` en étapes, une par ligne de sommets ; la tuile n'est touchée qu'à la dernière. */
   *_buildMeshSteps(tile) {
     const { THREE } = this;
@@ -963,6 +1017,25 @@ export class TerrainBubble {
     // Simple précision, comme le MNT lu : la première construction relit ce qu'elle a rangé, et le cache rend la même maille.
     const samples = cached ? tile.demCache.samples : new Float32Array(count * 5);
 
+    // Le déblai ne s'applique qu'aux tuiles proches (au-delà, la requête
+    // d'index ne rendrait rien).
+    const carving = !!this._roadCut && tile.ring <= ROAD_CUT_MAX_RING;
+    const look = this._rockLook ?? defaultTheme.terrain;
+    const built = {
+      signature, source: this.elevation, water: this._waterRelief, roofs: this._roofCut, look,
+      cut: carving ? this._cutFingerprint(tile) : null,
+    };
+    // Une relève republie surtout les mêmes chaussées : la maille ne refait que
+    // les sommets autour desquels l'entaille a changé.
+    const changes = cached ? this._cutChanges(tile, built) : null;
+    if (changes) {
+      const box = this._tileBox(tile);
+      if (!changes.touches(box.minX, box.minZ, box.maxX, box.maxZ)) {
+        this._stampTile(tile, built);
+        return;
+      }
+    }
+
     // Tampons neufs, même quand la géométrie est reprise : ceux de la tuile
     // affichée sont lus (appuis des plantes) tant que celle-ci n'est pas finie.
     // Pas de coordonnées de texture : la matière est projetée en coordonnées monde par le shader.
@@ -972,6 +1045,14 @@ export class TerrainBubble {
     // naturel — lue par `terrainMaterial.js` pour éteindre le grain low poly
     // sur ce qui vient d'être excavé pour elle (voir `roadCutMaskAt`).
     const roadMask = new Float32Array(count);
+    const shown = changes && tile.mesh.geometry;
+    const shownMask = shown && shown.getAttribute('roadMask').array;
+    if (shown) {
+      positions.set(shown.getAttribute('position').array);
+      normals.set(shown.getAttribute('normal').array);
+    }
+    // Dernière ligne dont une cote a été refaite.
+    let lastChanged = shown ? -Infinity : Infinity;
 
     const scale = this.frame.scale;
     const slopeStep = this._slopeStep;
@@ -980,9 +1061,6 @@ export class TerrainBubble {
     // pente : leur différence centrée suffit. Ailleurs, chaque sommet lit le
     // MNT à ce pas, comme un sommet de bord.
     const meshSlope = Math.abs(1 / n - slopeStep) < 1e-9;
-    // Le déblai ne s'applique qu'aux tuiles proches (au-delà, la requête
-    // d'index ne rendrait rien).
-    const carving = !!this._roadCut && tile.ring <= ROAD_CUT_MAX_RING;
     // Tranché une fois pour la tuile entière : sans ça, chaque sommet
     // interrogerait chaque index cinq fois pour rien, soit deux cent mille
     // requêtes inutiles par tuile.
@@ -1047,6 +1125,17 @@ export class TerrainBubble {
         const border = i === 0 || i === n || j === 0 || j === n;
 
         const localX = columnX[i];
+        if (shown && !changes.at(localX, localZ)) {
+          // L'emprise sans la marque de roche, refaite sur la maille entière.
+          // Une fraction marquée a perdu ses derniers bits : elle se recalcule.
+          const mask = shownMask[idx];
+          const plain = mask >= ROCK_FILL_FLAG ? mask - ROCK_FILL_FLAG : mask;
+          if (plain === mask || plain === 0 || plain === 1) {
+            roadMask[idx] = plain;
+            continue;
+          }
+        }
+        if (shown) lastChanged = j;
 
         // Bords recousus sur la résolution du voisin.
         if (!cached) {
@@ -1082,11 +1171,11 @@ export class TerrainBubble {
           normalAt(idx, hE, hW, hS, hN, 2 * stepMeters, 2 * stepMeters);
         }
       }
-      if (meshSlope && j >= 2) interiorNormals(j - 1);
-      yield;
+      if (meshSlope && j >= 2 && lastChanged >= j - 2) interiorNormals(j - 1);
+      if (lastChanged >= j) yield;
     }
 
-    markRockFill(positions, n, this._rockLook ?? defaultTheme.terrain, roadMask);
+    markRockFill(positions, n, look, roadMask);
     if (!cached && revision != null) tile.demCache = { signature, samples, source: this.elevation };
     const previousGeometry = tile.mesh?.geometry;
     const reuse = previousGeometry?.getAttribute('position').count === count;
@@ -1149,11 +1238,17 @@ export class TerrainBubble {
     }
     tile.segments = n;
     tile.edgeSegments = edge;
+    tile.hadWater = watering;
+    tile.hadRoof = roofing;
+    this._stampTile(tile, built);
+  }
+
+  /** Note ce dont la maille affichée est faite. */
+  _stampTile(tile, built) {
+    tile.built = built;
     tile.cutGeneration = this._cutGeneration;
     tile.waterGeneration = this._waterGeneration;
-    tile.hadWater = watering;
     tile.roofGeneration = this._roofGeneration;
-    tile.hadRoof = roofing;
     tile.edgeIncomplete = !this._neighboursLoaded(tile.x, tile.y);
   }
 
@@ -1164,6 +1259,7 @@ export class TerrainBubble {
 
   _disposeTile(tile) {
     tile.demCache = null;
+    tile.built = null;
     if (!tile.mesh) return;
     this.group.remove(tile.mesh);
     tile.mesh.geometry.dispose();
@@ -1182,6 +1278,7 @@ export class TerrainBubble {
     this._abort.abort();
     this._roadCut = null;
     this._junctions = null;
+    this._fingerprint = null;
     this._waterRelief = null;
     this._rebuildQueue.length = 0;
     this._clearTiles();

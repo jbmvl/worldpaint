@@ -1659,6 +1659,18 @@ export class RoadIndex {
     };
   }
 
+  /** Parcourt les arêtes inscrites, dans l'ordre des tronçons : `visit(segment, row)`. */
+  forEachEdge(visit) {
+    const boxes = this._boxes;
+    let e = 0;
+    for (const segment of this.segments) {
+      const path = segment?.path;
+      if (!Array.isArray(path) || path.length < 2) continue;
+      // Une arête écartée à la construction a gardé une boîte vide.
+      for (let r = 0; r < path.length - 1; r++, e += 4) if (boxes[e + 1] > boxes[e]) visit(segment, r);
+    }
+  }
+
   /** Rang de la cellule dans `_starts`, ou -1 si elle ne porte aucune arête. */
   _slot(cx, cz) {
     let slot;

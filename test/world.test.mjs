@@ -3587,6 +3587,7 @@ function meshHarness({ segments = 192, slope = 0.6, theta = Math.PI / 5, halfWid
   bubble._centerTile = { x: 0, y: 0 };
   bubble.verticalScale = 1;
   bubble.group = { add() {} };
+  bubble.tiles = new Map();
   bubble.materials = { material: {} };
   bubble._cutGeneration = 1;
   bubble._junctions = null;

@@ -42,6 +42,7 @@ class VaultCovers {
   constructor(structures, scale, bench) {
     this.scale = scale;
     this.cells = new Map();
+    this.pieces = [];
     for (const s of structures) {
       const { path, cover, tunnelPortals } = s, last = path.length - 1, total = path[last].distance;
       // Une maille au-delà de la voûte : plus étroit, le plateau ne porte aucun
@@ -61,6 +62,7 @@ class VaultCovers {
           first: i === 1, last: i === last,
           zone: (tunnelPortals[0] && a.distance <= PORTAL_COVER_ZONE_M) || (tunnelPortals[1] && b.distance >= total - PORTAL_COVER_ZONE_M),
         };
+        this.pieces.push(piece);
         const margin = reach;
         for (let cx = Math.floor((Math.min(a.x, b.x) - margin) / CELL_M); cx <= Math.floor((Math.max(a.x, b.x) + margin) / CELL_M); cx++) {
           for (let cz = Math.floor((Math.min(a.z, b.z) - margin) / CELL_M); cz <= Math.floor((Math.max(a.z, b.z) + margin) / CELL_M); cz++) {
