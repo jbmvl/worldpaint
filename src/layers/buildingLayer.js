@@ -268,7 +268,13 @@ export function* assignPersonalitiesSteps(candidates, personalities, outlines = 
     if (best && !taken.has(best)) {
       taken.add(best);
       const structural = p.named || ['church', 'mosque', 'castle', 'rampart'].includes(p.kind);
-      const whole = (best.whole || best).footprint;
+      // Le cas courant, un commerce dans son bâtiment : il ne transmet rien à ses voisins.
+      if (!structural && p.kind !== 'ruin' && !outlines.includes(best)) {
+        if (!owners.has(best)) owners.set(best, p);
+        continue;
+      }
+      const envelope = best.whole || best;
+      const whole = envelope.footprint;
       const within = (q, margin) => pointInRing(whole, q.x, q.z) || whole.some((a, i, ring) => {
         const b = ring[(i + 1) % ring.length];
         const dx = b.x - a.x, dz = b.z - a.z;
@@ -283,7 +289,9 @@ export function* assignPersonalitiesSteps(candidates, personalities, outlines = 
       const absorbs = p.kind === 'ruin' || p.named;
       const grouped = structural || outlines.includes(best);
       const touches = (c) => within(c, RUIN_PART_MARGIN_M) || c.footprint.some(contains);
-      const members = candidates.filter(c => c === best || c.footprint && !claimed.has(c) && (grouped && c.footprint.every(contains) || absorbs && touches(c)));
+      const m = Math.max(RUIN_PART_MARGIN_M, 0.05);
+      const apart = (c) => c.minX > envelope.maxX + m || c.maxX < envelope.minX - m || c.minZ > envelope.maxZ + m || c.maxZ < envelope.minZ - m;
+      const members = candidates.filter(c => c === best || c.footprint && !claimed.has(c) && !apart(c) && (grouped && c.footprint.every(contains) || absorbs && touches(c)));
       members.sort((a, b) => (b === best) - (a === best) || b.area - a.area || a.x - b.x || a.z - b.z);
       if (!structural && !absorbs) members.length = Math.min(1, members.length);
       for (const [i, c] of members.entries()) {
@@ -771,9 +779,12 @@ export const WALL_GROUND_STEP_M = 2;
  * @param {{x:number,y:number}} a
  * @param {{x:number,y:number}} b
  * @param {(x:number, z:number) => number} groundAt Altitude du sol, en mètres de scène.
+ * @param {number} [step] Pas du relevé, en mètres.
+ * @param {Object|null} [before] Relevé du pan qui finit en `a` : son dernier sol n'est pas relu.
+ * @param {Object|null} [after] Relevé du pan qui part de `b`, de même.
  * @returns {{along:number[], y:number[]}}
  */
-export function wallGroundProfile(a, b, groundAt, step = WALL_GROUND_STEP_M) {
+export function wallGroundProfile(a, b, groundAt, step = WALL_GROUND_STEP_M, before = null, after = null) {
   const length = Math.hypot(b.x - a.x, b.y - a.y);
   const count = Math.max(1, Math.ceil(length / step));
   const along = [];
@@ -781,9 +792,31 @@ export function wallGroundProfile(a, b, groundAt, step = WALL_GROUND_STEP_M) {
   for (let i = 0; i <= count; i++) {
     const t = i / count;
     along.push(t * length);
-    y.push(groundAt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t));
+    if (i === 0 && before) y.push(before.y[before.y.length - 1]);
+    else if (i === count && after) y.push(after.y[0]);
+    else y.push(groundAt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t));
   }
   return { along, y };
+}
+
+/**
+ * Les relevés de tous les pans d'un contour. Deux pans se partagent leur
+ * angle : il n'est lu qu'une fois, le sol étant ce que la pose coûte le plus.
+ */
+export function ringGroundProfiles(ring, groundAt) {
+  const profiles = [];
+  // Le bout d'un pan est interpolé : à l'arrondi près, ce n'est pas toujours
+  // l'angle lui-même, et il se relit alors.
+  const meets = (a, b) => a.x + (b.x - a.x) === b.x && a.y + (b.y - a.y) === b.y;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i];
+    const last = i === ring.length - 1;
+    const b = ring[last ? 0 : i + 1];
+    const before = i > 0 && meets(ring[i - 1], a) ? profiles[i - 1] : null;
+    const after = last && i > 0 && meets(a, b) ? profiles[0] : null;
+    profiles.push(wallGroundProfile(a, b, groundAt, WALL_GROUND_STEP_M, before, after));
+  }
+  return profiles;
 }
 
 /** Sol le plus haut d'un relevé (`wallGroundProfile`) sur `[from, to]`, interpolé aux bornes. */
@@ -982,7 +1015,7 @@ const FRONTAGE_GAIN_M = 5;
  */
 export function frontageScore(footprint, roadIndex, ensemble = []) {
   const points = footprint.map((p) => ({ x: p.x, y: p.z }));
-  const ring = ringSignedArea(points.map((p) => [p.x, p.y])) < 0 ? points.reverse() : points;
+  const ring = pointsSignedArea(points) < 0 ? points.reverse() : points;
   const masked = ensemble.length ? (x, z) => ensemble.some((o) => pointInRing(o, x, z)) : null;
   return facingStreet(ring, roadIndex, STREET_FACADE_REACH_M, masked).score;
 }
@@ -1311,6 +1344,15 @@ export function ringSignedArea(ring) {
   let sum = 0;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     sum += (ring[j][0] - ring[i][0]) * (ring[j][1] + ring[i][1]);
+  }
+  return sum / 2;
+}
+
+/** `ringSignedArea` d'un contour de points `{x, y}`. */
+function pointsSignedArea(points) {
+  let sum = 0;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    sum += (points[j].x - points[i].x) * (points[j].y + points[i].y);
   }
   return sum / 2;
 }
@@ -2652,11 +2694,19 @@ export class BuildingLayer {
       }
       const whole = footprint.length === candidate.ring.length;
       candidate.footprint = whole ? footprint : null;
+      candidate.projected = whole;
       candidate.area = whole ? ringArea(footprint) : 0;
-      candidate.minX = Math.min(...footprint.map((q) => q.x));
-      candidate.maxX = Math.max(...footprint.map((q) => q.x));
-      candidate.minZ = Math.min(...footprint.map((q) => q.z));
-      candidate.maxZ = Math.max(...footprint.map((q) => q.z));
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (const q of footprint) {
+        if (q.x < minX) minX = q.x;
+        if (q.x > maxX) maxX = q.x;
+        if (q.z < minZ) minZ = q.z;
+        if (q.z > maxZ) maxZ = q.z;
+      }
+      candidate.minX = minX;
+      candidate.maxX = maxX;
+      candidate.minZ = minZ;
+      candidate.maxZ = maxZ;
     }
     const twinless = (yield* dropTwinFootprintsSteps(candidates)).filter((candidate) => !isTransitShelter(candidate, stops));
     // Les empreintes qui se disputent le sol sont réglées avant d'être bâties.
@@ -2666,6 +2716,7 @@ export class BuildingLayer {
     });
     for (const candidate of kept) {
       if (!candidate.carved) continue;
+      candidate.projected = false;
       candidate.ring = candidate.footprint.map((p) => [tileXToLng(origin.x + p.x / scale, zoom), tileYToLat(origin.y + p.z / scale, zoom)]);
     }
     candidates.length = 0;
@@ -2761,7 +2812,8 @@ export class BuildingLayer {
           openings,
           houses,
           owners.has(candidate) ? [owners.get(candidate)] : null,
-          labels
+          labels,
+          candidate.projected ? candidate.footprint : null
         )
       ) {
         built++;
@@ -2815,6 +2867,8 @@ export class BuildingLayer {
    *        encore dans l'empreinte rabotée.
    * @param {Object|null} labels Accumulateur `{positions, uvs}` des enseignes
    *        peintes (`appendShopfront`), ou `null` pour ne pas en poser.
+   * @param {Array<{x:number,z:number}>|null} projected `ring` déjà en mètres
+   *        locaux, sommet pour sommet, ou `null` pour le projeter ici.
    * @returns {boolean} vrai si le bâtiment a produit de la géométrie.
    */
   _appendBuilding(
@@ -2824,22 +2878,27 @@ export class BuildingLayer {
     openings = null,
     houses = null,
     personalities = null,
-    labels = null
+    labels = null,
+    projected = null
   ) {
     const { THREE, bubble } = this;
     const { origin, scale, zoom } = bubble.frame;
 
     // Anneau en mètres locaux, sans le point de fermeture répété.
-    const points = [];
+    let local = [];
     const closed =
       ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1];
     const last = closed ? ring.length - 1 : ring.length;
     for (let i = 0; i < last; i++) {
+      if (projected) {
+        local.push(projected[i]);
+        continue;
+      }
       const [lng, lat] = ring[i];
       if (!Number.isFinite(lng) || !Number.isFinite(lat)) return false;
-      points.push(new THREE.Vector2((lngToTileX(lng, zoom) - origin.x) * scale, (latToTileY(lat, zoom) - origin.y) * scale));
+      local.push({ x: (lngToTileX(lng, zoom) - origin.x) * scale, z: (latToTileY(lat, zoom) - origin.y) * scale });
     }
-    if (points.length < 3) return false;
+    if (local.length < 3) return false;
 
     // Rabotage de ce qui empiète sur la chaussée. La donnée pose parfois un
     // bâtiment à cheval sur la route : le tracé de la voie et le contour du
@@ -2860,23 +2919,19 @@ export class BuildingLayer {
     const kind = assigned?.kind || buildingPersonalityFor(properties);
     if (kind === 'ruin' && assigned?.secondary) return false;
     if (this._roadIndex && kind !== 'ruin') {
-      const kept = clipPolygonOutsideCorridor(
-        points.map((p) => ({ x: p.x, z: p.y })),
-        this._roadIndex
-      );
-      if (!kept || kept.length < 3) return false;
-      points.length = 0;
-      for (const p of kept) points.push(new THREE.Vector2(p.x, p.z));
+      local = clipPolygonOutsideCorridor(local, this._roadIndex);
+      if (!local || local.length < 3) return false;
     }
+    const points = local.map((p) => new THREE.Vector2(p.x, p.z));
 
     // Sens de parcours : il détermine de quel côté regardent les murs.
-    const area = ringSignedArea(points.map((p) => [p.x, p.y]));
+    const area = pointsSignedArea(points);
     const ordered = area < 0 ? points.slice().reverse() : points;
 
     // Le sol au pied de chaque pan, relevé le long du mur et pas seulement aux
     // angles : c'est lui que le décor du rez-de-chaussée doit dépasser.
     const groundAt = (x, z) => bubble.surfaceElevationAtLocal(x, z) * bubble.verticalScale;
-    const profiles = ordered.map((a, i) => wallGroundProfile(a, ordered[(i + 1) % ordered.length], groundAt));
+    const profiles = ringGroundProfiles(ordered, groundAt);
 
     // Assise : le point le plus bas du pourtour. Sur une pente, poser le
     // bâtiment à l'altitude de son centre le ferait flotter d'un côté.
