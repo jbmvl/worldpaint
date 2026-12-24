@@ -1203,6 +1203,17 @@ export function guardrailStyleFor({ profile = 'minor', slope = 0, curvature = 0,
   return null;
 }
 
+/**
+ * Vrai si le surplomb d'une rive peut changer la réponse de
+ * `guardrailStyleFor` : ailleurs, le sol n'a pas à être lu.
+ */
+export function overhangDecides({ profile, slope, curvature, grade, climate }) {
+  const styleOver = (bend, drop) => guardrailStyleFor({ profile, slope, curvature: bend, drop, grade, climate });
+  // Un virage ne compte que sur sa rive extérieure : l'autre se juge sans lui.
+  return styleOver(0, Infinity) !== styleOver(0, -Infinity)
+    || styleOver(curvature, Infinity) !== styleOver(curvature, -Infinity);
+}
+
 /** Surplomb minimal de la rive aval pour qu'un parapet ait une raison d'être. */
 export const GUARDRAIL_MIN_DROP_M = 0.9;
 /**

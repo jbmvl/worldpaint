@@ -3773,7 +3773,7 @@ function roadsideHarness({ profile = 'minor', here = { x: 200, z: 0 } } = {}) {
   const edges = new Float32Array(path.length * 2).fill(100);
   const rowsInfo = path.map((p, r) => ({
     r, x: p.x, z: p.z, distance: p.distance,
-    slope: 0, uphill: 1, curvature: Math.abs(pathTurn(path, r)), turn: 0, drop: 0, rise: 0,
+    rural: true, slope: 0, uphill: 1, curvature: Math.abs(pathTurn(path, r)), turn: 0, drop: 0, rise: 0,
   }));
 
   const buffers = {};
@@ -4156,7 +4156,7 @@ test('le mobilier de bord de route se pose sans variable libre', () => {
     const moved = rowsInfo.map((row) => ({ ...row, z: row.z + z }));
     const shifted = { ...segment, path: segment.path.map((p) => ({ ...p, z: p.z + z })), anchor: { x: 0, z } };
 
-    buildRoadsideContext(layer, { ...context, here: { x: 200, z } }, shifted, moved, []);
+    buildRoadsideContext(layer, { ...context, here: { x: 200, z } }, shifted, moved);
 
     verges += layer.verges.size;
     hedgeTriangles += foliageView(buffers.hedge).indices.length / 3;
@@ -4191,7 +4191,7 @@ test('un bois interrompt l’alignement au lieu de l’effacer selon d’où l�
     const anchor = { x: 100, z: 0, distance: 100 };
     const rows = rowsInfo.filter((row) => row.x <= jusqu);
     const path = segment.path.filter((p) => p.x <= jusqu);
-    buildRoadsideContext(layer, context, { ...segment, path, anchor }, rows, []);
+    buildRoadsideContext(layer, context, { ...segment, path, anchor }, rows);
 
     const out = [];
     for (const [kind, list] of context.placements) {
