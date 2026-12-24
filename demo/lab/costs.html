@@ -21,7 +21,7 @@
 /*
  * Banc des trois coûts — RAM, génération initiale, fluidité au mouvement, sur
  * un lieu enregistré, dans les conditions de la démo (bulle complète, `mountAt`,
- * recentrage toutes les 400 ms). Piloté par `scripts/costs-bench.mjs`, qui
+ * recentrage toutes les 400 ms) ou, avec `?jeu=1`, dans celles du jeu. Piloté par `scripts/costs-bench.mjs`, qui
  * ajoute ce que la page ne voit pas : tas après GC (CDP) et mémoire des
  * processus.
  *
@@ -49,13 +49,15 @@ renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
 const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.5, 20000);
 const scene = new THREE.Scene();
-const EYE_M = 1.75, RECENTER_MS = 400;
+// `?jeu=1` : les réglages d'une course de 1230 bornes (décor borné, montage des abords, bloc de 3, cadence de téléphone).
+const jeu = params.get('jeu') === '1';
+const EYE_M = 1.75, RECENTER_MS = jeu ? 700 : 400;
 // Portée du premier montage, comme la démo (`?near=0` : la bulle d'un trait).
-const near = Number(params.get('near') ?? 300);
+const near = Number(params.get('near') ?? (jeu ? 150 : 300));
 // Rayon fixe des objets (`detail.radius`), absent par défaut : `?detail=375`.
-const detailRadius = Number(params.get('detail')) || null;
+const detailRadius = Number(params.get('detail')) || (jeu ? 375 : null);
 // Tranche de génération du premier montage, comme la démo (`?budget=8` : celle des montages en visite).
-const mountBudget = Number(params.get('budget')) || 50;
+const mountBudget = Number(params.get('budget')) || (jeu ? 24 : 50);
 
 // Pic du tas JS, relevé entre deux tranches de travail.
 let heapPeak = 0;
@@ -80,10 +82,12 @@ function frame(delta, draw = true) {
   if (paint) renderer.setClearColor(paint.clearColor, 1);
   const advanceMs = performance.now() - t0;
   if (!draw) return { advanceMs, renderMs: NaN };
-  renderer.getContext().finish();
   const t1 = performance.now();
+  renderer.getContext().finish();
+  const t2 = performance.now();
   renderer.render(scene, camera);
-  return { advanceMs, renderMs: performance.now() - t1 };
+  const t3 = performance.now();
+  return { advanceMs, renderMs: t3 - t2, drawMs: t3 - t1 };
 }
 
 /**
@@ -109,9 +113,10 @@ async function mount() {
   const t0 = performance.now();
   world = createWorld({
     THREE, scene, sky: { Sky },
-    elevation: { zoom: place.elevation.zoom ?? place.zoom, url: `${base}/dem/{z}/{x}/{y}.${place.elevation.extension}`, encoding: place.elevation.encoding },
+    elevation: { zoom: place.elevation.zoom ?? place.zoom, url: `${base}/dem/{z}/{x}/{y}.${place.elevation.extension}`, encoding: place.elevation.encoding, ...(jeu ? { maxTiles: 24 } : {}) },
     vector: place.vector ? { tiles: [`${location.origin}${base}/vector/{z}/{x}/{y}.pbf`], maxZoom: place.vector.maxZoom } : null,
     ...(detailRadius ? { detail: { radius: detailRadius } } : {}),
+    ...(jeu ? { view: { zoom: 15, blockSize: 3, segmentsByRing: [192, 96, 48] } } : {}),
     theme: { automne: autumnTheme, hiver: winterTheme }[params.get('saison')] ?? null,
   });
   world.setProfiling(true);
@@ -125,9 +130,9 @@ async function mount() {
   const t2 = performance.now();
   const c = world.composer;
   let frames = 0;
-  while (busy(c) && frames < 4000) { world.advance(1 / 60, { x: 0, y: groundAt(0, 0), z: 0 }); frames++; }
-  const t3 = performance.now();
   const local = world.frame.toLocal(at.lng, at.lat);
+  while (busy(c) && frames < 4000) { world.advance(1 / 60, { x: local.x, y: groundAt(local.x, local.z), z: local.z }); frames++; }
+  const t3 = performance.now();
   camera.position.set(local.x, groundAt(local.x, local.z) + EYE_M, local.z);
   camera.rotation.set(0, 0, 0);
   frame(0);
@@ -169,6 +174,13 @@ async function mount() {
   };
 }
 
+/** Temps CPU des couches depuis le montage, étapes et attentes exclues. */
+function generationMs() {
+  return Object.entries(world.generationStats)
+    .filter(([name]) => !/Etape$|^attente|^chargement|^animation/.test(name))
+    .reduce((sum, [, v]) => sum + v.totalMs, 0);
+}
+
 function framesStat(values) {
   const v = [...values].sort((a, b) => a - b);
   const q = (x) => v[Math.min(v.length - 1, Math.floor(v.length * x))];
@@ -194,12 +206,15 @@ function inventory() {
 }
 
 /** Tour sur place (`turnFrames`), puis trajet droit à `speed` m/s (`runFrames`), recentrage comme la démo. */
-async function move({ turnFrames = 240, runFrames = 1500, speed = 40, height = 30 } = {}) {
+async function move({ turnFrames = jeu ? 60 : 240, runFrames = jeu ? 3600 : 1500, speed = jeu ? 10 : 40, height = jeu ? 4 : 30 } = {}) {
   heapPeak = 0;
   const p = camera.position;
   p.y = groundAt(p.x, p.z) + height;
-  const delta = 1 / 60;
+  const delta = jeu ? 1 / 30 : 1 / 60;
   const frames = [];
+  const calls = [];
+  const before = generationMs();
+  let drawMs = 0;
   let recentering = false, sinceRecenter = 0, recenters = 0;
   let refreshDone = 0;
   const recenter = async () => {
@@ -217,6 +232,8 @@ async function move({ turnFrames = 240, runFrames = 1500, speed = 40, height = 3
     if (i < turnFrames) camera.rotation.set(-0.15, (i / turnFrames) * Math.PI * 2, 0, 'YXZ');
     else { p.x += speed * delta; p.y = groundAt(p.x, p.z) + height; camera.rotation.set(-0.15, -Math.PI / 2, 0, 'YXZ'); }
     const f = frame(delta, i % RENDER_EVERY === 0);
+    drawMs += f.drawMs ?? 0;
+    if (i >= turnFrames && f.drawMs) calls.push(renderer.info.render.calls);
     sinceRecenter += delta * 1000;
     if (sinceRecenter > RECENTER_MS && !recentering) { sinceRecenter = 0; recenters++; recenter(); }
     await pause();
@@ -235,6 +252,11 @@ async function move({ turnFrames = 240, runFrames = 1500, speed = 40, height = 3
   return {
     turn: { frame: stat('frameMs', 0, turnFrames), advance: stat('advanceMs', 0, turnFrames), render: stat('renderMs', 0, turnFrames) },
     run: { frame: stat('frameMs', turnFrames), advance: stat('advanceMs', turnFrames), render: stat('renderMs', turnFrames) },
+    // `wallPerKm` compte les attentes entre images ; le temps occupé vient du protocole (`costs-bench`), moins `drawMs`.
+    km: (runFrames * delta * speed) / 1000, drawMs,
+    wallPerKm: frames.slice(turnFrames).reduce((sum, f) => sum + f.frameMs, 0) / ((runFrames * delta * speed) / 1000),
+    generationPerKm: (generationMs() - before) / ((runFrames * delta * speed) / 1000),
+    meanCalls: calls.reduce((a, b) => a + b, 0) / Math.max(1, calls.length),
     recenters, refreshDone, heapPeakBytes: heapPeak, ...inventory(),
   };
 }
