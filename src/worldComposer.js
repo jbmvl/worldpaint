@@ -2,6 +2,7 @@ import { collectBridgeRails, collectCrossingRails } from './layers/transportCros
 import { GenerationGate } from './core/generationGate.js';
 import { GenerationBudget, pauseBetweenTasks } from './core/generationBudget.js';
 import { DECOR_STEP_M, DETAIL_WALL_BUDGET_M, REACH_MARGIN, REACH_MARGIN_M, budgetedRadius, reachedRadius } from './core/decorReach.js';
+import { KeptRead } from './core/keptRead.js';
 import { GenerationMetrics } from './inspect/generationMetrics.js';
 /*
  * worldComposer — l'orchestrateur du décor. Toutes les couches dépendent les
@@ -274,6 +275,10 @@ export class WorldComposer {
     // publiés par les chaussées, dont la plate-forme porte déjà les travées.
     this.bridges = new BridgeLayer({ THREE, scene, bubble, theme });
     this.waterSteps = new WaterSteps({ THREE, scene, theme });
+    // Ce que les relèves relisent à l'identique tant que ni les tuiles ni le MNT n'ont changé.
+    this._keptSettlement = new KeptRead();
+    this._keptRoofs = new KeptRead();
+    this._keptWater = new KeptRead();
 
     // La voie ferrée ne lit que les tuiles, comme l'eau, et ne dépend
     // d'aucune autre couche — voir `railwayLayer.js`.
@@ -739,7 +744,9 @@ export class WorldComposer {
       //    piétonnes jetées, voies redondantes absorbées). Lu une seule fois
       //    ici, puis passé à la voirie et au mobilier, qui posaient la même
       //    question chacun de leur côté.
-      const { builtUp, builtUpClasses, places, greens, urban, roadUrban } = readSettlement(this.vectorTiles, wanted, this.bubble.frame);
+      const settled = KeptRead.inputs(this.vectorTiles, wanted, frame);
+      const { builtUp, builtUpClasses, places, greens, urban, roadUrban } = this._keptSettlement.recall(settled) ??
+        this._keptSettlement.keep(settled, readSettlement(this.vectorTiles, wanted, frame));
       // Et « sommes-nous au bord de la mer ? » : la mouette y remplace tout autre oiseau.
       this.life.setSeaDistance(seaDistanceAt(this.vectorTiles, wanted, this.bubble.frame, here));
       this.metrics?.record('preparationLieu', performance.now() - placeStart);
@@ -748,26 +755,34 @@ export class WorldComposer {
 
       // 0 bis. Toits que le MNT a pris pour du relief — avant l'eau, qui lit
       //    le relief corrigé.
-      const roofCut = new RoofCut({
-        frame,
-        elevationAt: (x, z) => this.bubble._sample(frame.origin.x + x / frame.scale, frame.origin.y + z / frame.scale, NaN),
-      });
-      if (!await rebuild(roofCut, 'toits', this.vectorTiles, near)) return false;
-      this.bubble.setRoofCut?.(roofCut.count ? roofCut : null);
+      const elevation = this.bubble.elevation;
+      const demElevationAt = (x, z) => this.bubble._sample(frame.origin.x + x / frame.scale, frame.origin.y + z / frame.scale, NaN);
+      const roofed = KeptRead.inputs(this.vectorTiles, near, frame, elevation, elevation?.revision);
+      if (!this._keptRoofs.recall(roofed)) {
+        const roofCut = new RoofCut({ frame, elevationAt: demElevationAt });
+        if (!await rebuild(roofCut, 'toits', this.vectorTiles, near)) return false;
+        this.bubble.setRoofCut?.(roofCut.count ? roofCut : null);
+        this._keptRoofs.keep(roofed, roofCut);
+      }
 
       // Les cotes d’eau précèdent les routes et tout ce qui prend appui au sol.
       const waterStart = performance.now();
-      const waterRelief = new WaterRelief({
-        source: this.vectorTiles, tiles: wanted, frame,
-        waterways: this.theme.water.waterways,
-        benchM: this.bubble.cutBenchM,
-        elevationAt: (x, z) => this.bubble._sample(
-          frame.origin.x + x / frame.scale, frame.origin.y + z / frame.scale, NaN),
-      });
-      this.bubble.setWaterRelief(waterRelief.count ? waterRelief : null);
-      // Les bords de lac qui tombent : barrages et cascades, sur la cote qui vient d'être publiée.
       const steps = this.waterSteps;
-      const lips = steps && waterRelief.lakes.length ? findWaterLips(waterRelief, readLipHints(this.vectorTiles, wanted, frame)) : [];
+      const watered = KeptRead.inputs(this.vectorTiles, wanted, frame, elevation, elevation?.revision, this.theme, this.bubble.cutBenchM);
+      let water = this._keptWater.recall(watered);
+      if (!water) {
+        const relief = new WaterRelief({
+          source: this.vectorTiles, tiles: wanted, frame,
+          waterways: this.theme.water.waterways,
+          benchM: this.bubble.cutBenchM,
+          elevationAt: demElevationAt,
+        });
+        this.bubble.setWaterRelief(relief.count ? relief : null);
+        // Les bords de lac qui tombent : barrages et cascades, sur la cote qui vient d'être publiée.
+        const lips = steps && relief.lakes.length ? findWaterLips(relief, readLipHints(this.vectorTiles, wanted, frame)) : [];
+        water = this._keptWater.keep(watered, { relief, lips });
+      }
+      const { lips } = water;
       if (lips.length || steps?.lips.length) steps.rebuild(lips, {
         groundAt: (x, z) => this.bubble.surfaceElevationAtLocal(x, z, NaN) * this.bubble.verticalScale,
         verticalScale: this.bubble.verticalScale, frame,
@@ -781,7 +796,7 @@ export class WorldComposer {
         roadUrban,
         builtUp,
         elevationAt: (x, z) => this.bubble.surfaceElevationAtLocal(x, z, NaN),
-        demElevationAt: (x, z) => this.bubble._sample(frame.origin.x + x / frame.scale, frame.origin.y + z / frame.scale, NaN),
+        demElevationAt,
         roadTiles: near,
         roadRadius: reachedRadius(ROAD_RADIUS_M, this.bubble),
       })) return false;
@@ -801,7 +816,7 @@ export class WorldComposer {
           const surface = this.groundClass.coverAt(x, z);
           return surface ? SURFACE_KINDS.indexOf(surface) + 1 : 0;
         },
-        waterAt: waterRelief.count ? (x, z) => waterRelief.sample(x, z, 0, WATER_PROBE).inWater : null,
+        waterAt: water.relief.count ? (x, z) => water.relief.sample(x, z, 0, WATER_PROBE).inWater : null,
         railwaySegments: collectCrossingRails(this.vectorTiles, near, this.bubble.frame, naturalElevation),
         railwayBridges: collectBridgeRails(this.vectorTiles, near, this.bubble.frame, naturalElevation),
       })) return false;
