@@ -1266,6 +1266,11 @@ s'éteignent dès qu'il pleut.
 
 ---
 
+La lune est celle de la date et du lieu : position et phase sont calculées
+(`moonDirection`, dans `environment/shadowFrame.js`), sans rien télécharger. Elle
+peut donc être un croissant, ou ne pas être levée du tout. En nuit américaine,
+c'est elle qui éclaire quand elle est assez haute.
+
 Le ciel nocturne porte des étoiles filantes fines et brèves, des satellites
 ponctuels à lumière constante et des avions lents à feux rouge/vert et doubles
 éclats blancs. `environment/nightTraffic.js` calcule leurs trajectoires sur la
