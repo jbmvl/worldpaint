@@ -101,6 +101,7 @@ import { finishGeneration } from '../core/generationSteps.js';
  */
 
 import { distanceToSegment } from './roadGraph.js';
+import { RoadGrid } from './roadGrid.js';
 import { LEVEL_GROUND } from './roadWorks.js';
 
 /**
@@ -547,6 +548,9 @@ export const ABSORB_SHARE = 0.75;
 /** Côté d'une maille de l'index de lignes, en mètres. */
 const ABSORB_CELL_M = 24;
 
+/** Jeu de la boîte d'un segment, en mètres : l'arrondi ne l'écarte jamais à tort. */
+const ABSORB_SLACK_M = 1e-6;
+
 /**
  * Écarte les voies redondantes d'un jeu de lignes de chaussée.
  *
@@ -590,109 +594,109 @@ export function* absorbParallelLinesSteps(
     return at < 0 ? order.length : at;
   };
 
-  // Index de mailles sur les segments de toutes les lignes : une voie de ville
-  // en croise des centaines, et la comparaison de ligne à ligne coûterait le
-  // carré du réseau.
-  const cells = new Map();
-  const key = (cx, cz) => cx * 73856093 + cz * 19349663;
-  const maxHalfWidth = lines.reduce((max, line) => Math.max(max, line.halfWidth || 0), 0);
+  // Index de mailles sur les segments des lignes qui peuvent en absorber une :
+  // une voie de ville en croise des centaines, et la comparaison de ligne à
+  // ligne coûterait le carré du réseau. Une entrée désigne le segment par son
+  // premier sommet, compté sur toutes les lignes.
+  const starts = new Int32Array(lines.length + 1);
+  const ranks = new Int32Array(lines.length);
+  let maxHalfWidth = 0;
+  let lowest = -1;
+  const candidates = [];
+  for (let li = 0; li < lines.length; li++) {
+    const line = lines[li];
+    const count = Array.isArray(line.points) ? line.points.length : 0;
+    starts[li + 1] = starts[li] + count;
+    ranks[li] = rankOf(line.profile);
+    maxHalfWidth = Math.max(maxHalfWidth, line.halfWidth || 0);
+    if (line.works || !absorbable.has(line.profile) || !(line.points?.length >= 2)) continue;
+    candidates.push(li);
+    lowest = Math.max(lowest, ranks[li]);
+  }
+  if (candidates.length === 0) return lines;
+  const owner = new Int32Array(starts[lines.length]);
+  const grid = new RoadGrid(starts[lines.length] * 2);
   for (let li = 0; li < lines.length; li++) {
     if (li % 32 === 0) yield;
+    if (lines[li].works || ranks[li] >= lowest) continue;
     const points = lines[li].points;
-    if (!Array.isArray(points) || points.length < 2) continue;
-    for (let i = 1; i < points.length; i++) {
-      const span = { line: li, a: points[i - 1], b: points[i] };
-      const minX = Math.floor(Math.min(span.a.x, span.b.x) / ABSORB_CELL_M);
-      const maxX = Math.floor(Math.max(span.a.x, span.b.x) / ABSORB_CELL_M);
-      const minZ = Math.floor(Math.min(span.a.z, span.b.z) / ABSORB_CELL_M);
-      const maxZ = Math.floor(Math.max(span.a.z, span.b.z) / ABSORB_CELL_M);
+    for (let i = 1; i < starts[li + 1] - starts[li]; i++) {
+      const a = points[i - 1], b = points[i];
+      const minX = Math.floor(Math.min(a.x, b.x) / ABSORB_CELL_M);
+      const maxX = Math.floor(Math.max(a.x, b.x) / ABSORB_CELL_M);
+      const minZ = Math.floor(Math.min(a.z, b.z) / ABSORB_CELL_M);
+      const maxZ = Math.floor(Math.max(a.z, b.z) / ABSORB_CELL_M);
+      const entry = starts[li] + i - 1;
+      owner[entry] = li;
       for (let cx = minX; cx <= maxX; cx++) {
-        for (let cz = minZ; cz <= maxZ; cz++) {
-          const at = key(cx, cz);
-          const bucket = cells.get(at);
-          if (bucket) bucket.push(span);
-          else cells.set(at, [span]);
-        }
+        for (let cz = minZ; cz <= maxZ; cz++) grid.add(cx, cz, entry);
       }
     }
   }
 
   const dropped = new Set();
-  const candidates = [];
-  for (let li = 0; li < lines.length; li++) {
-    if (li % 32 === 0) yield;
-    if (!lines[li].works && absorbable.has(lines[li].profile) && lines[li].points?.length >= 2) candidates.push(li);
-  }
-  candidates.sort((a, b) => rankOf(lines[a].profile) - rankOf(lines[b].profile));
+  candidates.sort((a, b) => ranks[a] - ranks[b]);
+
+  // Une ligne plus large longe-t-elle ce point de la ligne `li`, dirigée par (tx, tz) ?
+  const flanked = (li, x, z, tx, tz) => {
+    const { halfWidth } = lines[li];
+    const level = lines[li].level ?? LEVEL_GROUND;
+    const reach = gapMax + halfWidth + maxHalfWidth;
+    const minX = Math.floor((x - reach) / ABSORB_CELL_M);
+    const maxX = Math.floor((x + reach) / ABSORB_CELL_M);
+    const minZ = Math.floor((z - reach) / ABSORB_CELL_M);
+    const maxZ = Math.floor((z + reach) / ABSORB_CELL_M);
+    for (let cx = minX; cx <= maxX; cx++) {
+      for (let cz = minZ; cz <= maxZ; cz++) {
+        for (let i = grid.first(cx, cz); i >= 0; i = grid.next[i]) {
+          const entry = grid.items[i];
+          const oi = owner[entry];
+          if (oi === li || ranks[oi] >= ranks[li] || dropped.has(oi)) continue;
+          const other = lines[oi];
+          if ((other.level ?? LEVEL_GROUND) !== level) continue;
+
+          // La boîte du segment d'abord : elle écarte presque tout sans rien construire.
+          const a = other.points[entry - starts[oi]];
+          const b = other.points[entry - starts[oi] + 1];
+          const room = gapMax + other.halfWidth + halfWidth + ABSORB_SLACK_M;
+          if (x < Math.min(a.x, b.x) - room || x > Math.max(a.x, b.x) + room) continue;
+          if (z < Math.min(a.z, b.z) - room || z > Math.max(a.z, b.z) + room) continue;
+          const seen = distanceToSegment(x, z, a.x, a.z, b.x, b.z);
+          if (seen.distance - other.halfWidth - halfWidth > gapMax) continue;
+
+          const ox = b.x - a.x;
+          const oz = b.z - a.z;
+          const length = Math.hypot(ox, oz);
+          if (!(length > 1e-6)) continue;
+          if (Math.abs((ox / length) * tx + (oz / length) * tz) < parallelCos) continue;
+          return true;
+        }
+      }
+    }
+    return false;
+  };
 
   for (const li of candidates) {
     yield;
-    const line = lines[li];
-    const mine = rankOf(line.profile);
-    const level = line.level ?? LEVEL_GROUND;
-    const points = line.points;
+    const points = lines[li].points;
     let total = 0;
     let covered = 0;
-
-    const samples = [];
+    // Sonder les intervalles évite qu'une ligne à deux sommets compte son
+    // milieu comme couvert simplement parce que ses deux bouts le sont.
     for (let i = 1; i < points.length; i++) {
       const from = points[i - 1], to = points[i];
       const length = Math.hypot(to.x - from.x, to.z - from.z);
       if (!(length > 1e-6)) continue;
       const count = Math.ceil(length / 5);
+      const tx = (to.x - from.x) / length, tz = (to.z - from.z) / length;
+      const weight = length / count;
       for (let j = 0; j < count; j++) {
         const t = (j + 0.5) / count;
-        samples.push({ x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t,
-          tx: (to.x - from.x) / length, tz: (to.z - from.z) / length, weight: length / count });
+        const x = from.x + (to.x - from.x) * t, z = from.z + (to.z - from.z) * t;
+        total += weight;
+        if (where && !where(x, z)) continue;
+        if (flanked(li, x, z, tx, tz)) covered += weight;
       }
-    }
-    // Sonder les intervalles évite qu'une ligne à deux sommets compte son
-    // milieu comme couvert simplement parce que ses deux bouts le sont.
-    for (const point of samples) {
-      const { tx, tz, weight } = point;
-      total += weight;
-      if (where && !where(point.x, point.z)) continue;
-
-      const reach = gapMax + line.halfWidth + maxHalfWidth;
-      const minX = Math.floor((point.x - reach) / ABSORB_CELL_M);
-      const maxX = Math.floor((point.x + reach) / ABSORB_CELL_M);
-      const minZ = Math.floor((point.z - reach) / ABSORB_CELL_M);
-      const maxZ = Math.floor((point.z + reach) / ABSORB_CELL_M);
-      let hit = false;
-
-      for (let cx = minX; cx <= maxX && !hit; cx++) {
-        for (let cz = minZ; cz <= maxZ && !hit; cz++) {
-          const bucket = cells.get(key(cx, cz));
-          if (!bucket) continue;
-          for (const span of bucket) {
-            if (span.line === li || dropped.has(span.line)) continue;
-            const other = lines[span.line];
-            if (other.works || rankOf(other.profile) >= mine) continue;
-            if ((other.level ?? LEVEL_GROUND) !== level) continue;
-
-            const seen = distanceToSegment(
-              point.x,
-              point.z,
-              span.a.x,
-              span.a.z,
-              span.b.x,
-              span.b.z
-            );
-            if (seen.distance - other.halfWidth - line.halfWidth > gapMax) continue;
-
-            let ox = span.b.x - span.a.x;
-            let oz = span.b.z - span.a.z;
-            const olength = Math.hypot(ox, oz);
-            if (!(olength > 1e-6)) continue;
-            if (Math.abs((ox / olength) * tx + (oz / olength) * tz) < parallelCos) continue;
-
-            hit = true;
-            break;
-          }
-        }
-      }
-
-      if (hit) covered += weight;
     }
 
     if (total > 0 && covered / total >= share) dropped.add(li);

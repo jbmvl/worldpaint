@@ -95,6 +95,7 @@ import { finishGeneration } from '../core/generationSteps.js';
 
 // Les arêtes publiées rattachent bouches et chaînes sans recherche de voisinage.
 import { WORK_NONE, WORK_TUNNEL, LEVEL_GROUND } from './roadWorks.js';
+import { RoadGrid } from './roadGrid.js';
 import { roundCorners } from './ribbonGeometry.js';
 import { findRoundabouts } from './roadRoundabouts.js';
 
@@ -117,6 +118,9 @@ export const GRAFT_SKEW_COS = Math.cos((25 * Math.PI) / 180);
  * en biais la chaussée qu'il touche : une bretelle s'y raccorde à 15 ou 20°.
  */
 export const GRAFT_MERGE_COS = Math.cos((8 * Math.PI) / 180);
+
+/** Jeu de la boîte d'une arête d'accueil, en mètres : l'arrondi ne l'écarte jamais à tort. */
+const GRAFT_SLACK_M = 1e-6;
 
 /** Décalage de cellule : les coordonnées locales sont signées. */
 const CELL_BIAS = 1 << 14;
@@ -168,6 +172,9 @@ export function denseCells(buckets) {
   };
 }
 
+/** Jeu, en m², sur la distance d'une cellule de soudure : l'arrondi ne l'écarte jamais à tort. */
+const WELD_SLACK_M2 = 1e-6;
+
 /**
  * Index de nœuds soudés : deux sommets distants de moins que la tolérance
  * **et au même niveau** sont le même nœud (le premier arrivé impose sa
@@ -205,7 +212,7 @@ class NodeIndex {
   constructor(tolerance = NODE_WELD_M) {
     this.tolerance = tolerance;
     this.cell = Math.max(tolerance, 0.01);
-    this.cells = new Map();
+    this.cells = new RoadGrid();
     this.xs = [];
     this.zs = [];
     /** Niveau de croisement du nœud : un nœud n'en a qu'un. @type {number[]} */
@@ -231,9 +238,13 @@ class NodeIndex {
 
     for (let dx = -1; dx <= 1; dx++) {
       for (let dz = -1; dz <= 1; dz++) {
-        const bucket = this.cells.get(cellKey(cx + dx, cz + dz));
-        if (!bucket) continue;
-        for (const id of bucket) {
+        // Une cellule plus loin que le meilleur nœud trouvé n'a rien à dire.
+        const gapX = dx === 0 ? 0 : dx < 0 ? x - cx * this.cell : (cx + 1) * this.cell - x;
+        const gapZ = dz === 0 ? 0 : dz < 0 ? z - cz * this.cell : (cz + 1) * this.cell - z;
+        if (gapX * gapX + gapZ * gapZ > bestDistance + WELD_SLACK_M2) continue;
+        const { items, next } = this.cells;
+        for (let i = this.cells.first(cx + dx, cz + dz); i >= 0; i = next[i]) {
+          const id = items[i];
           if (this.levels[id] !== level) continue;
           const ex = this.xs[id] - x;
           const ez = this.zs[id] - z;
@@ -252,16 +263,11 @@ class NodeIndex {
 
   /** Un nœud neuf à cette position, sans soudure. */
   create(x, z, level = LEVEL_GROUND) {
-    const cx = Math.floor(x / this.cell);
-    const cz = Math.floor(z / this.cell);
     const id = this.xs.length;
     this.xs.push(x);
     this.zs.push(z);
     this.levels.push(level);
-    const key = cellKey(cx, cz);
-    const bucket = this.cells.get(key);
-    if (bucket) bucket.push(id);
-    else this.cells.set(key, [id]);
+    this.cells.add(Math.floor(x / this.cell), Math.floor(z / this.cell), id);
     return id;
   }
 }
@@ -282,9 +288,11 @@ function direction(ax, az, bx, bz) {
  * tourne le moins. C'est ce qui fait qu'une nationale traverse un croisement
  * sans se couper, et que la petite route qui s'y greffe reste une chaîne à
  * part.
+ *
+ * `reached[nœud] === mark` : le nœud est déjà dans cette chaîne.
  */
-function extendChain(ids, { edges, adjacency, used, nodes, rank, continueCos }) {
-  const visited = new Set(ids);
+function extendChain(ids, { graph, used, reached, mark, nodes, rank, continueCos }) {
+  const { edges } = graph;
 
   for (;;) {
     const head = ids[ids.length - 1];
@@ -292,17 +300,15 @@ function extendChain(ids, { edges, adjacency, used, nodes, rank, continueCos }) 
     const heading = direction(nodes.xs[previous], nodes.zs[previous], nodes.xs[head], nodes.zs[head]);
     if (!heading) break;
 
-    const candidates = adjacency.get(adjacencyKey(head, rank));
-    if (!candidates) break;
-
     let best = -1;
     let bestScore = continueCos;
     let bestNode = -1;
-    for (const index of candidates) {
+    for (let h = graph.firstAt(head); h >= 0; h = graph.next[h]) {
+      const index = h >> 1;
       if (used[index]) continue;
       const edge = edges[index];
+      if (edge.rank !== rank) continue;
       const other = edge.a === head ? edge.b : edge.a;
-      if (other === head) continue;
       const outgoing = direction(nodes.xs[head], nodes.zs[head], nodes.xs[other], nodes.zs[other]);
       if (!outgoing) continue;
       const score = heading.x * outgoing.x + heading.z * outgoing.z;
@@ -318,87 +324,122 @@ function extendChain(ids, { edges, adjacency, used, nodes, rank, continueCos }) 
     ids.push(bestNode);
     // Boucle refermée : le nœud est déjà dans la chaîne, on s'arrête après
     // l'avoir posé pour que l'anneau soit fermé et pas parcouru deux fois.
-    if (visited.has(bestNode)) break;
-    visited.add(bestNode);
+    if (reached[bestNode] === mark) break;
+    reached[bestNode] = mark;
   }
 }
 
-/**
- * Rang numérique d'un profil **et d'une largeur**, attribué à la volée. La
- * largeur en fait partie parce qu'elle est constante sur une chaîne : la
- * chaussée à double sens qui se dédouble en deux sens uniques, plus étroits,
- * s'arrête au nœud où elle se sépare, au lieu de prolonger sa largeur sur
- * celle des deux qui va le plus droit.
- *
- * Les clés du graphe sont des nombres et pas des chaînes : sur cinquante mille
- * sommets, `${profile}|${a}|${b}` coûte cinquante mille chaînes construites puis
- * hachées, soit le tiers du temps de la fusion.
- */
-function profileRank(state, profile, halfWidth) {
-  const key = `${profile}|${halfWidth}`;
-  let rank = state.ranks.get(key);
-  if (rank === undefined) {
-    // Au-delà, deux largeurs partagent un rang : leurs chaînes se recollent, rien ne casse.
-    rank = state.ranks.size % RANK_SLOTS;
-    state.ranks.set(key, rank);
-  }
-  return rank;
-}
-
-/** Rangs distincts qu'une clé peut porter : profils et largeurs d'un jeu de tuiles. */
+/** Rangs distincts : profils et largeurs d'un jeu de tuiles. */
 const RANK_SLOTS = 64;
 
-/** Clé d'adjacence : un nœud, pour un profil donné. */
-function adjacencyKey(node, rank) {
-  return node * RANK_SLOTS + rank;
-}
-
-/** Clé d'une arête entre deux nœuds, pour un profil donné. */
-function edgeKey(a, b, rank) {
-  const low = a < b ? a : b;
-  const high = a < b ? b : a;
-  // Un nœud tient sur 21 bits pour un million de sommets, donc la clé reste un
-  // entier exact bien en deçà de 2^53.
-  return (low * 2097152 + high) * RANK_SLOTS + rank;
-}
-
 /**
- * Ajoute une arête au graphe, en écartant les doublons entre tuiles. Le
- * doublon garde l'ouvrage le plus fort : la même arête livrée deux fois par
- * deux tuiles ne doit pas perdre son pont selon l'ordre de lecture.
+ * Le graphe en construction : ses arêtes, et pour chaque nœud la suite de
+ * celles qui en partent, dans l'ordre où elles sont entrées.
  *
- * `oneway` est le sens de circulation tel que la donnée le porte, compté de
- * `a` vers `b` dans l'ordre où cette arête a été insérée : `1` n'autorise que
- * ce sens-là, `-1` l'autre, `0` les deux. Un doublon qui s'en dédit — deux
- * tuiles pas d'accord sur le même tronçon — retombe sur `0` : mieux vaut ne
- * rien affirmer qu'inventer un sens.
+ * Une demi-arête vaut `2 * arête + (0 côté a, 1 côté b)` ; `next` chaîne celles
+ * d'un même nœud. Un nœud n'en a qu'une poignée : les parcourir répond à la
+ * fois à « quelles arêtes partent d'ici » et à « celle-ci existe-t-elle déjà ».
  */
-function addEdge(state, a, b, profile, halfWidth, works = WORK_NONE, level = LEVEL_GROUND, oneway = 0) {
-  if (a === b) return;
-  const rank = profileRank(state, profile, halfWidth);
-  const key = edgeKey(a, b, rank);
-  const seen = state.seen.get(key);
-  if (seen !== undefined) {
-    const edge = state.edges[seen];
-    if (works > edge.works) edge.works = works;
-    // Un doublon peut être livré à rebours : son sens se compare ramené à `edge.a → edge.b`.
-    const directed = edge.a === a ? oneway : -oneway;
-    if (edge.oneway !== directed) edge.oneway = 0;
-    return;
+class EdgeGraph {
+  /** @param {Map<string, number>} [ranks] Rangs déjà attribués par le graphe dont celui-ci est repris. */
+  constructor(ranks = new Map(), expected = 256) {
+    this.edges = [];
+    this.ranks = ranks;
+    this.next = new Int32Array(expected * 2);
+    this._head = new Int32Array(expected);
+    this._tail = new Int32Array(expected);
+    this._degree = new Int32Array(expected);
   }
 
-  const index = state.edges.length;
-  state.seen.set(key, index);
-  // Le niveau n'entre pas dans la clé : les nœuds sont déjà séparés par niveau
-  // (`NodeIndex`), donc deux arêtes entre les mêmes nœuds sont du même niveau.
-  state.edges.push({ a, b, profile, rank, halfWidth, works, level, oneway });
-  for (const node of [a, b]) {
-    const listKey = adjacencyKey(node, rank);
-    const list = state.adjacency.get(listKey);
-    if (list) list.push(index);
-    else state.adjacency.set(listKey, [index]);
-    state.degree.set(node, (state.degree.get(node) || 0) + 1);
+  /**
+   * Rang numérique d'un profil **et d'une largeur**, attribué à la volée. La
+   * largeur en fait partie parce qu'elle est constante sur une chaîne : la
+   * chaussée à double sens qui se dédouble en deux sens uniques, plus étroits,
+   * s'arrête au nœud où elle se sépare, au lieu de prolonger sa largeur sur
+   * celle des deux qui va le plus droit.
+   */
+  rankOf(profile, halfWidth) {
+    const key = `${profile}|${halfWidth}`;
+    let rank = this.ranks.get(key);
+    if (rank === undefined) {
+      // Au-delà, deux largeurs partagent un rang : leurs chaînes se recollent, rien ne casse.
+      rank = this.ranks.size % RANK_SLOTS;
+      this.ranks.set(key, rank);
+    }
+    return rank;
   }
+
+  /** Nombre d'arêtes qui touchent ce nœud. */
+  degree(node) {
+    return node < this._degree.length ? this._degree[node] : 0;
+  }
+
+  /** Première demi-arête du nœud, ou -1. */
+  firstAt(node) {
+    return node < this._head.length ? this._head[node] - 1 : -1;
+  }
+
+  /** L'arête de ce rang entre deux nœuds, ou `undefined`. */
+  between(a, b, rank) {
+    for (let h = this.firstAt(a); h >= 0; h = this.next[h]) {
+      const edge = this.edges[h >> 1];
+      if (edge.rank === rank && (h & 1 ? edge.a : edge.b) === b) return edge;
+    }
+    return undefined;
+  }
+
+  /**
+   * Ajoute une arête, en écartant les doublons entre tuiles. Le doublon garde
+   * l'ouvrage le plus fort : la même arête livrée deux fois par deux tuiles ne
+   * doit pas perdre son pont selon l'ordre de lecture.
+   *
+   * `edge.oneway` est le sens de circulation tel que la donnée le porte, compté
+   * de `a` vers `b` : `1` n'autorise que ce sens-là, `-1` l'autre, `0` les
+   * deux. Un doublon qui s'en dédit — deux tuiles pas d'accord sur le même
+   * tronçon — retombe sur `0` : mieux vaut ne rien affirmer qu'inventer un sens.
+   *
+   * Le niveau ne distingue pas deux arêtes : les nœuds sont déjà séparés par
+   * niveau (`NodeIndex`), donc deux arêtes entre les mêmes nœuds sont du même.
+   */
+  add(edge) {
+    const { a, b } = edge;
+    if (a === b) return;
+    const seen = this.between(a, b, edge.rank);
+    if (seen) {
+      if (edge.works > seen.works) seen.works = edge.works;
+      // Un doublon peut être livré à rebours : son sens se compare ramené à `seen.a → seen.b`.
+      const directed = seen.a === a ? edge.oneway : -edge.oneway;
+      if (seen.oneway !== directed) seen.oneway = 0;
+      return;
+    }
+    const index = this.edges.length;
+    this.edges.push(edge);
+    if (index * 2 + 2 > this.next.length) this.next = widened(this.next, index * 2 + 2);
+    this._attach(a, index * 2);
+    this._attach(b, index * 2 + 1);
+  }
+
+  _attach(node, half) {
+    if (node >= this._head.length) {
+      for (const name of ['_head', '_tail', '_degree']) this[name] = widened(this[name], node + 1);
+    }
+    this.next[half] = -1;
+    if (this._head[node] === 0) this._head[node] = half + 1;
+    else this.next[this._tail[node] - 1] = half;
+    this._tail[node] = half + 1;
+    this._degree[node]++;
+  }
+
+  /** Un graphe vide de même taille, aux mêmes rangs : pour rebâtir celui-ci. */
+  emptied() {
+    return new EdgeGraph(this.ranks, Math.max(this._head.length, this.edges.length));
+  }
+}
+
+function widened(array, size) {
+  const next = new Int32Array(Math.max(size, array.length * 2));
+  next.set(array);
+  return next;
 }
 
 /**
@@ -409,25 +450,25 @@ function addEdge(state, a, b, profile, halfWidth, works = WORK_NONE, level = LEV
  * Un bout libre posé sur une autre arête du même profil partant du même nœud
  * n'est que cette route une seconde fois.
  *
- * @param {Object} state Graphe construit par `addEdge`.
+ * @param {EdgeGraph} state
  * @param {NodeIndex} nodes
  * @param {number} weld Écart toléré à l'arête recouverte, en mètres.
  * @returns {Object} le graphe, sans ces arêtes.
  */
 function dropClippedSpurs(state, nodes, weld) {
-  const { edges, adjacency, degree } = state;
+  const { edges } = state;
   const drop = new Set();
 
   for (let i = 0; i < edges.length; i++) {
     const edge = edges[i];
-    for (const [tip, root] of [
-      [edge.a, edge.b],
-      [edge.b, edge.a],
-    ]) {
-      if (degree.get(tip) !== 1) continue;
-      for (const j of adjacency.get(adjacencyKey(root, edge.rank)) || []) {
-        if (j === i || drop.has(j)) continue;
+    for (let end = 0; end < 2; end++) {
+      const tip = end === 0 ? edge.a : edge.b;
+      const root = end === 0 ? edge.b : edge.a;
+      if (state.degree(tip) !== 1) continue;
+      for (let h = state.firstAt(root); h >= 0; h = state.next[h]) {
+        const j = h >> 1;
         const other = edges[j];
+        if (j === i || other.rank !== edge.rank || drop.has(j)) continue;
         const far = other.a === root ? other.b : other.a;
         const { distance } = distanceToSegment(
           nodes.xs[tip],
@@ -446,17 +487,9 @@ function dropClippedSpurs(state, nodes, weld) {
   }
   if (drop.size === 0) return state;
 
-  const next = {
-    edges: [],
-    seen: new Map(),
-    adjacency: new Map(),
-    degree: new Map(),
-    ranks: state.ranks,
-  };
+  const next = state.emptied();
   for (let i = 0; i < edges.length; i++) {
-    if (drop.has(i)) continue;
-    const edge = edges[i];
-    addEdge(next, edge.a, edge.b, edge.profile, edge.halfWidth, edge.works, edge.level, edge.oneway);
+    if (!drop.has(i)) next.add(edges[i]);
   }
   return next;
 }
@@ -516,7 +549,7 @@ function dropClippedSpurs(state, nodes, weld) {
  * rencontre pas (`NodeIndex`). Un ouvrage d'art non plus, `layer` ou pas : une
  * culée n'a rien à voir avec la chaussée qu'elle enjambe.
  *
- * @param {Object} state  Graphe construit par `addEdge`.
+ * @param {EdgeGraph} state
  * @param {NodeIndex} nodes
  * @param {Object} [options]
  * @returns {Object} le graphe, arêtes coupées et bouts amenés à leur place.
@@ -526,37 +559,24 @@ function* graftLooseNodes(
   nodes,
   { reach = GRAFT_REACH_M, skewCos = GRAFT_SKEW_COS, mergeCos = GRAFT_MERGE_COS } = {}
 ) {
-  const { edges, degree } = state;
+  const { edges } = state;
   if (!(reach > 0) || edges.length === 0) return state;
 
-  // Les nœuds qui ne sont pas déjà des carrefours, et leurs arêtes.
-  const loose = new Map();
   // Cellule large devant la portée : la question se pose sur presque tous les
   // sommets du graphe (un sommet ordinaire est de degré deux), donc c'est le
   // **remplissage** de la grille qu'il faut tenir, pas la longueur des listes.
   const cell = Math.max(ROAD_INDEX_CELL_M, reach);
-  const grid = new Map();
+  const grid = new RoadGrid(edges.length * 4);
 
   for (let i = 0; i < edges.length; i++) {
     if (i % 128 === 0) yield;
     const edge = edges[i];
-    for (const node of [edge.a, edge.b]) {
-      if ((degree.get(node) || 0) > 2) continue;
-      const list = loose.get(node);
-      if (list) list.push(i);
-      else loose.set(node, [i]);
-    }
     const minX = Math.floor((Math.min(nodes.xs[edge.a], nodes.xs[edge.b]) - reach) / cell);
     const maxX = Math.floor((Math.max(nodes.xs[edge.a], nodes.xs[edge.b]) + reach) / cell);
     const minZ = Math.floor((Math.min(nodes.zs[edge.a], nodes.zs[edge.b]) - reach) / cell);
     const maxZ = Math.floor((Math.max(nodes.zs[edge.a], nodes.zs[edge.b]) + reach) / cell);
     for (let cx = minX; cx <= maxX; cx++) {
-      for (let cz = minZ; cz <= maxZ; cz++) {
-        const key = cellKey(cx, cz);
-        const bucket = grid.get(key);
-        if (bucket) bucket.push(i);
-        else grid.set(key, [i]);
-      }
+      for (let cz = minZ; cz <= maxZ; cz++) grid.add(cx, cz, i);
     }
   }
 
@@ -571,9 +591,14 @@ function* graftLooseNodes(
   // superposés, donc deux carrefours et deux dalles l'une sur l'autre.
   const decided = new Map();
 
-  for (const node of [...loose.keys()].sort((a, b) => a - b)) {
-    yield;
-    const own = loose.get(node);
+  const own = [];
+  for (let node = 0; node < nodes.size; node++) {
+    if (node % 8 === 0) yield;
+    // Un carrefour l'est déjà : seuls les bouts libres et les sommets d'une ligne sont greffés.
+    const degree = state.degree(node);
+    if (degree === 0 || degree > 2) continue;
+    own.length = 0;
+    for (let h = state.firstAt(node); h >= 0; h = state.next[h]) own.push(h >> 1);
     // Un sommet **intérieur** ne se déplace que de la tolérance de soudure :
     // au-delà, ce n'est plus le même point, et le tracé y prendrait un coude.
     // Un bout libre, lui, ne tire rien derrière lui et peut aller jusqu'au bout
@@ -581,13 +606,11 @@ function* graftLooseNodes(
     const span = own.length > 1 ? Math.min(reach, nodes.tolerance) : reach;
     // Un ouvrage d'art ne se greffe pas : la culée d'un pont n'a rien à voir
     // avec la chaussée qu'il enjambe, `layer` ou pas.
-    if (own.some((index) => edges[index].works !== WORK_NONE)) continue;
+    if (edges[own[0]].works !== WORK_NONE || edges[own[own.length - 1]].works !== WORK_NONE) continue;
 
     const x = nodes.xs[node];
     const z = nodes.zs[node];
     const level = nodes.levels[node];
-    const bucket = grid.get(cellKey(Math.floor(x / cell), Math.floor(z / cell)));
-    if (!bucket) continue;
 
     // Les directions sortantes du nœud, calculées à la première question posée :
     // la plupart des sommets n'ont aucune chaussée à portée, et les calculer
@@ -613,8 +636,9 @@ function* graftLooseNodes(
     };
 
     let best = null;
-    for (const index of bucket) {
-      if (own.includes(index)) continue;
+    const within = span + GRAFT_SLACK_M;
+    for (let i = grid.first(Math.floor(x / cell), Math.floor(z / cell)); i >= 0; i = grid.next[i]) {
+      const index = grid.items[i];
       const host = edges[index];
       if (host.a === node || host.b === node) continue;
       if (host.level !== level) continue;
@@ -624,8 +648,10 @@ function* graftLooseNodes(
       const az = nodes.zs[host.a];
       const bx = nodes.xs[host.b];
       const bz = nodes.zs[host.b];
-      // La distance d'abord : elle ne construit rien, et elle écarte presque
-      // tout. L'angle ensuite, sur le seul candidat qui reste.
+      // La boîte de l'arête d'abord : elle ne construit rien, et elle écarte
+      // presque tout. L'angle en dernier, sur le seul candidat qui reste.
+      if (x < Math.min(ax, bx) - within || x > Math.max(ax, bx) + within) continue;
+      if (z < Math.min(az, bz) - within || z > Math.max(az, bz) + within) continue;
       const hit = distanceToSegment(x, z, ax, az, bx, bz);
       if (hit.distance > span) continue;
       if (best && !(hit.distance < best.distance)) continue;
@@ -685,13 +711,7 @@ function* graftLooseNodes(
 
   // Reconstruit d'un bloc : degrés, adjacence et doublons se recalculent tous
   // ensemble, et les rangs de profil déjà attribués sont conservés.
-  const next = {
-    edges: [],
-    seen: new Map(),
-    adjacency: new Map(),
-    degree: new Map(),
-    ranks: state.ranks,
-  };
+  const next = state.emptied();
   const at = (node) => (merged.has(node) ? merged.get(node) : node);
 
   for (let i = 0; i < edges.length; i++) {
@@ -699,17 +719,19 @@ function* graftLooseNodes(
     const edge = edges[i];
     const cuts = splits.get(i);
     if (!cuts) {
-      addEdge(next, at(edge.a), at(edge.b), edge.profile, edge.halfWidth, edge.works, edge.level, edge.oneway);
+      edge.a = at(edge.a);
+      edge.b = at(edge.b);
+      next.add(edge);
       continue;
     }
     // Les morceaux se suivent de `a` vers `b` : le sens de l'arête vaut pour chacun.
     cuts.sort((p, q) => p.t - q.t);
     let from = at(edge.a);
     for (const cut of cuts) {
-      addEdge(next, from, cut.node, edge.profile, edge.halfWidth, edge.works, edge.level, edge.oneway);
+      next.add({ ...edge, a: from, b: cut.node });
       from = cut.node;
     }
-    addEdge(next, from, at(edge.b), edge.profile, edge.halfWidth, edge.works, edge.level, edge.oneway);
+    next.add({ ...edge, a: from, b: at(edge.b) });
   }
 
   return next;
@@ -729,7 +751,7 @@ function* graftLooseNodes(
  * Un croisement à moins de la tolérance de soudure d'un sommet est laissé à la
  * greffe, qui a déjà tranché.
  *
- * @param {Object} state Graphe construit par `addEdge`.
+ * @param {EdgeGraph} state
  * @param {NodeIndex} nodes
  * @param {Object} [options]
  * @returns {Object} le graphe, arêtes coupées à leurs croisements.
@@ -737,7 +759,7 @@ function* graftLooseNodes(
 function* splitCrossings(state, nodes, { skewCos = GRAFT_SKEW_COS, unpaved = null } = {}) {
   const { edges } = state;
   const cell = ROAD_INDEX_CELL_M;
-  const grid = new Map();
+  const grid = new RoadGrid(edges.length * 3);
   for (let i = 0; i < edges.length; i++) {
     if (i % 128 === 0) yield;
     const edge = edges[i];
@@ -747,23 +769,20 @@ function* splitCrossings(state, nodes, { skewCos = GRAFT_SKEW_COS, unpaved = nul
     const minZ = Math.floor(Math.min(nodes.zs[edge.a], nodes.zs[edge.b]) / cell);
     const maxZ = Math.floor(Math.max(nodes.zs[edge.a], nodes.zs[edge.b]) / cell);
     for (let cx = minX; cx <= maxX; cx++) {
-      for (let cz = minZ; cz <= maxZ; cz++) {
-        const key = cellKey(cx, cz);
-        const bucket = grid.get(key);
-        if (bucket) bucket.push(i);
-        else grid.set(key, [i]);
-      }
+      for (let cz = minZ; cz <= maxZ; cz++) grid.add(cx, cz, i);
     }
   }
 
   const weld = nodes.tolerance;
   const found = [];
-  for (const [key, bucket] of grid) {
-    yield;
-    for (let m = 0; m < bucket.length; m++) {
-      const p = edges[bucket[m]];
-      for (let n = m + 1; n < bucket.length; n++) {
-        const q = edges[bucket[n]];
+  let visited = 0;
+  for (const slot of grid.cells()) {
+    if (++visited % 8 === 0) yield;
+    const { cx: cellX, cz: cellZ, first } = grid.cellAt(slot);
+    for (let m = first; m >= 0; m = grid.next[m]) {
+      const p = edges[grid.items[m]];
+      for (let n = grid.next[m]; n >= 0; n = grid.next[n]) {
+        const q = edges[grid.items[n]];
         if (p.level !== q.level) continue;
         if (p.a === q.a || p.a === q.b || p.b === q.a || p.b === q.b) continue;
         const ax = nodes.xs[p.a];
@@ -774,20 +793,22 @@ function* splitCrossings(state, nodes, { skewCos = GRAFT_SKEW_COS, unpaved = nul
         const cz = nodes.zs[q.a];
         const vx = nodes.xs[q.b] - cx;
         const vz = nodes.zs[q.b] - cz;
-        const lengthP = Math.hypot(ux, uz);
-        const lengthQ = Math.hypot(vx, vz);
         const cross = ux * vz - uz * vx;
-        if (!(Math.abs(cross) > lengthP * lengthQ * Math.sqrt(1 - skewCos * skewCos))) continue;
         const s = ((cx - ax) * vz - (cz - az) * vx) / cross;
         const t = ((cx - ax) * uz - (cz - az) * ux) / cross;
+        // Presque aucune paire d'une cellule ne se coupe : les longueurs attendent.
+        if (!(s > 0 && s < 1 && t > 0 && t < 1)) continue;
+        const lengthP = Math.hypot(ux, uz);
+        const lengthQ = Math.hypot(vx, vz);
+        if (!(Math.abs(cross) > lengthP * lengthQ * Math.sqrt(1 - skewCos * skewCos))) continue;
         if (s * lengthP <= weld || (1 - s) * lengthP <= weld) continue;
         if (t * lengthQ <= weld || (1 - t) * lengthQ <= weld) continue;
         const x = ax + ux * s;
         const z = az + uz * s;
         // Une paire partage plusieurs cellules : elle n'est comptée que dans
         // celle qui contient le croisement.
-        if (cellKey(Math.floor(x / cell), Math.floor(z / cell)) !== key) continue;
-        found.push({ p: bucket[m], q: bucket[n], s, t, x, z });
+        if (Math.floor(x / cell) !== cellX || Math.floor(z / cell) !== cellZ) continue;
+        found.push({ p: grid.items[m], q: grid.items[n], s, t, x, z });
       }
     }
   }
@@ -808,22 +829,21 @@ function* splitCrossings(state, nodes, { skewCos = GRAFT_SKEW_COS, unpaved = nul
     cut(q, t, node);
   }
 
-  const next = {
-    edges: [],
-    seen: new Map(),
-    adjacency: new Map(),
-    degree: new Map(),
-    ranks: state.ranks,
-  };
+  const next = state.emptied();
   for (let i = 0; i < edges.length; i++) {
     if (i % 128 === 0) yield;
     const edge = edges[i];
+    const cuts = splits.get(i);
+    if (!cuts) {
+      next.add(edge);
+      continue;
+    }
     let from = edge.a;
-    for (const { node } of (splits.get(i) || []).sort((f, g) => f.t - g.t)) {
-      addEdge(next, from, node, edge.profile, edge.halfWidth, edge.works, edge.level, edge.oneway);
+    for (const { node } of cuts.sort((f, g) => f.t - g.t)) {
+      next.add({ ...edge, a: from, b: node });
       from = node;
     }
-    addEdge(next, from, edge.b, edge.profile, edge.halfWidth, edge.works, edge.level, edge.oneway);
+    next.add({ ...edge, a: from });
   }
   return next;
 }
@@ -1044,35 +1064,33 @@ export const BRANCH_HEADING_M = 8;
  *
  * @returns {Array<{x:number,z:number}>} du nœud vers l'extérieur, nœud compris.
  */
-function branchPath({ edges, adjacency }, nodes, node, first, rank, sight, degreeOf) {
+function branchPath(graph, nodes, node, first, rank, sight, degrees) {
+  const { edges } = graph;
   const points = [{ x: nodes.xs[node], z: nodes.zs[node] }];
   points.edges = new Set();
-  const visited = new Set([node]);
+  const visited = [node];
   let previous = node;
   let current = first;
   let travelled = 0;
 
   for (;;) {
-    const edgeIndex=(adjacency.get(adjacencyKey(previous,rank)) || []).find(index=>{
-      const edge=edges[index];return edge.a===current || edge.b===current;
-    });
-    if (edgeIndex!==undefined) points.edges.add(edges[edgeIndex]);
+    const followed = graph.between(previous, current, rank);
+    if (followed) points.edges.add(followed);
     travelled += Math.hypot(
       nodes.xs[current] - nodes.xs[previous],
       nodes.zs[current] - nodes.zs[previous]
     );
     points.push({ x: nodes.xs[current], z: nodes.zs[current] });
-    points.endDegree = degreeOf(current);
+    points.endDegree = degrees[current];
     if (points.endDegree >= 3) points.junctionEnd = true;
-    if (travelled >= sight || visited.has(current)) break;
-    visited.add(current);
-    if (degreeOf(current) !== 2) break;
+    if (travelled >= sight || visited.includes(current)) break;
+    visited.push(current);
+    if (degrees[current] !== 2) break;
 
-    const candidates = adjacency.get(adjacencyKey(current, rank));
-    if (!candidates) break;
     let next = -1;
-    for (const index of candidates) {
-      const edge = edges[index];
+    for (let h = graph.firstAt(current); h >= 0; h = graph.next[h]) {
+      const edge = edges[h >> 1];
+      if (edge.rank !== rank) continue;
       const other = edge.a === current ? edge.b : edge.a;
       if (other === previous || other === current) continue;
       // Deux continuations possibles : il n'y a plus de branche unique à
@@ -1159,19 +1177,21 @@ function* collectJunctions(
     for (const node of ring.nodes) ringAt.set(node, { ring, key });
   }
 
-  const pavedDegree = new Map();
+  const pavedDegree = new Int32Array(nodes.size);
   let visited = 0;
   for (const edge of edges) {
     if (++visited % 64 === 0) yield;
     if (unpaved?.has(edge.profile)) continue;
-    for (const node of [edge.a, edge.b]) pavedDegree.set(node, (pavedDegree.get(node) || 0) + 1);
+    pavedDegree[edge.a]++;
+    pavedDegree[edge.b]++;
   }
 
   for (const edge of edges) {
     if (++visited % 64 === 0) yield;
     if (unpaved?.has(edge.profile)) continue;
-    for (const node of [edge.a, edge.b]) {
-      const count = pavedDegree.get(node);
+    for (let end = 0; end < 2; end++) {
+      const node = end === 0 ? edge.a : edge.b;
+      const count = pavedDegree[node];
       if (count < 3) continue;
       const onRing = ringAt.get(node);
       if (onRing?.ring.edges.has(edge)) continue;
@@ -1179,7 +1199,7 @@ function* collectJunctions(
       // La branche est arrondie comme la chaîne qu'elle décrit : c'est sur elle
       // que la bouche du carrefour va chercher la chaussée, et les deux doivent
       // parler du même tracé.
-      const rawPath = branchPath(graph, nodes, node, other, edge.rank, sight, (n) => pavedDegree.get(n) || 0);
+      const rawPath = branchPath(graph, nodes, node, other, edge.rank, sight, pavedDegree);
       const { points: path } = roundCorners(rawPath);
       // La corde sur une longueur de rue, et non la première arête : voir
       // `BRANCH_HEADING_M`.
@@ -1296,13 +1316,7 @@ export function* mergeRoadLinesSteps(lines, options = {}) {
   } = options;
 
   const nodes = new NodeIndex(weld);
-  const state = {
-    edges: [],
-    seen: new Map(),
-    adjacency: new Map(),
-    degree: new Map(),
-    ranks: new Map(),
-  };
+  const state = new EdgeGraph();
 
   const unpaved = new Set();
   const endLevel = endLevels(lines, weld);
@@ -1315,10 +1329,14 @@ export function* mergeRoadLinesSteps(lines, options = {}) {
     const level = line.level || LEVEL_GROUND;
     const oneway = line.oneway || 0;
     const last = points.length - 1;
+    let rank = -1;
     let previous = nodes.idFor(points[0].x, points[0].z, endLevel(points[0].x, points[0].z));
     for (let i = 1; i < points.length; i++) {
       const id = nodes.idFor(points[i].x, points[i].z, i === last ? endLevel(points[i].x, points[i].z) : level);
-      addEdge(state, previous, id, line.profile, line.halfWidth, works, level, oneway);
+      if (id !== previous) {
+        if (rank < 0) rank = state.rankOf(line.profile, line.halfWidth);
+        state.add({ a: previous, b: id, profile: line.profile, rank, halfWidth: line.halfWidth, works, level, oneway });
+      }
       previous = id;
     }
   }
@@ -1331,8 +1349,10 @@ export function* mergeRoadLinesSteps(lines, options = {}) {
     skewCos: graftSkewCos,
   });
   const graph = yield* splitCrossings(grafted, nodes, { skewCos: graftSkewCos, unpaved });
-  const { edges, adjacency, degree, seen } = graph;
+  const { edges } = graph;
   const used = new Uint8Array(edges.length);
+  // Dernière chaîne passée par chaque nœud (son rang plus un).
+  const reached = new Int32Array(nodes.size);
   const chains = [];
 
   for (let e = 0; e < edges.length; e++) {
@@ -1341,7 +1361,9 @@ export function* mergeRoadLinesSteps(lines, options = {}) {
     used[e] = 1;
     const edge = edges[e];
     const ids = [edge.a, edge.b];
-    const context = { edges, adjacency, used, nodes, rank: edge.rank, continueCos };
+    const mark = chains.length + 1;
+    reached[edge.a] = reached[edge.b] = mark;
+    const context = { graph, used, reached, mark, nodes, rank: edge.rank, continueCos };
     extendChain(ids, context);
     ids.reverse();
     extendChain(ids, context);
@@ -1359,8 +1381,10 @@ export function* mergeRoadLinesSteps(lines, options = {}) {
     // comme l'ouvrage, c'est une affirmation, et deux avis contraires n'en
     // valent aucun (voir `roadWorks.resampleOneway`).
     const oneway = new Array(ids.length).fill(0);
+    const graphEdges = new Set();
     for (let i = 1; i < ids.length; i++) {
-      const between = edges[seen.get(edgeKey(ids[i - 1], ids[i], edge.rank))];
+      const between = graph.between(ids[i - 1], ids[i], edge.rank);
+      graphEdges.add(between);
       const code = between ? between.works : WORK_NONE;
       if (code > works[i - 1]) works[i - 1] = code;
       if (code > works[i]) works[i] = code;
@@ -1380,7 +1404,7 @@ export function* mergeRoadLinesSteps(lines, options = {}) {
     }
 
     chains.push({
-      graphEdges: new Set(ids.slice(1).map((id, i) => edges[seen.get(edgeKey(ids[i], id, edge.rank))])),
+      graphEdges,
       profile: edge.profile,
       halfWidth: edge.halfWidth,
       works,
@@ -1400,7 +1424,7 @@ export function* mergeRoadLinesSteps(lines, options = {}) {
       // d'essence à chaque reconstruction. `anchorDistances` sait maintenant se
       // rabattre sur le nœud **suivant** quand une tête de chaîne n'a rien
       // derrière elle.
-      anchors: ids.map((id, i) => i > 0 && i < last && (degree.get(id) || 0) !== 2),
+      anchors: ids.map((id, i) => i > 0 && i < last && graph.degree(id) !== 2),
     });
   }
 
@@ -1460,7 +1484,11 @@ function rigidVertices(chain) {
  */
 function smoothChain(chain) {
   const { points, source } = roundCorners(chain.points, { keep: rigidVertices(chain) });
-  const carry = (values) => Array.from(source, (i) => values[i]);
+  const carry = (values) => {
+    const carried = new Array(source.length);
+    for (let i = 0; i < source.length; i++) carried[i] = values[source[i]];
+    return carried;
+  };
   chain.anchors = carry(chain.anchors);
   chain.works = carry(chain.works);
   chain.levels = carry(chain.levels);
