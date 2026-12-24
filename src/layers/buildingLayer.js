@@ -627,25 +627,6 @@ export function wordRowBand(length, floor, storeys, windows, word, marginM) {
   return { bottom: middle - word.heightM / 2, top: middle + word.heightM / 2, width };
 }
 
-/**
- * Pousse un panneau vertical entre deux points au sol, dans un accumulateur.
- * Tout ce qui est vertical dans cette couche passe par ici. Enroulement
- * choisi pour la chiralité du plan (x, z), sinon les faces seraient visibles
- * seulement de l'intérieur du bâtiment.
- *
- * `a` et `b` portent leurs coordonnées au sol en `x` et `y` (l'axe `y` d'un
- * `Vector2` d'empreinte, qui est le `z` de la scène).
- *
- * @param {{positions:number[], normals:number[], colors:number[]}} buffer
- * @param {{x:number, y:number}} a
- * @param {{x:number, y:number}} b
- * @param {number} bottom Cote basse.
- * @param {number} top    Cote haute.
- * @param {number} nx     Normale, composante x.
- * @param {number} nz     Normale, composante z.
- * @param {number[]} low  Couleur du bas.
- * @param {number[]} high Couleur du haut.
- */
 // Les quatre coins d'un pan, le temps de les verser (`pushFacetPan`).
 const CORNERS = new Float64Array(12);
 
@@ -725,6 +706,25 @@ function setPanelColors(low, high) {
   return PANEL;
 }
 
+/**
+ * Pousse un panneau vertical entre deux points au sol, dans un accumulateur.
+ * Tout ce qui est vertical dans cette couche passe par ici. Enroulement
+ * choisi pour la chiralité du plan (x, z), sinon les faces seraient visibles
+ * seulement de l'intérieur du bâtiment.
+ *
+ * `a` et `b` portent leurs coordonnées au sol en `x` et `y` (l'axe `y` d'un
+ * `Vector2` d'empreinte, qui est le `z` de la scène).
+ *
+ * @param {{positions:number[], normals:number[], colors:number[]}} buffer
+ * @param {{x:number, y:number}} a
+ * @param {{x:number, y:number}} b
+ * @param {number} bottom Cote basse.
+ * @param {number} top    Cote haute.
+ * @param {number} nx     Normale, composante x.
+ * @param {number} nz     Normale, composante z.
+ * @param {number[]} low  Couleur du bas.
+ * @param {number[]} high Couleur du haut.
+ */
 export function pushPanel(buffer, a, b, bottom, top, nx, nz, low, high) {
   if (buffer.indices) return pushVerticalPan(buffer, a, b, bottom, bottom, top, top, nx, nz, low, high);
   pushValues(buffer.positions, setPanelPositions(a, b, bottom, bottom, top, top));
