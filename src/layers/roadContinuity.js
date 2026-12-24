@@ -29,18 +29,27 @@ function firstOrigin(frame, chain) {
   return best;
 }
 
+// Un sommet au décimètre et son niveau dans un seul nombre exact : 24 bits par
+// coordonnée (800 km de part et d'autre du repère), 4 pour le niveau.
+const SPAN = 2 ** 24;
+const vertexKey = (x, z, level) =>
+  ((Math.round(x * 10) + SPAN / 2) * SPAN + Math.round(z * 10) + SPAN / 2) * 16 + level + 8;
+
 export class RoadContinuity {
   constructor(frame) {
     this.frame = frame;
-    this.vertices = new Map();
+    this.vertices = new Map(); // profil → sommet → abscisse
   }
 
   resolve(chain) {
-    const key = (p, i) => `${chain.profile}:${chain.levels?.[i] ?? 0}:${Math.round(p.x * 10)}:${Math.round(p.z * 10)}`;
+    let known = this.vertices.get(chain.profile);
+    if (!known) this.vertices.set(chain.profile, (known = new Map()));
+    const keys = new Float64Array(chain.points.length);
+    for (let i = 0; i < keys.length; i++) keys[i] = vertexKey(chain.points[i].x, chain.points[i].z, chain.levels?.[i] ?? 0);
     let match = -1;
     let saved;
     for (let i = 0; i < chain.points.length; i++) {
-      const entry = this.vertices.get(key(chain.points[i], i));
+      const entry = known.get(keys[i]);
       if (entry) { match = i; saved = entry; break; }
     }
     if (!saved) match = firstOrigin(this.frame, chain);
@@ -51,6 +60,7 @@ export class RoadContinuity {
     const against = saved ? dx * saved.dx + dz * saved.dz < 0 : Math.abs(dx) > 1e-3 ? dx < 0 : dz < 0;
     if (against) {
       reverseChain(chain);
+      keys.reverse();
       match = chain.points.length - 1 - match;
     }
     const distance = new Float64Array(chain.points.length);
@@ -63,8 +73,7 @@ export class RoadContinuity {
       distance[i] += offset;
       const a = chain.points[Math.max(0, i - 1)];
       const b = chain.points[Math.min(distance.length - 1, i + 1)];
-      const id = key(chain.points[i], i);
-      if (!this.vertices.has(id)) this.vertices.set(id, { distance: distance[i], anchor, dx: b.x - a.x, dz: b.z - a.z });
+      if (!known.has(keys[i])) known.set(keys[i], { distance: distance[i], anchor, dx: b.x - a.x, dz: b.z - a.z });
     }
     return { distance, anchor };
   }

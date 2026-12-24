@@ -131,14 +131,18 @@ export function* fitParallelRoadWidthsSteps(chains, junctions = [], near = null)
   const contraintes = [];
   const ambigues = new Set();
   const clePaire = (i, j) => Math.min(i, j) * chains.length + Math.max(i, j);
-  const cles = chains.map((chain) => chain.points.map(clePoint));
-  const sommets = cles.map((liste) => new Set(liste));
+  // Écrites à la demande : la plupart des chaînes ne rencontrent personne.
+  const cles = [];
+  const ensembles = [];
+  const clesDe = (i) => (cles[i] ??= chains[i].points.map(clePoint));
+  const sommetsDe = (i) => (ensembles[i] ??= new Set(clesDe(i)));
   const voisins = new Map();
   const raccordes = (i, j) => {
     const cle = clePaire(i, j);
     if (!voisins.has(cle)) {
       const a = chains[i].points, b = chains[j].points;
-      const rencontre = a.some((p, r) => sommets[j].has(cles[i][r]) ||
+      const siennes = clesDe(i), autres = sommetsDe(j);
+      const rencontre = a.some((p, r) => autres.has(siennes[r]) ||
         (r + 1 < a.length && b.some((q, s) => s + 1 < b.length && seCroisent(p, a[r + 1], q, b[s + 1]))));
       voisins.set(cle, rencontre);
     }
@@ -245,7 +249,7 @@ export function* fitParallelRoadWidthsSteps(chains, junctions = [], near = null)
       let largeur = branche.halfWidth;
       for (const i of reduites) {
         if (chains[i].profile !== branche.profile) continue;
-        if (!sommets[i].has(cle)) continue;
+        if (!sommetsDe(i).has(cle)) continue;
         const points = chains[i].points;
         if (points.some((a, r) => r + 1 < points.length &&
           distanceToSegment(p.x, p.z, a.x, a.z, points[r + 1].x, points[r + 1].z).distance < 1e-5)) {
