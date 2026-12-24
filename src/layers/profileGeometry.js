@@ -52,6 +52,35 @@ export function* geometryBoundsSteps(THREE, geometry) {
   geometry.boundingSphere = new THREE.Sphere(center, Math.sqrt(radiusSquared));
 }
 
+/** Normales de sommet, comme `computeVertexNormals` ; sans index, une normale par face. */
+function* accumulateNormals(THREE, positions, index, normals) {
+  const flat = !index;
+  const triangles = flat ? positions.length / 3 : index.length;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const cb = new THREE.Vector3(), ab = new THREE.Vector3();
+  for (let start = 0; start < triangles; start += VALUES_PER_STEP) {
+    const end = Math.min(triangles, start + VALUES_PER_STEP);
+    for (let i = start; i < end; i += 3) {
+      const ai = (flat ? i : index[i]) * 3;
+      const bi = (flat ? i + 1 : index[i + 1]) * 3;
+      const ci = (flat ? i + 2 : index[i + 2]) * 3;
+      a.fromArray(positions, ai); b.fromArray(positions, bi); c.fromArray(positions, ci);
+      cb.subVectors(c, b); ab.subVectors(a, b); cb.cross(ab);
+      normals[ai] += cb.x; normals[ai + 1] += cb.y; normals[ai + 2] += cb.z;
+      normals[bi] += cb.x; normals[bi + 1] += cb.y; normals[bi + 2] += cb.z;
+      normals[ci] += cb.x; normals[ci + 1] += cb.y; normals[ci + 2] += cb.z;
+    }
+    yield;
+  }
+  for (let start = 0; start < normals.length; start += VALUES_PER_STEP) {
+    const end = Math.min(normals.length, start + VALUES_PER_STEP);
+    for (let i = start; i < end; i += 3) {
+      a.fromArray(normals, i).normalize(); a.toArray(normals, i);
+    }
+    yield;
+  }
+}
+
 /** Mêmes triangles, normales et encodages que toColoredGeometry + packColoredGeometry. */
 export function* coloredProfileGeometrySteps(THREE, buffer, { flat = false, packed = false } = {}) {
   if (!buffer.positions.length) return null;
@@ -86,30 +115,7 @@ export function* coloredProfileGeometrySteps(THREE, buffer, { flat = false, pack
     index = new (wide ? Uint32Array : Uint16Array)(buffer.indices.length);
     yield* copyValues(buffer.indices, index);
   }
-  const triangles = flat ? count : index.length;
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-  const cb = new THREE.Vector3(), ab = new THREE.Vector3();
-  for (let start = 0; start < triangles; start += VALUES_PER_STEP) {
-    const end = Math.min(triangles, start + VALUES_PER_STEP);
-    for (let i = start; i < end; i += 3) {
-      const ai = (flat ? i : index[i]) * 3;
-      const bi = (flat ? i + 1 : index[i + 1]) * 3;
-      const ci = (flat ? i + 2 : index[i + 2]) * 3;
-      a.fromArray(positions, ai); b.fromArray(positions, bi); c.fromArray(positions, ci);
-      cb.subVectors(c, b); ab.subVectors(a, b); cb.cross(ab);
-      normals[ai] += cb.x; normals[ai + 1] += cb.y; normals[ai + 2] += cb.z;
-      normals[bi] += cb.x; normals[bi + 1] += cb.y; normals[bi + 2] += cb.z;
-      normals[ci] += cb.x; normals[ci + 1] += cb.y; normals[ci + 2] += cb.z;
-    }
-    yield;
-  }
-  for (let start = 0; start < normals.length; start += VALUES_PER_STEP) {
-    const end = Math.min(normals.length, start + VALUES_PER_STEP);
-    for (let i = start; i < end; i += 3) {
-      a.fromArray(normals, i).normalize(); a.toArray(normals, i);
-    }
-    yield;
-  }
+  yield* accumulateNormals(THREE, positions, index, normals);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   if (packed) {
@@ -149,10 +155,16 @@ export function* ribbonProfileGeometrySteps(THREE, buffer) {
 export function* storedProfileGeometrySteps(THREE, store) {
   const positions = store.positions.data.subarray(0, store.positions.length);
   const indices = store.indices.data.subarray(0, store.indices.length);
-  const geometry = yield* coloredProfileGeometrySteps(THREE, { positions, indices }, { packed: true });
-  if (!geometry) return null;
+  if (!positions.length) return null;
+  const normals = new Float32Array(positions.length);
+  yield* accumulateNormals(THREE, positions, indices, normals);
+  const encoded = new Int8Array(normals.length);
+  yield* encodeValues(normals, encoded, 127, -127);
+  const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(encoded, 3, true));
   geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+  yield* geometryBoundsSteps(THREE, geometry);
   geometry.setAttribute('color', new THREE.BufferAttribute(store.colors.data.subarray(0, store.colors.length), 3, true));
   if (store.marks) geometry.setAttribute(store.markAttribute, new THREE.BufferAttribute(store.marks.data.subarray(0, store.marks.length), 3));
   return releaseAfterUpload(geometry);
