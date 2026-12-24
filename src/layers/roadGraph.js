@@ -1958,20 +1958,35 @@ export class RoadIndex {
     const cz = Math.floor(z / this.cell);
 
     // La boîte de l'arête écarte presque tout sans lire le tracé ; elle est déjà
-    // élargie de la demi-largeur, donc n'écarte jamais à tort. Une arête vue de
-    // plusieurs cellules y est relue : la première à la même distance l'emporte.
+    // élargie de la demi-largeur, donc n'écarte jamais à tort.
+    //
+    // Les cellules se lisent en anneaux, de celle du point vers l'extérieur :
+    // une arête absente des anneaux déjà lus est au-delà de leur bord, marge
+    // d'inscription en plus. Dès que la meilleure est plus près, c'est fini.
     let bestSegment = null, bestIndex = -1, bestRow = -1, bestT = 0, bestDistance = Infinity, room = radius;
     const boxes = this._boxes;
     const bucket = this._entries;
-    for (let ix = cx - span; ix <= cx + span; ix++) {
-      for (let iz = cz - span; iz <= cz + span; iz++) {
+    for (let k = 0; k <= span; k++) {
+      if (k > 0) {
+        const gap = Math.min(
+          x - (cx - k + 1) * this.cell, (cx + k) * this.cell - x,
+          z - (cz - k + 1) * this.cell, (cz + k) * this.cell - z
+        );
+        if (gap + this.margin - BOX_SLACK_M > room) break;
+      }
+      for (let i = 0, count = k > 0 ? 8 * k : 1; i < count; i++) {
+        // Les deux colonnes de bord en entier, puis les deux bouts des autres.
+        const side = 2 * k + 1;
+        const inner = i - 2 * side;
+        const ix = inner < 0 ? (i < side ? cx - k : cx + k) : cx - k + 1 + (inner >> 1);
+        const iz = inner < 0 ? cz - k + (i % side) : inner & 1 ? cz + k : cz - k;
         const slot = this._slot(ix, iz);
         if (slot < 0) continue;
-        for (let i = this._starts[slot], end = this._starts[slot + 1]; i < end; i += 3) {
-          const e = bucket[i + 2] * 4;
+        for (let at = this._starts[slot], end = this._starts[slot + 1]; at < end; at += 3) {
+          const e = bucket[at + 2] * 4;
           if (x < boxes[e] - room || x > boxes[e + 1] + room || z < boxes[e + 2] - room || z > boxes[e + 3] + room) continue;
-          const index = bucket[i];
-          const row = bucket[i + 1];
+          const index = bucket[at];
+          const row = bucket[at + 1];
           const segment = this.segments[index];
           const a = segment.path[row];
           const b = segment.path[row + 1];
@@ -1985,7 +2000,8 @@ export class RoadIndex {
             t = t < 0 ? 0 : t > 1 ? 1 : t;
           }
           const distance = Math.sqrt((x - (ax + dx * t)) ** 2 + (z - (az + dz * t)) ** 2);
-          if (distance > radius || distance >= bestDistance) continue;
+          if (distance > room) continue;
+          if (distance === bestDistance && !this._before(cx - span, cz - span, index, row, bestIndex, bestRow)) continue;
           if (accept && !accept(segment, row, index)) continue;
           bestSegment = segment; bestIndex = index; bestRow = row; bestT = t;
           room = bestDistance = distance;
@@ -2004,6 +2020,24 @@ export class RoadIndex {
       x: a.x + (b.x - a.x) * bestT,
       z: a.z + (b.z - a.z) * bestT,
     };
+  }
+
+  /**
+   * Départage de deux arêtes à la même distance (elles partagent un sommet) :
+   * celle de la première cellule de la fenêtre, colonne par colonne, puis la
+   * première inscrite. La réponse ne dépend pas de l'ordre de lecture.
+   */
+  _before(fromX, fromZ, index, row, otherIndex, otherRow) {
+    if (index === otherIndex && row === otherRow) return false;
+    const first = (from, axis, i, r) => {
+      const { path, halfWidth } = this.segments[i];
+      return Math.max(from, Math.floor((Math.min(path[r][axis], path[r + 1][axis]) - (halfWidth + this.margin)) / this.cell));
+    };
+    const column = first(fromX, 'x', index, row) - first(fromX, 'x', otherIndex, otherRow);
+    if (column !== 0) return column < 0;
+    const line = first(fromZ, 'z', index, row) - first(fromZ, 'z', otherIndex, otherRow);
+    if (line !== 0) return line < 0;
+    return index !== otherIndex ? index < otherIndex : row < otherRow;
   }
 
   /**
