@@ -3,7 +3,7 @@
  * voirie de rue) : ce qu'ils pèsent pendant qu'on les remplit, et une fois en
  * scène.
  *
- * Trois décisions à ne pas défaire :
+ * Cinq décisions à ne pas défaire :
  *
  * - **on accumule dans le format final.** Un million de sommets poussés dans
  *   des tableaux JS coûte huit octets par nombre, puis une copie : c'est ce
@@ -14,6 +14,10 @@
  * - **la copie côté page est rendue après l'envoi au GPU.** Personne ne relit
  *   ces maillages : ni lancer de rayon, ni couche. Un maillage qu'on relit
  *   (le terrain, l'herbe) ne passe pas par `releaseAfterUpload` ;
+ * - **un pan s'écrit déjà indexé** (`pushFacetPan`) : quatre sommets et six
+ *   indices, chaque teinte encodée une fois. Ce qui arrive en triangles bruts
+ *   (toits, kits) est apparié sur place dès le pan suivant (`settleFacets`),
+ *   pour que le tampon ne porte jamais les sommets en double ;
  * - **un tampon se taille sur la construction précédente.** Grandir par
  *   doublement laisse une copie à chaque palier, et le ramasse-miettes ne les
  *   rend pas avant la fin de la reconstruction.
@@ -26,6 +30,8 @@ const COLOR_SCALE = 65535;
 const VERTICES_PER_STEP = 4096;
 // Marge sur la longueur attendue : d'un pas de l'observateur à l'autre, un maillage change peu.
 const HEADROOM = 1.125;
+// Sommets communs à deux triangles, le temps d'une comparaison.
+const SHARED = [0, 0, 0];
 
 /** Tableau typé qui grandit, avec le `push` et le `length` d'un tableau. */
 export class GrowingArray {
@@ -98,15 +104,68 @@ export function pushValues(target, values, count = values.length) {
 
 /**
  * Accumulateur d'un maillage à facettes : positions, normales et couleurs, trois nombres par sommet.
+ * Les triangles bruts se poussent sommet par sommet dans ces trois tableaux ; un pan, par `pushFacetPan`.
  *
- * @param {number} [expected] `positions.length` de la construction précédente.
+ * @param {{positions:number, indices:number}|null} [expected] Longueurs de la construction précédente (`facetBufferSize`).
  */
-export function createFacetBuffer(expected = 0) {
+export function createFacetBuffer(expected = null) {
+  const values = expected?.positions ?? 0;
   return {
-    positions: new GrowingArray(Float32Array, 0, expected),
-    normals: new GrowingArray(Int8Array, NORMAL_SCALE, expected),
-    colors: new GrowingArray(Uint16Array, COLOR_SCALE, expected),
+    positions: new GrowingArray(Float32Array, 0, values),
+    normals: new GrowingArray(Int8Array, NORMAL_SCALE, values),
+    colors: new GrowingArray(Uint16Array, COLOR_SCALE, values),
+    indices: new GrowingArray(Uint32Array, 0, expected?.indices ?? 0),
+    // Premier sommet pas encore indexé : au-delà, des triangles bruts.
+    settled: 0,
   };
+}
+
+/** Ce que `createFacetBuffer` attend pour tailler la construction suivante. */
+export function facetBufferSize(buffer) {
+  return { positions: buffer.positions.length, indices: buffer.indices.length };
+}
+
+function tone(value) {
+  const v = Math.round(value * COLOR_SCALE);
+  return v < 0 ? 0 : v > COLOR_SCALE ? COLOR_SCALE : v;
+}
+
+function axis(value) {
+  const v = Math.round(value * NORMAL_SCALE);
+  return v < -NORMAL_SCALE ? -NORMAL_SCALE : v > NORMAL_SCALE ? NORMAL_SCALE : v;
+}
+
+/**
+ * Pose un pan déjà indexé : les triangles 0-1-2 et 0-3-1 des quatre coins de
+ * `corners` (douze nombres). Les coins 1 et 3 prennent la teinte `high`, les
+ * deux autres `low`.
+ */
+export function pushFacetPan(buffer, corners, nx, ny, nz, low, high) {
+  const { positions, normals, colors, indices } = buffer;
+  if (buffer.settled * 3 < positions.length) settleFacets(buffer);
+  positions.reserve(12);
+  normals.reserve(12);
+  colors.reserve(12);
+  indices.reserve(6);
+  let at = positions.length;
+  const base = at / 3;
+  const p = positions.data, n = normals.data, c = colors.data, index = indices.data;
+  for (let i = 0; i < 12; i++) p[at + i] = corners[i];
+  const x = axis(nx), y = axis(ny), z = axis(nz);
+  const lr = tone(low[0]), lg = tone(low[1]), lb = tone(low[2]);
+  const same = low === high;
+  const hr = same ? lr : tone(high[0]), hg = same ? lg : tone(high[1]), hb = same ? lb : tone(high[2]);
+  for (let v = 0; v < 4; v++, at += 3) {
+    n[at] = x; n[at + 1] = y; n[at + 2] = z;
+    const top = (v & 1) === 1;
+    c[at] = top ? hr : lr; c[at + 1] = top ? hg : lg; c[at + 2] = top ? hb : lb;
+  }
+  positions.length = normals.length = colors.length = at;
+  buffer.settled = base + 4;
+  const i = indices.length;
+  index[i] = base; index[i + 1] = base + 1; index[i + 2] = base + 2;
+  index[i + 3] = base; index[i + 4] = base + 3; index[i + 5] = base + 1;
+  indices.length = i + 6;
 }
 
 /**
@@ -204,23 +263,27 @@ function moveVertex(positions, normals, colors, from, to) {
 }
 
 /**
- * Indexe sur place une liste de triangles : deux triangles consécutifs qui
- * partagent une arête — un pan, posé en deux triangles — gardent quatre
- * sommets au lieu de six. L'ordre des triangles ne change pas.
- *
- * @returns {{count: number, index: Uint16Array|Uint32Array}} Sommets gardés, et l'index.
+ * Indexe sur place les triangles bruts d'un accumulateur : deux triangles
+ * consécutifs qui partagent une arête gardent quatre sommets au lieu de six.
+ * L'ordre des triangles ne change pas. À appeler avant de relever une longueur
+ * qui doit rester vraie une fois l'accumulateur indexé.
  */
-export function indexFacetPairs(positions, normals, colors, vertexCount) {
-  return finishGeneration(indexFacetPairsSteps(positions, normals, colors, vertexCount));
+export function settleFacets(buffer) {
+  finishGeneration(settleFacetsSteps(buffer));
 }
 
-function* indexFacetPairsSteps(positions, normals, colors, vertexCount) {
-  const index = new (vertexCount > 65535 ? Uint32Array : Uint16Array)(vertexCount);
-  const shared = [0, 0, 0];
-  let written = 0;
-  let k = 0;
-  let read = 0;
-  let pause = VERTICES_PER_STEP;
+function* settleFacetsSteps(buffer) {
+  const vertexCount = Math.floor(buffer.positions.length / 3);
+  let written = buffer.settled;
+  let read = written;
+  if (read >= vertexCount) return;
+  buffer.indices.reserve(vertexCount - read);
+  const positions = buffer.positions.data;
+  const normals = buffer.normals.data;
+  const colors = buffer.colors.data;
+  const index = buffer.indices.data;
+  let k = buffer.indices.length;
+  let pause = read + VERTICES_PER_STEP;
   while (read + 2 < vertexCount) {
     if (read >= pause) {
       pause = read + VERTICES_PER_STEP;
@@ -229,11 +292,11 @@ function* indexFacetPairsSteps(positions, normals, colors, vertexCount) {
     let matches = 0;
     if (read + 5 < vertexCount) {
       for (let b = 0; b < 3; b++) {
-        shared[b] = -1;
-        for (let a = 0; a < 3 && shared[b] < 0; a++) {
-          if (sameVertex(positions, normals, colors, read + a, read + 3 + b)) shared[b] = a;
+        SHARED[b] = -1;
+        for (let a = 0; a < 3 && SHARED[b] < 0; a++) {
+          if (sameVertex(positions, normals, colors, read + a, read + 3 + b)) SHARED[b] = a;
         }
-        if (shared[b] >= 0) matches++;
+        if (SHARED[b] >= 0) matches++;
       }
     }
     for (let a = 0; a < 3; a++) {
@@ -246,8 +309,8 @@ function* indexFacetPairsSteps(positions, normals, colors, vertexCount) {
       continue;
     }
     for (let b = 0; b < 3; b++) {
-      if (shared[b] >= 0) {
-        index[k++] = written + shared[b];
+      if (SHARED[b] >= 0) {
+        index[k++] = written + SHARED[b];
       } else {
         moveVertex(positions, normals, colors, read + 3 + b, written + 3);
         index[k++] = written + 3;
@@ -256,7 +319,9 @@ function* indexFacetPairsSteps(positions, normals, colors, vertexCount) {
     written += 4;
     read += 6;
   }
-  return { count: written, index: index.subarray(0, k) };
+  buffer.indices.length = k;
+  buffer.positions.length = buffer.normals.length = buffer.colors.length = written * 3;
+  buffer.settled = written;
 }
 
 /** La géométrie indexée d'un accumulateur de `createFacetBuffer`, sphère englobante calculée. */
@@ -266,15 +331,14 @@ export function facetGeometry(THREE, buffer) {
 
 /** `facetGeometry` par lots. `bounds: false` : l'appelant range par cases, qui ont chacune leur sphère. */
 export function* facetGeometrySteps(THREE, buffer, { bounds = true } = {}) {
-  const positions = buffer.positions.data;
-  const normals = buffer.normals.data;
-  const colors = buffer.colors.data;
-  const { count, index } = yield* indexFacetPairsSteps(positions, normals, colors, buffer.positions.length / 3);
+  yield* settleFacetsSteps(buffer);
+  const { positions, normals, colors, indices } = buffer;
+  const index = indices.data.subarray(0, indices.length);
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions.subarray(0, count * 3), 3));
-  geometry.setAttribute('normal', new THREE.BufferAttribute(normals.subarray(0, count * 3), 3, true));
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors.subarray(0, count * 3), 3, true));
-  geometry.setIndex(new THREE.BufferAttribute(index, 1));
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions.data.subarray(0, positions.length), 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normals.data.subarray(0, normals.length), 3, true));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors.data.subarray(0, colors.length), 3, true));
+  geometry.setIndex(new THREE.BufferAttribute(positions.length / 3 > 65535 ? index : Uint16Array.from(index), 1));
   if (bounds) yield* geometryBoundsSteps(THREE, geometry);
   return releaseAfterUpload(geometry, { bounds });
 }

@@ -50,7 +50,7 @@ import { defaultTheme } from '../themes/default.js';
 import { LabelAtlas, pushLabelQuad, labelFontPxForCellHeight, LABEL_PX_PER_M } from '../materials/labelAtlas.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
 import { NAMED_BUILDINGS } from '../core/namedBuildings.js';
-import { createFacetBuffer, facetGeometrySteps, pushValues } from './facetBuffers.js';
+import { createFacetBuffer, facetBufferSize, facetGeometrySteps, pushFacetPan, pushValues, settleFacets } from './facetBuffers.js';
 import { CellMeshes } from './cellMeshes.js';
 import { ChimneySmoke } from './chimneySmoke.js';
 
@@ -638,6 +638,18 @@ export function wordRowBand(length, floor, storeys, windows, word, marginM) {
  * @param {number[]} low  Couleur du bas.
  * @param {number[]} high Couleur du haut.
  */
+// Les quatre coins d'un pan, le temps de les verser (`pushFacetPan`).
+const CORNERS = new Float64Array(12);
+
+/** Pan vertical entre `a` et `b`, écrit déjà indexé dans un accumulateur à facettes. */
+function pushVerticalPan(buffer, a, b, bottomA, bottomB, topA, topB, nx, nz, low, high) {
+  CORNERS[0] = a.x; CORNERS[1] = bottomA; CORNERS[2] = a.y;
+  CORNERS[3] = b.x; CORNERS[4] = topB; CORNERS[5] = b.y;
+  CORNERS[6] = b.x; CORNERS[7] = bottomB; CORNERS[8] = b.y;
+  CORNERS[9] = a.x; CORNERS[10] = topA; CORNERS[11] = a.y;
+  pushFacetPan(buffer, CORNERS, nx, 0, nz, low, high);
+}
+
 /**
  * Pousse un quadrilatère quelconque (les quatre coins peuvent porter chacun
  * leur propre hauteur), normale déduite du sens de parcours — `pushPanel` ne
@@ -661,6 +673,14 @@ export function pushFacetQuad(buffer, p0, p1, p2, p3, color) {
   nx /= len;
   ny /= len;
   nz /= len;
+  if (buffer.indices) {
+    CORNERS[0] = p2.x; CORNERS[1] = p2.y; CORNERS[2] = p2.z;
+    CORNERS[3] = p0.x; CORNERS[4] = p0.y; CORNERS[5] = p0.z;
+    CORNERS[6] = p1.x; CORNERS[7] = p1.y; CORNERS[8] = p1.z;
+    CORNERS[9] = p3.x; CORNERS[10] = p3.y; CORNERS[11] = p3.z;
+    pushFacetPan(buffer, CORNERS, nx, ny, nz, color, color);
+    return;
+  }
   for (const [a, b, c] of [[p0, p1, p2], [p0, p2, p3]]) {
     for (const p of [a, b, c]) {
       buffer.positions.push(p.x, p.y, p.z);
@@ -698,6 +718,7 @@ function setPanelColors(low, high) {
 }
 
 export function pushPanel(buffer, a, b, bottom, top, nx, nz, low, high) {
+  if (buffer.indices) return pushVerticalPan(buffer, a, b, bottom, bottom, top, top, nx, nz, low, high);
   pushValues(buffer.positions, setPanelPositions(a, b, bottom, bottom, top, top));
   pushValues(buffer.normals, setPanelNormals(nx, nz));
   pushValues(buffer.colors, setPanelColors(low, high));
@@ -755,6 +776,7 @@ export function timberSpan(a, b, nx, nz, base, eaves, minHeight, look, profile, 
  * mur, la normale ne change donc pas.
  */
 export function pushBand(buffer, a, b, bottomA, bottomB, topA, topB, nx, nz, color) {
+  if (buffer.indices) return pushVerticalPan(buffer, a, b, bottomA, bottomB, topA, topB, nx, nz, color, color);
   pushValues(buffer.positions, setPanelPositions(a, b, bottomA, bottomB, topA, topB));
   pushValues(buffer.normals, setPanelNormals(nx, nz));
   pushValues(buffer.colors, setPanelColors(color, color));
@@ -2448,8 +2470,8 @@ export class BuildingLayer {
     const { origin, scale, zoom } = frame;
     const radius = reachedRadius(BUILDING_RADIUS_M, bubble);
 
-    const walls = createFacetBuffer(this._wallValues);
-    const lamps = createFacetBuffer(this._lampValues);
+    const walls = createFacetBuffer(this._wallSize);
+    const lamps = createFacetBuffer(this._lampSize);
     const labels = { positions: [], uvs: [], normals: [], painted: [] };
     const houses = [];
     const garlandFacades = [];
@@ -2682,6 +2704,8 @@ export class BuildingLayer {
         candidate.distance <= Math.min(PANE_RADIUS_M, radius)
           ? { panes: 0, lit: candidate.distance <= Math.min(WINDOW_RADIUS_M, radius) ? lamps : null, budget: Infinity }
           : null;
+      // Rangs de sommets définitifs : ce qui précède est indexé avant d'être mesuré.
+      settleFacets(walls);
       const firstColor = walls.colors.length;
       const landmarkCount = landmarks.length;
       if (
@@ -2702,6 +2726,7 @@ export class BuildingLayer {
         footprints.push({ x: candidate.x, z: candidate.z, ring: candidate.footprint ?? null });
       }
       if (landmarks.length > landmarkCount && FLOODLIT_KINDS.has(landmarks[landmarks.length - 1].kind)) {
+        settleFacets(walls);
         floodlit.push(firstColor, walls.colors.length, landmarks[landmarks.length - 1]);
       }
       if (openings) panes += openings.panes;
@@ -2709,7 +2734,8 @@ export class BuildingLayer {
 
     this.count = built;
     this.paneCount = panes;
-    this.windowCount = lamps.positions.length / 9;
+    settleFacets(lamps);
+    this.windowCount = lamps.indices.length / 3;
     this.houses = houses;
     this.garlandFacades = garlandFacades;
     this._garlands = null;
@@ -2726,6 +2752,7 @@ export class BuildingLayer {
     for (let i = 2; i < floodlit.length; i += 3) floodlit[i] = floodSlots.get(floodlit[i]) ?? 0;
     this.personalities = personalities;
     // Tout est prêt avant le premier échange : murs, fenêtres et enseignes changent à la même image.
+    settleFacets(walls);
     markFloodlit(walls.colors.data, walls.colors.length, floodlit);
     const wallGeometry = walls.positions.length ? yield* facetGeometrySteps(THREE, walls, { bounds: false }) : null;
     const lampGeometry = lamps.positions.length ? yield* facetGeometrySteps(THREE, lamps) : null;
@@ -2734,8 +2761,8 @@ export class BuildingLayer {
     this._applyLabels(labels);
     if (!wallGeometry) return;
 
-    this._wallValues = walls.positions.length;
-    this._lampValues = lamps.positions.length;
+    this._wallSize = facetBufferSize(walls);
+    this._lampSize = facetBufferSize(lamps);
   }
 
   /**
@@ -3184,7 +3211,7 @@ export class BuildingLayer {
           const p = ordered[index];
           walls.positions.push(p.x, wallBottom, p.y);
           walls.normals.push(0, -1, 0);
-          walls.colors.push(...under);
+          walls.colors.push(under[0], under[1], under[2]);
         }
       }
       this._pushKitAt(walls, stiltsKit(box, wallBottom, groundAt, barn), 0, 0, 0);
@@ -3206,13 +3233,13 @@ export class BuildingLayer {
           const p = ordered[index];
           walls.positions.push(p.x, eaves + snowLift, p.y);
           walls.normals.push(0, 1, 0);
-          walls.colors.push(...flatRoofColor);
+          walls.colors.push(flatRoofColor[0], flatRoofColor[1], flatRoofColor[2]);
         }
       }
       const band = flatRoofSnowBand(footprint, eaves, snowLift);
-      walls.positions.push(...band.positions);
-      walls.normals.push(...band.normals);
-      for (let i = 0; i < band.positions.length; i += 3) walls.colors.push(...flatRoofColor);
+      pushValues(walls.positions, band.positions);
+      pushValues(walls.normals, band.normals);
+      for (let i = 0; i < band.positions.length; i += 3) walls.colors.push(flatRoofColor[0], flatRoofColor[1], flatRoofColor[2]);
     } else {
       // Comble : faîtière, croupe ou pyramide, posé sur l'empreinte elle-même
       // (voir `roofGeometry`).
@@ -3220,7 +3247,8 @@ export class BuildingLayer {
       for (let i = 0; i < roof.positions.length; i += 3) {
         walls.positions.push(roof.positions[i], roof.positions[i + 1], roof.positions[i + 2]);
         walls.normals.push(roof.normals[i], roof.normals[i + 1], roof.normals[i + 2]);
-        walls.colors.push(...(i / 3 >= roof.snowFrom ? flatRoofColor : roofSnowColor(roofColor, snowShare, roof.normals[i + 1], roofSnow)));
+        const color = i / 3 >= roof.snowFrom ? flatRoofColor : roofSnowColor(roofColor, snowShare, roof.normals[i + 1], roofSnow);
+        walls.colors.push(color[0], color[1], color[2]);
       }
     }
 
