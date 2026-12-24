@@ -303,6 +303,8 @@ const ALLOWED_MODULE_STATE = {
   // ni thème, ni scène, ni observateur —, elles sont en lecture seule une fois
   // dressées, et leur valeur est la même pour tout le monde.
   'core/region.js': ['anchors'],
+  // Réserve de calcul : les deux moitiés d'une empreinte, remises à neuf avant chaque hachage.
+  'terrain/cutFingerprint.js': ['hashA', 'hashB'],
 };
 
 function sourceFiles(dir, base = dir) {

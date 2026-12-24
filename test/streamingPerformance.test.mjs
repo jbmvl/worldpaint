@@ -1,4 +1,5 @@
 /* Les économies portent sur le travail effectué, jamais sur la sélection. */
+import { KeptRead } from '../src/core/keptRead.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultTheme } from '../src/themes/default.js';
@@ -21,6 +22,7 @@ function compositeur() {
   const layer = name => ({ rebuild: () => { calls.push(name); },
     setPlants() {}, update() {}, sync() {}, invalidate() {}, setRelief() {}, setSeaDistance() {}, setAnimals() {}, setTractors() {}, setTracks() {}, setVerges() {}, paintVerges() {} });
   const composer = Object.assign(Object.create(WorldComposer.prototype), {
+    _keptSettlement: new KeptRead(), _keptRoofs: new KeptRead(), _keptWater: new KeptRead(),
     disposed: false, _refreshing: false, root: {}, theme: defaultTheme, landscape: { region: {} },
     _updateLandscape: () => false, _distributeRegion() {}, _wantedTiles: () => [{ x: 1, y: 2 }],
     vectorTiles: { missing: () => 0, load: async () => null, forEachFeature() {} },
