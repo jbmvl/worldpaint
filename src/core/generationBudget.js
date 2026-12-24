@@ -86,6 +86,10 @@ export class GenerationBudget {
     if (!this.gate?.paused && now - this.start < this.milliseconds) return undefined;
     return this._yield();
   }
+  /** Après une attente hors du fil principal : le budget repart, le navigateur a eu la main. */
+  resume() {
+    this.start = this.now();
+  }
   async _yield() {
     if (this.gate?.paused) {
       await this.gate.wait();
