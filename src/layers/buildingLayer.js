@@ -885,16 +885,19 @@ function facingStreet(ring, roadIndex, reach, masked = null) {
     const mx = (a.x + b.x) / 2;
     const mz = (a.y + b.y) / 2;
     let score = Infinity;
-    roadIndex.nearestWithin(mx, mz, reach + STREET_FACADE_AXIS_SLACK_M, (segment, row) => {
+    const sounding = reach + STREET_FACADE_AXIS_SLACK_M;
+    roadIndex.forEachNear(mx - sounding, mz - sounding, mx + sounding, mz + sounding, (segment, row) => {
       const p = segment.path[row];
       const q = segment.path[row + 1];
-      const hit = distanceToSegment(mx, mz, p.x, p.z, q.x, q.z);
-      const gap = hit.distance - (segment.halfWidth || 0);
-      if (gap > reach || hit.distance < 1e-6) return false;
-      const facing = ((p.x + (q.x - p.x) * hit.t - mx) * nx + (p.z + (q.z - p.z) * hit.t - mz) * nz) / hit.distance;
-      if (facing < STREET_FACADE_MIN_COS) return false;
+      const dx = q.x - p.x, dz = q.z - p.z;
+      const lengthSq = dx * dx + dz * dz;
+      const t = lengthSq > 0 ? Math.max(0, Math.min(1, ((mx - p.x) * dx + (mz - p.z) * dz) / lengthSq)) : 0;
+      const toX = p.x + dx * t - mx, toZ = p.z + dz * t - mz;
+      const distance = Math.hypot(toX, toZ);
+      const gap = distance - (segment.halfWidth || 0);
+      if (gap > reach || distance < 1e-6) return;
+      if ((toX * nx + toZ * nz) / distance < STREET_FACADE_MIN_COS) return;
       score = Math.min(score, streetRank(segment) * STREET_RANK_M + Math.max(0, gap));
-      return false;
     });
     // Deux pans d'angle à la même note : le premier du contour, pas le bruit.
     if (score > bestScore - 1e-3 || score === Infinity) continue;

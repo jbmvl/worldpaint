@@ -762,6 +762,7 @@ export class TerrainBubble {
     if (path >= 0) path = nearestEdge(index.found, count, path);
     const natural = raw;
     const own = this._ownHits?.length >= count ? this._ownHits : (this._ownHits = new Float32Array(Math.max(32, count * 2)));
+    let nearest = -1, nearestOf = null;
     for (let i = 0; i < count; i++) {
       own[i] = NaN;
       const segment = segments[i];
@@ -771,7 +772,9 @@ export class TerrainBubble {
         own[i] = SKIPPED;
         continue;
       }
-      const nearest = nearestEdge(index.found, count, i);
+      // Les arêtes d'un même tronçon se suivent dans le relevé : une seule recherche par tronçon.
+      if (segment !== nearestOf) nearest = nearestEdge(index.found, count, i);
+      nearestOf = segment;
       const row = rows[nearest];
       if (!(fills[row] || fills[Math.min(fills.length - 1, row + 1)])) continue;
       const along = Math.abs(segment.path[rows[i]].distance - segment.path[row].distance);

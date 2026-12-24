@@ -1806,17 +1806,17 @@ export class RoadIndex {
       const a = segment.path[row];
       const b = segment.path[row + 1];
       const limit = segment.halfWidth + reach;
-      if (outsideBox(x, z, a, b, limit)) continue;
-      const dx = b.x - a.x;
-      const dz = b.z - a.z;
+      const ax = a.x, az = a.z;
+      const dx = b.x - ax;
+      const dz = b.z - az;
       const lengthSq = dx * dx + dz * dz;
       let t = 0;
       if (lengthSq > 0) {
-        t = ((x - a.x) * dx + (z - a.z) * dz) / lengthSq;
+        t = ((x - ax) * dx + (z - az) * dz) / lengthSq;
         t = t < 0 ? 0 : t > 1 ? 1 : t;
       }
-      const ex = x - (a.x + dx * t);
-      const ez = z - (a.z + dz * t);
+      const ex = x - (ax + dx * t);
+      const ez = z - (az + dz * t);
       const distance = Math.sqrt(ex * ex + ez * ez);
       if (distance > limit) continue;
       if (count === into.rows.length) growHits(into);
@@ -1906,7 +1906,8 @@ export class RoadIndex {
    * @param {number} radius Portée de la recherche, en mètres.
    * @param {Function} [accept] `(segment, row, index) => boolean`, pour écarter
    *        des arêtes dont on sait qu'elles ne répondent pas à la question —
-   *        la rue qu'on traverse quand on cherche celle qu'on suit.
+   *        la rue qu'on traverse quand on cherche celle qu'on suit. Pure : une
+   *        arête trop loin ne lui est pas soumise.
    * @returns {{segment:Object, index:number, row:number, t:number,
    *           distance:number, x:number, z:number}|null}
    */
@@ -1916,35 +1917,53 @@ export class RoadIndex {
     const cx = Math.floor(x / this.cell);
     const cz = Math.floor(z / this.cell);
 
-    let best = null;
+    // La boîte de l'arête écarte presque tout sans lire le tracé ; elle est déjà
+    // élargie de la demi-largeur, donc n'écarte jamais à tort. Une arête vue de
+    // plusieurs cellules y est relue : la première à la même distance l'emporte.
+    let bestSegment = null, bestIndex = -1, bestRow = -1, bestT = 0, bestDistance = Infinity, room = radius;
+    const boxes = this._boxes;
     const bucket = this._entries;
     for (let ix = cx - span; ix <= cx + span; ix++) {
       for (let iz = cz - span; iz <= cz + span; iz++) {
         const slot = this._slot(ix, iz);
         if (slot < 0) continue;
         for (let i = this._starts[slot], end = this._starts[slot + 1]; i < end; i += 3) {
+          const e = bucket[i + 2] * 4;
+          if (x < boxes[e] - room || x > boxes[e + 1] + room || z < boxes[e + 2] - room || z > boxes[e + 3] + room) continue;
           const index = bucket[i];
           const row = bucket[i + 1];
           const segment = this.segments[index];
-          if (accept && !accept(segment, row, index)) continue;
           const a = segment.path[row];
           const b = segment.path[row + 1];
-          const hit = distanceToSegment(x, z, a.x, a.z, b.x, b.z);
-          if (hit.distance > radius) continue;
-          if (best && hit.distance >= best.distance) continue;
-          best = {
-            segment,
-            index,
-            row,
-            t: hit.t,
-            distance: hit.distance,
-            x: a.x + (b.x - a.x) * hit.t,
-            z: a.z + (b.z - a.z) * hit.t,
-          };
+          const ax = a.x, az = a.z;
+          const dx = b.x - ax;
+          const dz = b.z - az;
+          const lengthSq = dx * dx + dz * dz;
+          let t = 0;
+          if (lengthSq > 0) {
+            t = ((x - ax) * dx + (z - az) * dz) / lengthSq;
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+          }
+          const distance = Math.sqrt((x - (ax + dx * t)) ** 2 + (z - (az + dz * t)) ** 2);
+          if (distance > radius || distance >= bestDistance) continue;
+          if (accept && !accept(segment, row, index)) continue;
+          bestSegment = segment; bestIndex = index; bestRow = row; bestT = t;
+          room = bestDistance = distance;
         }
       }
     }
-    return best;
+    if (!bestSegment) return null;
+    const a = bestSegment.path[bestRow];
+    const b = bestSegment.path[bestRow + 1];
+    return {
+      segment: bestSegment,
+      index: bestIndex,
+      row: bestRow,
+      t: bestT,
+      distance: bestDistance,
+      x: a.x + (b.x - a.x) * bestT,
+      z: a.z + (b.z - a.z) * bestT,
+    };
   }
 
   /**
