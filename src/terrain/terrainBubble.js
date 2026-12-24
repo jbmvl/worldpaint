@@ -242,8 +242,6 @@ export class TerrainBubble {
     // Sa propre suite de numéros : ceux de deux terrassements ne se confondent pas.
     ground._cutGeneration = ground._waterGeneration = ground._roofGeneration = `${++this._groundCount}`;
     Object.defineProperty(ground, 'decorReachMeters', { value: reachM });
-    // Seule une dalle à la maille la plus fine est creusée : c'est elle qui fixe le fond plat.
-    Object.defineProperty(ground, 'cutBenchM', { get: () => cutBenchAt(this.frame ? this.frame.scale / this.segmentsForRing(0) : 0) });
     ground.setRoadCut = (index, areas = null, earthworks = null) => {
       ground.forgetVertices();
       ground._roadCut = index || null;
