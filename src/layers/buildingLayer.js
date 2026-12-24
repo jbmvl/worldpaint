@@ -175,18 +175,19 @@ export const BUILDING_PERSONALITY_RANK = {
 
 /**
  * Trie les points d'intérêt classés et coupe au plafond : par rang d'abord,
+ * les commerces nommés avant les anonymes, dont l'enseigne resterait muette,
  * par distance ensuite (le pendant du tri des empreintes, `BUILDING_MAX_COUNT`).
  *
  * `list` n'est pas modifiée.
  *
- * @param {Array<{kind:string, distance:number}>} list
+ * @param {Array<{kind:string, name?:string|null, distance:number}>} list
  * @param {number} [limit]
  */
 export function sortPersonalities(list, limit = BUILDING_POI_MAX_COUNT) {
   const sorted = list.slice().sort((a, b) => {
     const ra = BUILDING_PERSONALITY_RANK[a.kind] ?? 99;
     const rb = BUILDING_PERSONALITY_RANK[b.kind] ?? 99;
-    return ra === rb ? a.distance - b.distance : ra - rb;
+    return ra - rb || !a.name - !b.name || a.distance - b.distance;
   });
   if (sorted.length > limit) sorted.length = limit;
   return sorted;

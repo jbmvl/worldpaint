@@ -1372,6 +1372,11 @@ test('la personnalité d’un bâtiment suit le point d’intérêt qui tombe de
   assert.equal(buildingPersonalityFor({}), null);
 });
 
+test("à rang égal, un commerce nommé passe devant un anonyme plus proche", () => {
+  const list = [{ kind: 'shop', name: null, distance: 10 }, { kind: 'shop', name: 'Savonnerie', distance: 14 }];
+  assert.equal(sortPersonalities(list)[0].name, 'Savonnerie');
+});
+
 test('le plafond des points d’intérêt tombe sur le lointain, pas sur le clocher', () => {
   const list = [];
   // Deux mille commerces tout près : dans l'ordre d'arrivée, ils mangeaient le
