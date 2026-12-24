@@ -41,7 +41,6 @@ import { SEED_STEPS, SEED_ZOOM, randomAt } from '../core/groundSeed.js';
 import { pointInAreas, nearestNamedPlace } from './settlement.js';
 import { clipPolygonOutsideCorridor } from './roadCorridor.js';
 import { roadStyleFor, hiddenInTown } from './roadNetwork.js';
-import { distanceToSegment } from './roadGraph.js';
 import { Kit } from './furnitureKit.js';
 import { FLOODLIT_KINDS, createFloodlights, installFloodlight, aimFloodlights, setFloodlightNight, markFloodlit } from '../materials/landmarkFloodlight.js';
 import { appendBellGable, appendChurchWindows, castleTowers, appendBattlements, appendRetailSign, stiltsKit, appendTimberFrame, facadeWordBand, facadeWordText, appendFacadeWord, wallStripeSpans } from './buildingCharacterGeometry.js';
@@ -865,17 +864,59 @@ const streetRank = (segment) =>
     : segment.profile === 'lane' ? 1 : 0;
 /** Écart équivalent à un rang de voie : plus que toute portée. */
 const STREET_RANK_M = 1000;
+/** Place d'une arête dans `streetEdges` : ses deux bouts, sa demi-largeur, la note de son rang. */
+const STREET_EDGE_STRIDE = 6;
+
+/** Arêtes de chaussée autour de l'emprise sondée, à plat : réserve réutilisée d'une emprise à l'autre. */
+let streetEdges = new Float64Array(64 * STREET_EDGE_STRIDE);
+let streetEdgeCount = 0;
+
+/** Range dans `streetEdges` les arêtes à moins de `sounding` de la boîte de `ring`. */
+function gatherStreetEdges(ring, roadIndex, sounding) {
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+  for (const p of ring) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minZ) minZ = p.y;
+    if (p.y > maxZ) maxZ = p.y;
+  }
+  minX -= sounding; minZ -= sounding; maxX += sounding; maxZ += sounding;
+  streetEdgeCount = 0;
+  roadIndex.forEachNear(minX, minZ, maxX, maxZ, (segment, row) => {
+    const p = segment.path[row];
+    const q = segment.path[row + 1];
+    const half = segment.halfWidth || 0;
+    if (Math.max(p.x, q.x) + half < minX || Math.min(p.x, q.x) - half > maxX) return;
+    if (Math.max(p.z, q.z) + half < minZ || Math.min(p.z, q.z) - half > maxZ) return;
+    const at = streetEdgeCount++ * STREET_EDGE_STRIDE;
+    if (at >= streetEdges.length) {
+      const larger = new Float64Array(streetEdges.length * 2);
+      larger.set(streetEdges);
+      streetEdges = larger;
+    }
+    streetEdges[at] = p.x;
+    streetEdges[at + 1] = p.z;
+    streetEdges[at + 2] = q.x;
+    streetEdges[at + 3] = q.z;
+    streetEdges[at + 4] = half;
+    streetEdges[at + 5] = streetRank(segment) * STREET_RANK_M;
+  });
+}
 
 /**
  * Le pan qui fait face à la meilleure voie à portée de sa rive — rang, puis
  * écart —, et sa note `rang × STREET_RANK_M + écart` : `{ index: -1, score:
  * Infinity }` si aucun. `masked(x, z)` écarte un pan dont le devant est occupé.
- * Une seule requête d'index par pan : `accept` y fait le tri et refuse tout.
+ * Une seule requête d'index pour toute l'emprise : ses pans se partagent les
+ * mêmes rues, et chacun n'y projette que les arêtes de sa portée.
  */
 function facingStreet(ring, roadIndex, reach, masked = null) {
   let best = -1;
   let bestScore = Infinity;
-  for (let i = 0; i < ring.length; i++) {
+  gatherStreetEdges(ring, roadIndex, reach + STREET_FACADE_AXIS_SLACK_M);
+  const edges = streetEdges;
+  const end = streetEdgeCount * STREET_EDGE_STRIDE;
+  for (let i = 0; i < ring.length && end > 0; i++) {
     const a = ring[i];
     const b = ring[(i + 1) % ring.length];
     const length = Math.hypot(b.x - a.x, b.y - a.y);
@@ -885,20 +926,27 @@ function facingStreet(ring, roadIndex, reach, masked = null) {
     const mx = (a.x + b.x) / 2;
     const mz = (a.y + b.y) / 2;
     let score = Infinity;
-    const sounding = reach + STREET_FACADE_AXIS_SLACK_M;
-    roadIndex.forEachNear(mx - sounding, mz - sounding, mx + sounding, mz + sounding, (segment, row) => {
-      const p = segment.path[row];
-      const q = segment.path[row + 1];
-      const dx = q.x - p.x, dz = q.z - p.z;
+    for (let e = 0; e < end; e += STREET_EDGE_STRIDE) {
+      const px = edges[e], pz = edges[e + 1], qx = edges[e + 2], qz = edges[e + 3], half = edges[e + 4];
+      const rank = edges[e + 5];
+      // Un rang moins bon que la note tenue ne la battra pas, si près soit-il.
+      if (rank >= score || rank >= bestScore) continue;
+      const far = reach + half + 0.01;
+      if ((px < qx ? px : qx) > mx + far || (px > qx ? px : qx) < mx - far) continue;
+      if ((pz < qz ? pz : qz) > mz + far || (pz > qz ? pz : qz) < mz - far) continue;
+      const dx = qx - px, dz = qz - pz;
       const lengthSq = dx * dx + dz * dz;
-      const t = lengthSq > 0 ? Math.max(0, Math.min(1, ((mx - p.x) * dx + (mz - p.z) * dz) / lengthSq)) : 0;
-      const toX = p.x + dx * t - mx, toZ = p.z + dz * t - mz;
+      const t = lengthSq > 0 ? Math.max(0, Math.min(1, ((mx - px) * dx + (mz - pz) * dz) / lengthSq)) : 0;
+      const toX = px + dx * t - mx, toZ = pz + dz * t - mz;
+      // Derrière le pan, ou trop de côté : refusé avant toute racine.
+      const facing = toX * nx + toZ * nz;
+      if (facing <= 0) continue;
       const distance = Math.hypot(toX, toZ);
-      const gap = distance - (segment.halfWidth || 0);
-      if (gap > reach || distance < 1e-6) return;
-      if ((toX * nx + toZ * nz) / distance < STREET_FACADE_MIN_COS) return;
-      score = Math.min(score, streetRank(segment) * STREET_RANK_M + Math.max(0, gap));
-    });
+      const gap = distance - half;
+      if (gap > reach || distance < 1e-6) continue;
+      if (facing / distance < STREET_FACADE_MIN_COS) continue;
+      score = Math.min(score, rank + Math.max(0, gap));
+    }
     // Deux pans d'angle à la même note : le premier du contour, pas le bruit.
     if (score > bestScore - 1e-3 || score === Infinity) continue;
     if (masked?.(mx + nx * FRONTAGE_PROBE_M, mz + nz * FRONTAGE_PROBE_M)) continue;
@@ -956,18 +1004,36 @@ export function frontageBlock(home, candidates, gapOf, free) {
   return finishGeneration(frontageBlockSteps(home, candidates, gapOf, free));
 }
 
+/** Vrai si le contour de `ring` passe à moins de `m` du point ; l'intérieur ne compte pas. */
+function outlineWithin(ring, x, z, m) {
+  for (let i = 0, n = ring.length; i < n; i++) {
+    const a = ring[i];
+    const b = ring[i + 1 < n ? i + 1 : 0];
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const lengthSq = dx * dx + dz * dz;
+    const t = lengthSq > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / lengthSq)) : 0;
+    const gx = x - (a.x + dx * t), gz = z - (a.z + dz * t);
+    if (Math.sqrt(gx * gx + gz * gz) < m) return true;
+  }
+  return false;
+}
+
 function* frontageBlockSteps(home, candidates, gapOf, free) {
   if (!home.footprint) return null;
   const m = ENSEMBLE_GAP_M;
-  const near = (q, ring) => ring.some((a, i) => {
-    const b = ring[(i + 1) % ring.length];
-    return distanceToSegment(q.x, q.z, a.x, a.z, b.x, b.z).distance < m;
-  });
+  // Un sommet de `from` à moins de `m` du contour de `to`.
+  const near = (from, to) => {
+    for (const q of from.footprint) {
+      if (q.x > to.maxX + m || q.x < to.minX - m || q.z > to.maxZ + m || q.z < to.minZ - m) continue;
+      if (outlineWithin(to.footprint, q.x, q.z, m)) return true;
+    }
+    return false;
+  };
   const members = [];
   for (const c of candidates) {
     if (c === home || !c.footprint) continue;
     if (c.minX > home.maxX + m || c.maxX < home.minX - m || c.minZ > home.maxZ + m || c.maxZ < home.minZ - m) continue;
-    if (c.footprint.some((q) => near(q, home.footprint)) || home.footprint.some((q) => near(q, c.footprint))) members.push(c);
+    if (near(c, home) || near(home, c)) members.push(c);
   }
   if (!members.length) return null;
   yield;
