@@ -228,13 +228,18 @@ async function move({ turnFrames = jeu ? 60 : 240, runFrames = jeu ? 3600 : 1500
     } finally { recentering = false; }
   };
   let last = performance.now();
-  for (let i = 0; i < turnFrames + runFrames; i++) {
+  // Avec `?jeu=1`, l'observateur attend la fin d'une relève pour avancer : la
+  // durée d'une relève déplacerait sinon les suivantes, donc leur nombre, et un
+  // moteur plus rapide en paierait davantage au kilomètre.
+  let run = 0;
+  for (let i = 0; run < runFrames; i++) {
+    const held = jeu && recentering;
     if (i < turnFrames) camera.rotation.set(-0.15, (i / turnFrames) * Math.PI * 2, 0, 'YXZ');
-    else { p.x += speed * delta; p.y = groundAt(p.x, p.z) + height; camera.rotation.set(-0.15, -Math.PI / 2, 0, 'YXZ'); }
+    else if (!held) { run++; p.x += speed * delta; p.y = groundAt(p.x, p.z) + height; camera.rotation.set(-0.15, -Math.PI / 2, 0, 'YXZ'); }
     const f = frame(delta, i % RENDER_EVERY === 0);
     drawMs += f.drawMs ?? 0;
     if (i >= turnFrames && f.drawMs) calls.push(renderer.info.render.calls);
-    sinceRecenter += delta * 1000;
+    if (!held) sinceRecenter += delta * 1000;
     if (sinceRecenter > RECENTER_MS && !recentering) { sinceRecenter = 0; recenters++; recenter(); }
     await pause();
     const now = performance.now();

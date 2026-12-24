@@ -256,6 +256,8 @@ async function compare(beforeRoot) {
     ['génération', 'première image (ms)', (s) => s.generation.totalMs],
     ['génération', 'mountAt (ms)', (s) => s.generation.mountAtMs],
     ['génération', 'scène complète (ms)', (s) => s.generation.sceneCompleteMs],
+    ['génération', "images > 50 ms à l'élargissement", (s) => s.generation.elargissementImagesPlusDe50Ms],
+    ['CPU', 'relèves du décor au trajet', (s) => s.scene.relevesFaites],
     ['CPU', 'fil principal occupé par km (ms)', (s) => s.trajet.cpuParKmMs],
     ['CPU', 'mur par km, attentes comprises (ms)', (s) => s.trajet.murParKmMs],
     ['CPU', 'génération par km (ms)', (s) => s.trajet.generationParKmMs],
