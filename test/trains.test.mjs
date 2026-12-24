@@ -102,6 +102,7 @@ function close(actual, expected, eps = 1e-6, message = '') {
 
 test('la voie ferrée publie ses voies recousues, sans les voies de service', async () => {
   const { RailwayLayer, railProfileFor, catenaryWireProfile, RAILWAY_LIFT_M } = await import('../src/layers/railwayLayer.js');
+  const { KeptCut } = await import('../src/terrain/keptCut.js');
   const { tileXToLng, tileYToLat } = await import('../src/core/tileMath.js');
   const zoom = 14;
   const scale = 100;
@@ -126,6 +127,7 @@ test('la voie ferrée publie ses voies recousues, sans les voies de service', as
     theme: (await import('../src/themes/default.js')).defaultTheme,
     railProfile: railProfileFor(),
     wireProfile: catenaryWireProfile(),
+    _cut: new KeptCut(),
     _apply() {},
     _applyCatenary() {},
   });

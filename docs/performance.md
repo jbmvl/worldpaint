@@ -91,6 +91,10 @@ changement de portée) suit ce que l'image laisse libre, entre 8 et 12 ms
 que l'attente. Les étapes publient les maillages à la fin de leur
 couche ; les semis par image attendent la fin de la génération.
 Les couches gardent aussi leur méthode synchrone `rebuild`.
+Le long des voies ferrées, l'entaille des chaussées est gardée d'une relève à
+l'autre (`terrain/keptCut.js`, 16 octets par point, environ 150 ko en gare) :
+elle n'est refaite que si le tracé, le terrain naturel ou le déblai alentour ont
+changé.
 Au montage (`mountAt`), que personne ne regarde encore, la cession rend la main
 aux événements sans attendre l'image suivante (`pauseBetweenTasks`), et les
 tuiles vectorielles se demandent en même temps que le relief.

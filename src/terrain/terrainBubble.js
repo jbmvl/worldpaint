@@ -554,9 +554,9 @@ export class TerrainBubble {
    * plate-formes de chaussée passe par `naturalElevationAtLocal` : le
    * déblai dérive de la plate-forme, pas l'inverse.
    */
-  surfaceElevationAtLocal(x, z, fallback = 0) {
+  surfaceElevationAtLocal(x, z, fallback = 0, kept = null) {
     if (!this.frame) return fallback;
-    return this.cutElevation(x, z, this.rawSurfaceElevationAtLocal(x, z, fallback));
+    return this.cutElevation(x, z, this.rawSurfaceElevationAtLocal(x, z, fallback), kept);
   }
 
   /**
@@ -626,14 +626,28 @@ export class TerrainBubble {
    * @param {number} x Mètres locaux.
    * @param {number} z
    * @param {number} raw Altitude naturelle, en mètres (échelle du MNT).
+   * @param {Object|null} [kept] `KeptCut` ouvert sur un tracé, qui rend l'entaille déjà connue.
    */
-  cutElevation(x, z, raw) {
+  cutElevation(x, z, raw, kept = null) {
     // Le toit pris pour du relief d'abord : c'est la donnée qu'on corrige.
     const ground = this._roofCut ? this._roofCut.elevationAt(x, z, raw) : raw;
     const water = this._waterRelief?.sample(x, z, ground, WATER_AT);
     const level = water ? water.elevation : ground;
+    // Rangée même sous l'eau : le rang d'un point dans son tracé ne dépend pas de la nappe.
+    if (kept) return water?.inWater ? kept.skip(level) : kept.at(x, z, level);
     if (water?.inWater) return level;
     return this._roadCutAt(x, z, level);
+  }
+
+  /** L'entaille des chaussées au point, terrain naturel à `level` (`KeptCut`). */
+  roadCutAt(x, z, level) {
+    return this._roadCutAt(x, z, level);
+  }
+
+  /** Empreinte du déblai publié, ou `null` tant qu'aucune tuile ne l'a demandée ou si la portée a bougé depuis. */
+  get publishedCut() {
+    const cut = this._fingerprint;
+    return cut && cut.disc === this._reachDisc && cut.frame === this.frame ? cut : null;
   }
 
   _naturalAt(x, z, raw) {
