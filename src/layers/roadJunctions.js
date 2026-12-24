@@ -1242,8 +1242,11 @@ export class JunctionAreas {
    * Relit les cotes de chaque sommet sur les plates-formes, une fois cousues et
    * relevées par les ouvrages.
    */
-  updateDecks() {
+  updateDecks() { finishGeneration(this.updateDecksSteps()); }
+
+  *updateDecksSteps() {
     for (const area of this.areas) {
+      yield;
       for (const p of area.vertices) {
         let sum = 0;
         let weight = 0;

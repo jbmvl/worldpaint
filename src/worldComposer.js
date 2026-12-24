@@ -831,13 +831,13 @@ export class WorldComposer {
 
       // 2 bis. Ouvrages d'art — après les chaussées, dont ils habillent les
       //    travées et les têtes de tunnel.
-      this.bridges.rebuild(this.roads.roadSegments, here, { earthworks: this.roads.earthworks, areas: this.roads.junctionAreas, roadIndex: this.roads.elevationIndex });
+      if (!await rebuild(this.bridges, 'ponts', this.roads.roadSegments, here, { earthworks: this.roads.earthworks, areas: this.roads.junctionAreas, roadIndex: this.roads.elevationIndex })) return false;
       this.bubble.materials.setTunnelMouths?.(this.bridges.tunnelMouths ?? []);
 
       if (!await checkpoint()) return false;
 
       // 2 ter. Voie ferrée — lit le terrain corrigé, publie son emprise et les voies des trains.
-      this.railways.rebuild(this.vectorTiles, near, here);
+      if (!await rebuild(this.railways, 'rails', this.vectorTiles, near, here)) return false;
       this.trains.setTracks(this.bubble.frame, this.railways.tracks, here);
 
       if (!await checkpoint()) return false;

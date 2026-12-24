@@ -20,8 +20,11 @@
  *   envoyé au GPU : la taille et l'origine des cases ne changent pas l'image.
  */
 
+import { finishGeneration } from '../core/generationSteps.js';
+
 /** Côté d'une case, en mètres : quelques cases dans le carré d'ombre, quelques dizaines dans la portée du détail. */
 export const MESH_CELL_M = 96;
+const TRIANGLES_PER_STEP = 4096;
 
 /**
  * Range l'index d'une géométrie par case du sol (centre de chaque triangle) et
@@ -31,6 +34,10 @@ export const MESH_CELL_M = 96;
  * @returns {Array<Object>} Géométries de case ; la géométrie reçue ne sert plus.
  */
 export function splitByCells(THREE, geometry, cellM = MESH_CELL_M) {
+  return finishGeneration(splitByCellsSteps(THREE, geometry, cellM));
+}
+
+function* splitByCellsSteps(THREE, geometry, cellM = MESH_CELL_M) {
   const index = geometry.index;
   const positions = geometry.attributes.position.array;
   const source = index.array;
@@ -41,6 +48,7 @@ export function splitByCells(THREE, geometry, cellM = MESH_CELL_M) {
   let lastKey = NaN;
   let slot = 0;
   for (let t = 0; t < triangles; t++) {
+    if (t % TRIANGLES_PER_STEP === TRIANGLES_PER_STEP - 1) yield;
     const a = source[t * 3] * 3;
     const b = source[t * 3 + 1] * 3;
     const c = source[t * 3 + 2] * 3;
@@ -73,6 +81,7 @@ export function splitByCells(THREE, geometry, cellM = MESH_CELL_M) {
   }
   const sorted = new source.constructor(source.length);
   for (let t = 0; t < triangles; t++) {
+    if (t % TRIANGLES_PER_STEP === TRIANGLES_PER_STEP - 1) yield;
     const cell = cells[slots[t]];
     const to = (cell.start + cell.count++) * 3;
     sorted[to] = source[t * 3];
@@ -125,14 +134,20 @@ export class CellMeshes {
 
   /** Remplace les maillages par ceux de `geometry` ; `null` les retire. */
   set(geometry) {
+    finishGeneration(this.setSteps(geometry));
+  }
+
+  /** `set` par lots : les maillages affichés restent en place jusqu'à la dernière étape. */
+  *setSteps(geometry) {
     const { THREE, group } = this;
+    const parts = geometry ? yield* splitByCellsSteps(THREE, geometry) : null;
     for (const mesh of group.children) mesh.geometry.dispose();
     group.clear();
-    if (!geometry) {
+    if (!parts) {
       this.scene.remove(group);
       return;
     }
-    for (const part of splitByCells(THREE, geometry)) {
+    for (const part of parts) {
       const mesh = new THREE.Mesh(part, this.material);
       mesh.name = group.name;
       mesh.matrixAutoUpdate = false;

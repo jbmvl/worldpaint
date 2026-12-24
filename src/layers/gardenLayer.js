@@ -23,7 +23,7 @@ import { srgb } from '../core/color.js';
 import { defaultTheme } from '../themes/default.js';
 import { inCorridor } from './roadCorridor.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
-import { createFacetBuffer, facetGeometry } from './facetBuffers.js';
+import { createFacetBuffer, facetGeometrySteps } from './facetBuffers.js';
 import { createFurnitureMaterial } from './furnitureKit.js';
 
 /** Portée des jardins autour du point de reconstruction, en mètres. */
@@ -343,7 +343,7 @@ export class GardenLayer {
 
     this.count = built;
     this.trees = trees;
-    this._apply(buffer);
+    yield* this._applySteps(buffer);
     return built > 0;
   }
 
@@ -469,7 +469,7 @@ export class GardenLayer {
   }
 
   /** (Ré)alimente le maillage fusionné. */
-  _apply(buffer) {
+  *_applySteps(buffer) {
     const { THREE } = this;
     if (buffer.positions.length === 0) {
       this._clearMesh();
@@ -477,7 +477,7 @@ export class GardenLayer {
     }
 
     this._bufferValues = buffer.positions.length;
-    const geometry = facetGeometry(THREE, buffer);
+    const geometry = yield* facetGeometrySteps(THREE, buffer);
 
     if (this.mesh) {
       this.geometry.dispose();

@@ -1,3 +1,4 @@
+import { BufferAttribute, Sphere, Vector3 } from 'three';
 import { snowOrigin } from '../src/terrain/snowCover.js';
 import { treePrototype as treePrototypeForTest } from '../src/models/treeKit.js';
 import { gradeRoadNetwork } from '../src/layers/roadProfile.js';
@@ -9075,6 +9076,9 @@ function stubWorksTHREE() {
   }
   return {
     DoubleSide: 2,
+    BufferAttribute,
+    Vector3,
+    Sphere,
     BufferGeometry,
     Float32BufferAttribute: class {
       constructor(array, itemSize) {

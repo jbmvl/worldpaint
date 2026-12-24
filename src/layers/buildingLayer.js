@@ -50,7 +50,7 @@ import { defaultTheme } from '../themes/default.js';
 import { LabelAtlas, pushLabelQuad, labelFontPxForCellHeight, LABEL_PX_PER_M } from '../materials/labelAtlas.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
 import { NAMED_BUILDINGS } from '../core/namedBuildings.js';
-import { createFacetBuffer, facetGeometry, pushValues } from './facetBuffers.js';
+import { createFacetBuffer, facetGeometrySteps, pushValues } from './facetBuffers.js';
 import { CellMeshes } from './cellMeshes.js';
 import { ChimneySmoke } from './chimneySmoke.js';
 
@@ -953,6 +953,10 @@ export function frontageScore(footprint, roadIndex, ensemble = []) {
  * @param {(c:Object) => boolean} free Vrai si le bloc n'a pas déjà sa personnalité.
  */
 export function frontageBlock(home, candidates, gapOf, free) {
+  return finishGeneration(frontageBlockSteps(home, candidates, gapOf, free));
+}
+
+function* frontageBlockSteps(home, candidates, gapOf, free) {
   if (!home.footprint) return null;
   const m = ENSEMBLE_GAP_M;
   const near = (q, ring) => ring.some((a, i) => {
@@ -966,12 +970,14 @@ export function frontageBlock(home, candidates, gapOf, free) {
     if (c.footprint.some((q) => near(q, home.footprint)) || home.footprint.some((q) => near(q, c.footprint))) members.push(c);
   }
   if (!members.length) return null;
+  yield;
   const rings = [home, ...members].map((c) => c.footprint);
   const others = (c) => rings.filter((r) => r !== c.footprint);
   let best = null;
   let bestGap = gapOf(home, others(home)) - FRONTAGE_GAIN_M;
   for (const c of members) {
     if (!free(c)) continue;
+    yield;
     const gap = gapOf(c, others(c));
     if (gap < bestGap || (gap === bestGap && best && (c.x - best.x || c.z - best.z) < 0)) {
       bestGap = gap;
@@ -2653,7 +2659,8 @@ export class BuildingLayer {
       const gapOf = (c, ensemble) => frontageScore(c.footprint, this._roadIndex, ensemble);
       for (const [home, p] of [...owners]) {
         if (p.secondary || p.named || !regionalLookFor(p.kind, this.region, this.theme)?.front) continue;
-        const block = frontageBlock(home, candidates, gapOf, (c) => !owners.has(c));
+        yield;
+        const block = yield* frontageBlockSteps(home, candidates, gapOf, (c) => !owners.has(c));
         if (!block) continue;
         owners.delete(home);
         owners.set(block, p);
@@ -2718,17 +2725,17 @@ export class BuildingLayer {
     const floodSlots = aimFloodlights(this.floodlights, landmarks, here);
     for (let i = 2; i < floodlit.length; i += 3) floodlit[i] = floodSlots.get(floodlit[i]) ?? 0;
     this.personalities = personalities;
-    this._applyWindows(lamps);
+    // Tout est prêt avant le premier échange : murs, fenêtres et enseignes changent à la même image.
+    markFloodlit(walls.colors.data, walls.colors.length, floodlit);
+    const wallGeometry = walls.positions.length ? yield* facetGeometrySteps(THREE, walls, { bounds: false }) : null;
+    const lampGeometry = lamps.positions.length ? yield* facetGeometrySteps(THREE, lamps) : null;
+    yield* this.cells.setSteps(wallGeometry);
+    this._applyWindows(lampGeometry);
     this._applyLabels(labels);
-    if (walls.positions.length === 0) {
-      this.cells.set(null);
-      return;
-    }
+    if (!wallGeometry) return;
 
     this._wallValues = walls.positions.length;
     this._lampValues = lamps.positions.length;
-    markFloodlit(walls.colors.data, walls.colors.length, floodlit);
-    this.cells.set(facetGeometry(THREE, walls));
   }
 
   /**
@@ -3586,15 +3593,13 @@ export class BuildingLayer {
   }
 
   /** (Ré)alimente le maillage des fenêtres allumées. */
-  _applyWindows(windows) {
+  _applyWindows(geometry) {
     const { THREE } = this;
 
-    if (windows.positions.length === 0) {
+    if (!geometry) {
       this._clearWindows();
       return;
     }
-
-    const geometry = facetGeometry(THREE, windows);
 
     if (this.windowMesh) {
       this.windowGeometry?.dispose();

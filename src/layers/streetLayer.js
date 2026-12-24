@@ -675,7 +675,7 @@ export class StreetLayer {
     const { THREE } = this;
     const geometry = yield* storedProfileGeometrySteps(THREE, store);
 
-    this.cells.set(geometry);
+    yield* this.cells.setSteps(geometry);
   }
 
   /** Le marquage de la voirie, dans son maillage à lui : ce n'est pas la même matière. */

@@ -2,6 +2,8 @@ import { appendTunnelSeams } from './tunnelSeams.js';
 import { vaultProfile, PORTAL_ARC_STEPS, PORTAL_CLEARANCE_M } from './tunnelGeometry.js';
 export { vaultProfile, PORTAL_ARC_STEPS, PORTAL_CLEARANCE_M } from './tunnelGeometry.js';
 import { ROAD_CUT_BLEND_M } from '../terrain/roadCut.js';
+import { finishGeneration } from '../core/generationSteps.js';
+import { coloredProfileGeometrySteps } from './profileGeometry.js';
 import { TunnelLighting } from './tunnelLighting.js';
 /*
  * bridgeLayer — ce qui porte la chaussée quand le terrain ne la porte plus :
@@ -56,7 +58,6 @@ import {
   appendProfile,
   appendVariableWall,
   createProfileBuffer,
-  toColoredGeometry,
   pathFrames,
 } from './ribbonGeometry.js';
 import { junctionRibbonRuns, junctionSurface, junctionDeckAt } from './roadJunctions.js';
@@ -183,10 +184,12 @@ export class BridgeLayer {
    * @param {{x:number,z:number}} here Position locale de l'observateur.
    * @returns {boolean} vrai si quelque chose a été posé.
    */
-  rebuild(roadSegments, here, { earthworks = null, areas = null, roadIndex = null } = {}) {
+  rebuild(...args) { return finishGeneration(this.rebuildSteps(...args)); }
+
+  *rebuildSteps(roadSegments, here, { earthworks = null, areas = null, roadIndex = null } = {}) {
     if (this.disposed || !this.bubble?.frame) return false;
 
-    const bubble = this.bubble;
+    const { THREE, bubble } = this;
     // Les appuis rejoignent le terrain final, sans barrer le passage creusé.
     this._earthworks = earthworks;
     this._roadIndex = roadIndex;
@@ -200,6 +203,7 @@ export class BridgeLayer {
     const radius = reachedRadius(BRIDGE_RADIUS_M, bubble);
     for (const segment of roadSegments || []) {
       if (!segment?.works || !segment.path || segment.path.length < 2) continue;
+      yield;
       const inReach = (run) =>
         Math.hypot(segment.path[run.from].x - here.x, segment.path[run.from].z - here.z) <= radius ||
         Math.hypot(segment.path[run.to].x - here.x, segment.path[run.to].z - here.z) <= radius ||
@@ -241,9 +245,10 @@ export class BridgeLayer {
 
     for (const area of areas?.areas ?? []) {
       if (!area.supported || Math.hypot(area.x - here.x, area.z - here.z) > radius) continue;
+      yield;
       this._buildJunctionSupport(buffer, area, sampleElevation);
     }
-    this._apply(buffer);
+    this._apply(yield* coloredProfileGeometrySteps(THREE, buffer));
     this.lighting?.rebuild(this.tunnelFixtures);
     return this.counts.spans > 0 || this.counts.portals > 0;
   }
@@ -693,9 +698,8 @@ export class BridgeLayer {
     }
   }
 
-  _apply(buffer) {
+  _apply(geometry) {
     const { THREE } = this;
-    const geometry = toColoredGeometry(THREE, buffer);
 
     if (!geometry) {
       if (this.mesh) {

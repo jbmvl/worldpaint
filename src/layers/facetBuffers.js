@@ -18,9 +18,12 @@
  *   doublement laisse une copie à chaque palier, et le ramasse-miettes ne les
  *   rend pas avant la fin de la reconstruction.
  */
+import { finishGeneration } from '../core/generationSteps.js';
+import { geometryBoundsSteps } from './profileGeometry.js';
 
 const NORMAL_SCALE = 127;
 const COLOR_SCALE = 65535;
+const VERTICES_PER_STEP = 4096;
 // Marge sur la longueur attendue : d'un pas de l'observateur à l'autre, un maillage change peu.
 const HEADROOM = 1.125;
 
@@ -208,12 +211,21 @@ function moveVertex(positions, normals, colors, from, to) {
  * @returns {{count: number, index: Uint16Array|Uint32Array}} Sommets gardés, et l'index.
  */
 export function indexFacetPairs(positions, normals, colors, vertexCount) {
+  return finishGeneration(indexFacetPairsSteps(positions, normals, colors, vertexCount));
+}
+
+function* indexFacetPairsSteps(positions, normals, colors, vertexCount) {
   const index = new (vertexCount > 65535 ? Uint32Array : Uint16Array)(vertexCount);
   const shared = [0, 0, 0];
   let written = 0;
   let k = 0;
   let read = 0;
+  let pause = VERTICES_PER_STEP;
   while (read + 2 < vertexCount) {
+    if (read >= pause) {
+      pause = read + VERTICES_PER_STEP;
+      yield;
+    }
     let matches = 0;
     if (read + 5 < vertexCount) {
       for (let b = 0; b < 3; b++) {
@@ -249,17 +261,22 @@ export function indexFacetPairs(positions, normals, colors, vertexCount) {
 
 /** La géométrie indexée d'un accumulateur de `createFacetBuffer`, sphère englobante calculée. */
 export function facetGeometry(THREE, buffer) {
+  return finishGeneration(facetGeometrySteps(THREE, buffer));
+}
+
+/** `facetGeometry` par lots. `bounds: false` : l'appelant range par cases, qui ont chacune leur sphère. */
+export function* facetGeometrySteps(THREE, buffer, { bounds = true } = {}) {
   const positions = buffer.positions.data;
   const normals = buffer.normals.data;
   const colors = buffer.colors.data;
-  const { count, index } = indexFacetPairs(positions, normals, colors, buffer.positions.length / 3);
+  const { count, index } = yield* indexFacetPairsSteps(positions, normals, colors, buffer.positions.length / 3);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions.subarray(0, count * 3), 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(normals.subarray(0, count * 3), 3, true));
   geometry.setAttribute('color', new THREE.BufferAttribute(colors.subarray(0, count * 3), 3, true));
   geometry.setIndex(new THREE.BufferAttribute(index, 1));
-  geometry.computeBoundingSphere();
-  return releaseAfterUpload(geometry);
+  if (bounds) yield* geometryBoundsSteps(THREE, geometry);
+  return releaseAfterUpload(geometry, { bounds });
 }
 
 /**
@@ -290,8 +307,8 @@ function dropArray() {
 }
 
 /** Rend la copie côté page de chaque tampon une fois celui-ci envoyé au GPU. */
-export function releaseAfterUpload(geometry) {
-  if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+export function releaseAfterUpload(geometry, { bounds = true } = {}) {
+  if (bounds && !geometry.boundingSphere) geometry.computeBoundingSphere();
   for (const attribute of Object.values(geometry.attributes)) attribute.onUpload(dropArray);
   geometry.index?.onUpload(dropArray);
   return geometry;

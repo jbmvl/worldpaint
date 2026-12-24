@@ -1764,7 +1764,7 @@ export class RoadNetwork {
     for (const segment of collected) segment.terrainPlatform = segment.platform.slice();
     this.profileConstraints = yield* smoothRoadProfilesSteps(collected, { crossings });
     yield;
-    areas.updateDecks();
+    yield* areas.updateDecksSteps();
     yield;
     yield* findRoadSupportsSteps(collected, finalElevation, areas);
     // Après les appuis, qui se mesurent sur le sol non remblayé : une portion
