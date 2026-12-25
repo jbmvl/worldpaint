@@ -360,7 +360,9 @@ export function windFarmSites(layer, anchor, { count, startAngle, elevationAt, a
  * si la crête est à un kilomètre ou à dix. Un parc tient sur une maille
  * mondiale, au point haut de la maille, en ligne de deux à quatre machines.
  */
-export function buildWindFarms(layer, context, builtUp, reserves = null) {
+export function buildWindFarms(...args) { return finishGeneration(buildWindFarmsSteps(...args)); }
+
+export function* buildWindFarmsSteps(layer, context, builtUp, reserves = null) {
   const { frame } = layer.bubble;
   const { here, placements } = context;
   const radius = reachedRadius(Math.min(LANDMARK_RADIUS_M, layer.bubble.radiusMeters || LANDMARK_RADIUS_M), layer.bubble);
@@ -374,6 +376,7 @@ export function buildWindFarms(layer, context, builtUp, reserves = null) {
 
   for (const cell of worldCellsAround(frame, here, radius + WIND_FARM_CELL_M, WIND_FARM_CELL_M)) {
     if (randomAt(frame, cell.x, cell.z, 95) > WIND_FARM_SHARE) continue;
+    yield;
     const anchor = windFarmAnchor(layer, cell, builtUp, reserves, elevationAt);
     if (!anchor) continue;
     const count = randomAt(frame, cell.x, cell.z, 96) < 0.5 ? 3 : 4;
@@ -393,7 +396,9 @@ export function buildWindFarms(layer, context, builtUp, reserves = null) {
  * Pylônes, au loin : même rôle d'échelle que les éoliennes, semés un par
  * maille sur les points hauts, à l'écart des machines déjà posées.
  */
-export function buildLandmarks(layer, context, builtUp, reserves = null) {
+export function buildLandmarks(...args) { return finishGeneration(buildLandmarksSteps(...args)); }
+
+export function* buildLandmarksSteps(layer, context, builtUp, reserves = null) {
   const { frame } = layer.bubble;
   const { here, placements } = context;
   const radius = reachedRadius(Math.min(LANDMARK_RADIUS_M, layer.bubble.radiusMeters || LANDMARK_RADIUS_M), layer.bubble);
@@ -407,6 +412,7 @@ export function buildLandmarks(layer, context, builtUp, reserves = null) {
     if (placed >= FURNITURE_LIMITS.landmarks) break;
     const draw = randomAt(frame, x, z, 91);
     if (draw < 0.08 || draw > 0.14) continue;
+    yield;
 
     // Décalage dans la maille : une grille régulière se lit comme une grille.
     const px = x + (randomAt(frame, x, z, 92) - 0.5) * step * 0.8;

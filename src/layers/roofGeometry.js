@@ -199,7 +199,7 @@ function roofPlanes(box, shape, roofs) {
 }
 
 /** Partie d'un polygone convexe où `side` est négatif ou nul. */
-function clipHalfPlane(polygon, side) {
+export function clipHalfPlane(polygon, side) {
   const kept = [];
   for (let i = 0; i < polygon.length; i++) {
     const p = polygon[i];

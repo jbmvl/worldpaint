@@ -1,7 +1,8 @@
 # WorldPaint — démo
 
 Une démo autonome, en three.js pur (pas de framework, pas de build), qui
-monte `createWorld` et pilote une caméra volante à la main. C'est la
+monte `createWorld`, pilote une caméra volante et met toute l'API publique sous
+la main, sur ordinateur comme sur téléphone. C'est la
 démo évoquée par la section « Status » du README principal.
 
 ## Lancer
@@ -48,29 +49,87 @@ dans `index.html` — la démo n'a pas de `node_modules/three` à installer.
   rotor sans reconstruire. `yawDeg: 90, pitchDeg: -1` vérifie l'occultation
   par la colline au premier plan.
 
-## Ce que ça montre
+## Se déplacer
 
-- **Navigation clavier en vol libre** : flèches pour avancer/reculer et se
-  déplacer sur les côtés, <kbd>Espace</kbd>/<kbd>Maj</kbd> pour monter et
-  descendre, <kbd>Alt</kbd> pour accélérer, <kbd>C</kbd> pour faire traverser
-  une bête. Glisser-clic pour regarder autour
-  de soi. Sur mobile, les boutons ▲ et ▼ de la barre d'actions remplacent
-  <kbd>Espace</kbd>/<kbd>Maj</kbd> : ils se maintiennent enfoncés et écrivent
-  dans le même état de déplacement que le clavier.
-- **Téléportation au clic** : un clic simple (sans glisser) sur le sol
-  raycaste contre la bulle de terrain et pose la caméra à cet endroit.
-- **Case « afficher le nom des objets »** : appelle
-  `collectSceneLabels` (`src/inspect/objectLabels.js`) à intervalle régulier
-  et projette chaque étiquette à l'écran.
-- **Case « afficher l'emprise routière »** : peint en rouge translucide la
-  chaussée **plus son accotement** (`CORRIDOR_MARGIN_M`), reconstruite à partir
-  des tronçons que `RoadNetwork` publie. C'est la frontière que `roadCorridor`
-  fait respecter aux haies, clôtures, jardins et cultures : un élément de
-  décor posé *sur* la nappe est un défaut d'emprise, un élément posé au ras du
-  bord est à sa place.
-- **Case « afficher le réseau routier compris »** : trace, en traits colorés,
-  ce que le moteur **comprend** du réseau — à distinguer de la case
-  précédente, qui montre ce que la chaussée **occupe**. Neuf familles, rendues
+| | Clavier et souris | Doigt |
+| --- | --- | --- |
+| Avancer, se décaler | flèches | manche, en bas à gauche |
+| Monter, descendre | <kbd>Espace</kbd>, <kbd>Maj</kbd> | boutons à droite, maintenus |
+| Accélérer | <kbd>Alt</kbd> | vitesse de vol, onglet Lieu |
+| Regarder autour | glisser | glisser |
+| Se poser quelque part | clic au sol | toucher le sol |
+
+Raccourcis : <kbd>R</kbd> suivre la route, <kbd>F</kbd> feu d'artifice,
+<kbd>C</kbd> animal, <kbd>H</kbd> hirondelles, <kbd>E</kbd> étourneaux,
+<kbd>P</kbd> spectateurs, <kbd>I</kbd> masquer l'interface, <kbd>Échap</kbd>
+fermer la carte ou le panneau, ou retrouver l'interface masquée.
+
+**La recherche** géocode le texte tapé et déplace la bulle (`setCenter` +
+`refresh`) sur le résultat.
+
+**La carte** est une seule carte de deux tailles (`demo/map.js`). Dans le coin,
+elle suit la caméra ; un clic l'agrandit, et elle se glisse et se zoome alors du
+quartier au monde entier. Toucher un point y mène : tout de suite s'il est dans
+la bulle montée, en déplaçant la bulle sinon.
+
+Le fond (`demo/mapBackdrop.js`) est pâle et presque sans couleur, dessiné à
+partir des mêmes tuiles vectorielles que le décor. Dans le coin il ne lit que
+celles que le moteur a déjà en mémoire ; seule la carte agrandie en charge
+d'autres. Par-dessus viennent les routes montées par le moteur, en trait foncé,
+le regard, et un émoji par **repère** : bâtiments à personnalité, mobilier
+remarquable, bêtes. Le critère est la rareté, pas l'importance : on s'oriente
+sur ce qui ne se répète pas. Un seul émoji par case d'écran, le premier arrivé
+gagnant.
+
+## Les onglets
+
+- **Lieu** — des lieux tout prêts, les coordonnées et un lien vers la vue
+  courante à copier, Street View sur la même position, la vitesse de vol, et
+  « Suivre la route » (`demo/ride.js`) : la caméra roule sur sa voie en ne
+  posant au moteur que `roadSnapAt`, `roadLaneAt` et `roadPositionAt`.
+- **Ciel** — temps prêts à l'emploi et curseurs qui les composent, heure, date
+  et défilement, brouillard, nuit américaine, jour assombri, teintes imposées.
+  C'est la démo qui décide du temps qu'il fait : `src/` ne connaît aucun service
+  météo, et une application passerait le même objet à `updateSky` depuis un
+  relevé ou une simulation. « Sol mouillé » suit l'averse tant qu'on n'y touche
+  pas, puis se détache.
+- **Action** — ce qui n'est pas une fonction du lieu mais un **événement**,
+  déclenché par l'application (`demo/events.js`) : feu d'artifice, traversée
+  d'un animal (`crossFauna`), hirondelles et étourneaux, spectateurs au bord de
+  la route, fontaines posées.
+- **Décor** — la saison, le thème, la **région naturelle** et l'**afficheur**.
+  Forcer la région (`world.setRegion`) garde le terrain, les routes et les
+  parcelles et change tout le reste : c'est ainsi qu'on juge un pays, là où se
+  téléporter changerait aussi le tracé et la pente. L'afficheur
+  (`world.setRegionWord`) ne remplace qu'un mot du vocabulaire fermé
+  (`src/core/regionInterpretation.js`). Un mot de terrain ne peint que le sol
+  que la carte ne décrit pas ; un mot marqué ⚠ est `unsupported` et montre le
+  repli du moteur.
+- **Autour** — ce que le moteur sait dire des environs (`demo/around.js`) : la
+  chaussée sous les pieds, monuments, volcans, terrasses, vitrines, fontaines.
+  Chaque ligne y mène.
+- **Rendu** — le coût (bâti détaillé, rayon des objets, ombres, portée, relief
+  lointain), les données lues, l'exposition et la saturation.
+- **Outils** — les calques de mise au point ci-dessous, la suspension de la
+  construction, les mesures de performance.
+
+Sur téléphone debout, les onglets passent en bas et le panneau devient un tiroir
+dont la poignée règle la hauteur ; couché, ils restent sur le côté.
+
+## Les calques de mise au point
+
+- **Nom des objets** : `collectSceneLabels` (`src/inspect/objectLabels.js`),
+  projeté à l'écran.
+- **Emprise routière** : en rouge translucide, la chaussée **plus son
+  accotement** (`CORRIDOR_MARGIN_M`). C'est la frontière que `roadCorridor` fait
+  respecter aux haies, clôtures, jardins et cultures : un élément de décor posé
+  *sur* la nappe est un défaut d'emprise, au ras du bord il est à sa place.
+- **Maille du terrain** : les facettes du sol.
+- **Effacer les arbres devant** : ce que fait le moteur quand un feuillage
+  s'interpose entre la caméra et son sujet.
+- **Réseau routier compris** : trace, en traits colorés,
+  ce que le moteur **comprend** du réseau — à distinguer de
+  l'emprise, qui montre ce que la chaussée **occupe**. Neuf familles, rendues
   par `collectRoadDebug` (`src/inspect/roadDebug.js`, pur — la géométrie de
   lignes se monte dans la démo) : l'axe de chaque tronçon *teinté par niveau de
   croisement*, ses deux rives, les nœuds d'ancrage, le cercle des carrefours
@@ -93,7 +152,7 @@ dans `index.html` — la démo n'a pas de `node_modules/three` à installer.
 
   Le **marquage**, lui, n'a pas de calque de mise au point : il est visible tel
   quel, en géométrie blanche sur la chaussée (`roadMarkings`). Il se lit avec
-  cette case : les lignes de rive et l'axe s'arrêtent pile sur le contour vert
+  ce calque : les lignes de rive et l'axe s'arrêtent pile sur le contour vert
   d'un carrefour, et une **ligne d'effet** en travers d'une bouche dit que
   cette branche-là cède le passage — parce qu'une autre branche du même
   carrefour est plus large. Le panneau de cédez-le-passage se dresse au même
@@ -101,85 +160,13 @@ dans `index.html` — la démo n'a pas de `node_modules/three` à installer.
   identiques n'a ni ligne d'effet ni panneau, ce qui est le bon résultat. Une
   **traversée piétonne** se peint là où un trottoir arrive des deux côtés
   d'une bouche, et nulle part ailleurs.
-- **Panneau « Faune »** : déclenche la traversée d'une bête devant la caméra
-  (<kbd>C</kbd>, ou le bouton). C'est le seul geste du moteur qui ne soit pas
-  une fonction du lieu : `world.crossFauna({ kind, at, forward, distanceM })`
-  joue un **événement** — l'espèce et l'instant sont choisis par l'application,
-  la bête n'est pas posée dans le monde et un second passage ne la retrouvera
-  pas. Elle débouche alternativement d'un côté puis de l'autre du champ de
-  vision, court, et s'arrête de l'autre côté. C'est la brique d'un événement
-  aléatoire de jeu, montée ici sur un bouton pour qu'on puisse la regarder.
-- **Champ de recherche** : géocode le texte tapé via Nominatim
-  (OpenStreetMap) et déplace la bulle (`setCenter` + `refresh`) sur le
-  résultat.
-- **Mode afficheur** : impose un seul mot du vocabulaire fermé de région
-  (`src/core/regionInterpretation.js`, intitulés français dans
-  `src/inspect/showcase.js`) à la région en vigueur — celle du lieu, ou celle
-  du sélecteur de région — et reconstruit le vrai monde sur place
-  (`world.setRegionWord`). Même relief, mêmes tuiles, mêmes couches : seul ce
-  mot change. Un mot de terrain ne peint que le sol que la carte ne décrit
-  pas ; il ne plante pas de forêt là où le vectoriel n'en a pas. Un mot
-  marqué ⚠ est `unsupported` : l'afficheur montre le repli du moteur.
-- **Sélecteur de région naturelle** : force le pays du décor
-  (`world.setRegion`) au lieu de le lire à l'ancre la plus proche de la position
-  courante. C'est ce qui permet de juger le travail : **même terrain, mêmes
-  routes, mêmes parcelles, même relief, tout le reste changé**. Se téléporter
-  d'un Anjou à une Alpujarra change aussi le tracé, le bâti et la pente, et on
-  ne sait plus ce qui vient du pays. La liste est celle que le moteur connaît
-  (`REGIONS`) ; « Automatique » rend la main à la géographie. La région en cours
-  s'affiche à côté des coordonnées, suivie de sa matrice de paysage.
-- **Panneau météo et heure** : sept temps prêts à l'emploi (grand beau,
-  ordinaire, couvert, pluie, orage, neige, brume) et les curseurs qui les
-  composent — couverture nuageuse, densité, précipitation et son type, vent,
-  brume, sol mouillé. Un curseur d'heure du jour double l'horloge réelle,
-  parce que la moitié de la lecture d'un éclairage est l'inclinaison du soleil
-  et qu'attendre le coucher n'est pas une méthode de vérification.
-
-  C'est **la démo** qui décide du temps qu'il fait, pas le moteur : `src/` ne
-  fait aucune requête réseau et ne connaît aucun service météo. Une application
-  réelle brancherait ici un relevé (Open-Meteo, gratuit et sans clé, fait
-  l'affaire) ou une simulation, et passerait le même objet à `updateSky`. Ce
-  sont des curseurs ici parce qu'on veut passer de l'orage au grand beau en une
-  seconde pour regarder ce que ça change.
-
-  Le curseur « sol mouillé » suit l'averse tant qu'on n'y touche pas, puis se
-  détache — c'est ce qui permet de regarder une chaussée trempée sans avoir la
-  pluie devant les yeux, et de simuler un sol qui sèche après l'averse.
-- **Mini-carte** (bas droite, façon Street View) : toujours centrée sur la
-  caméra, nord en haut, elle trace le réseau routier local à partir de
-  `world.composer.roads.roadSegments` (la même donnée que l'emprise
-  ci-dessus) et affiche un cône indiquant la direction du regard. Un clic
-  dessus l'ouvre en grand : la carte plein écran affiche un rayon bien plus
-  large, se glisse librement (le centre affiché se décale, indépendamment de
-  la caméra) et téléporte au clic, comme le clic simple sur la scène 3D.
-
-  Les deux cartes portent un émoji par **repère** : les bâtiments à
-  personnalité (église, mosquée, hôpital, boulangerie, commerce —
-  `BuildingLayer.personalities`) et le mobilier remarquable lu directement
-  dans les matrices d'instance de `FurnitureLayer` — château, tour, monument,
-  phare, moulin à vent et à eau, château d'eau, éolienne, antenne, cheminée
-  d'usine, grande roue, stade, silo, grange, serre, fontaine, lavoir,
-  cimetière, abribus. Le critère est la **rareté**, pas l'importance : on
-  s'oriente sur ce qui ne se répète pas, et marquer les lampadaires noierait
-  la carte. Un seul émoji par case d'écran, le premier arrivé gagnant, sinon
-  un bourg entier se recouvre en bouillie.
-- **Barre d'actions rapides** (▲ / ▼ / ⛅ / 🧭) : monter et descendre au doigt,
-  le temps prêt à l'emploi suivant sans ouvrir le panneau météo, et Google
-  Street View sur la position et le cap courants (un service tiers, composé
-  côté démo — le moteur n'interroge jamais Google).
-- **Mobile** : la recherche, la mini-carte (réduite) et la barre d'actions
-  restent seules visibles ; le reste des réglages se replie derrière le
-  bouton ⚙️. Le panneau ouvert descend jusqu'au bas de l'écran et défile —
-  les hauteurs sont en `dvh` et non en `vh`, sans quoi son bas resterait
-  inatteignable tant que la barre d'adresse est déployée. Les barres fixes se
-  tiennent à l'écart de l'encoche et de la barre gestuelle
-  (`env(safe-area-inset-*)`, avec `viewport-fit=cover`).
 
 ## Sources de données
 
-- **Relief** : tuiles Terrarium (AWS Open Data), comme le reste du moteur —
-  aucune configuration nécessaire.
-- **Vectoriel** (routes, bâti, occupation du sol) : le TileJSON public
+- **Relief** : tuiles [Mapterhorn](https://mapterhorn.com/) par défaut, Terrarium
+  (AWS Open Data) au choix dans l'onglet Rendu — ni l'un ni l'autre ne demande
+  de clé.
+- **Vectoriel** (routes, bâti, occupation du sol, fond de la carte) : le TileJSON public
   d'[OpenFreeMap](https://openfreemap.org/), lu au démarrage plutôt que codé
   en dur, pour ne pas dépendre d'un gabarit d'URL qui peut changer. En cas
   d'échec (réseau, service indisponible), la démo continue avec le relief nu

@@ -32,7 +32,7 @@ import { finishGeneration } from '../core/generationSteps.js';
 import { plantedTree, seafrontPalms, SEAFRONT_PALM_M } from './plantedTrees.js';
 import { nearSea, seaRingsIn } from './coast.js';
 import { buildGapTrees } from './furniture/gapTrees.js';
-import { collectWaterwayCanes, placeCaneClumps } from './furniture/caneBrakes.js';
+import { collectWaterwayCanesSteps, placeCaneClumps } from './furniture/caneBrakes.js';
 import { placeRoadsideWild } from './furniture/roadsideWild.js';
 import { defaultTheme } from '../themes/default.js';
 import { stoneTintFor } from '../core/regionInterpretation.js';
@@ -112,8 +112,8 @@ import { buildChristmasGarlands, syncGarlandGlow } from './furniture/christmasGa
 import {
   buildVillageLandmarks,
   buildRocksSteps,
-  buildWindFarms,
-  buildLandmarks,
+  buildWindFarmsSteps,
+  buildLandmarksSteps,
   buildPeakLandmarks,
   collectProtectedAreas,
   buildCoastalLandmarks,
@@ -134,7 +134,7 @@ import {
 } from './furniture/pointsOfInterest.js';
 import { buildDomesticFauna } from './furniture/domesticFauna.js';
 import { buildGardenSnowmen } from './furniture/winterFurniture.js';
-import { buildFlamingoColonies, buildOpenPastureFauna } from './furniture/parcelFauna.js';
+import { buildFlamingoColonies, buildOpenPastureFaunaSteps } from './furniture/parcelFauna.js';
 import { drawVisibleBlocks, drawVisibleInstances, setBlocksInOrder, setInstanceBlocks } from './visibleBlocks.js';
 
 /** Pièces que le shader déplace (rotor, vent, grain du sol) : tirées entières, leur volume n'est pas celui de la géométrie. */
@@ -551,6 +551,7 @@ export class FurnitureLayer {
    *        (`this.buildings.houses`) — seul endroit où une maison, sa forme
    *        et sa position existent ensemble, nécessaire pour poser un animal
    *        domestique devant elle.
+   * @param {Array} [options.surveyed] Édifices relevés (`buildings.surveyedSites`).
    * @returns {boolean} vrai si quelque chose a été posé.
    */
   rebuild(...args) { return finishGeneration(this.rebuildSteps(...args)); }
@@ -566,7 +567,7 @@ export class FurnitureLayer {
     fabric = null,
     railIndex = null,
     places = null,
-    { areas = null, houses = null, garlandFacades = null } = {}
+    { areas = null, houses = null, garlandFacades = null, surveyed = [] } = {}
   ) {
     if (this.disposed || !this.bubble?.frame || !source) return false;
 
@@ -609,6 +610,7 @@ export class FurnitureLayer {
         sampleElevation,
         rawElevation,
         cutBench: this.bubble.cutBenchM,
+        surveyed,
         buffers,
         placements,
         // Touffes de canne candidates, posées ensemble par distance (`caneBrakes.js`).
@@ -660,7 +662,8 @@ export class FurnitureLayer {
         buildDomesticFauna(this, houses);
         this.counts.snowmen = buildGardenSnowmen(this, placements, houses, here);
         yield;
-        buildOpenPastureFauna(this, context, builtUp);
+        yield* buildOpenPastureFaunaSteps(this, context, builtUp);
+        yield;
         buildFlamingoColonies(this, context, builtUp);
         yield;
         buildVillageLandmarks(this, context, builtUp);
@@ -668,6 +671,7 @@ export class FurnitureLayer {
         buildPointsOfInterest(this, context, roadSegments, builtUp);
         yield;
         const squares = buildTownSquares(this, context);
+        yield;
         this.counts.squareTrees = squares.trees;
         this.counts.benches = squares.benches;
         this.counts.christmasMarkets = buildChristmasMarkets(this, context, squares);
@@ -681,8 +685,9 @@ export class FurnitureLayer {
         buildRoosts(this, context);
         yield;
         const { reserves, historic } = collectProtectedAreas(source, tiles, this.bubble.frame);
-        buildWindFarms(this, context, builtUp, reserves);
-        buildLandmarks(this, context, builtUp, reserves);
+        yield;
+        yield* buildWindFarmsSteps(this, context, builtUp, reserves);
+        yield* buildLandmarksSteps(this, context, builtUp, reserves);
         yield;
         buildPeakLandmarks(this, context, builtUp, reserves);
         yield;
@@ -695,8 +700,10 @@ export class FurnitureLayer {
         yield;
         this.counts.watersideTrees = buildWatersideTrees(this, context, builtUp);
         yield;
-        collectWaterwayCanes(this, context, builtUp);
+        yield* collectWaterwayCanesSteps(this, context, builtUp);
+        yield;
         placeCaneClumps(this, context);
+        yield;
         yield* buildReedBeltsSteps(this, context, builtUp);
         this.counts.roadsideWild = placeRoadsideWild(this, context);
         yield;

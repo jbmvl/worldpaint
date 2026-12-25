@@ -147,6 +147,7 @@ export const BUILDING_KINDS = Object.freeze({
   light_stone_flat_tile: {},
   light_stone_curved_tile: {},
   light_stone_slate: {},
+  light_stone_zinc: {},
   light_stone_stone_slab: {},
   light_stone_thatch: {},
   light_stone_terrace: {},

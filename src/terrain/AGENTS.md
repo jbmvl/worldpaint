@@ -25,12 +25,12 @@
 | `rockFill.js` | quels triangles de la bulle sont de la roche, triangle entier, par la pente de leur facette (et les facettes raides prises entre deux de roche) : marqués à la construction, passés au shader dans `roadMask` au-delà de 1 |
 | `steepGap.js` | le versant que la matrice sèche cède à sa matière de pente : pente du MNT pur, seuil bruité ancré au monde, isoligne peinte par `groundClassMap` |
 
-## Avant de modifier `groundClassMap.js` (~1000 lignes)
+## Avant de modifier `groundClassMap.js` (~1800 lignes)
 
 C'est la source unique de ce dont le sol est fait : le shader, la végétation,
 l'herbe, les cultures et le mobilier lisent tous la même carte au même endroit.
 Elle fait trois choses qui tiennent ensemble et qu'on ne sépare pas à la
-légère — peindre (`rebuild`, `_paintPavement`), encoder et réparer
+légère — peindre (`rebuildSteps`, `_paintPavementSteps`), encoder et réparer
 (`surfaceFill`, `SURFACE_SIGNATURES`, `repairSurfaceEdges`), échantillonner
 (`surfaceAt`, `shareOf`, `woodAt`, `cropAt`…). La signature et la réparation
 sont l'une la raison d'être de l'autre : elles défont le lissage du canevas, et

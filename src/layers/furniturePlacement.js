@@ -1023,8 +1023,6 @@ export function roadsideFurnitureFor(profile, { builtUp = false } = {}) {
       break;
 
     case 'major':
-      plan.milestone = 100;
-      plan.kilometreStone = 1000;
       plan.sign = 620;
       plan.guardrail = true;
       plan.trafficLight = builtUp;
@@ -1032,6 +1030,8 @@ export function roadsideFurnitureFor(profile, { builtUp = false } = {}) {
         plan.lamp = 38;
         plan.streetTree = 11;
       } else {
+        plan.milestone = 100;
+        plan.kilometreStone = 1000;
         plan.utilityPole = 62;
         plan.alignmentTree = 16;
       }

@@ -198,11 +198,8 @@ import {
 } from '../src/layers/furnitureKit.js';
 import { tileBounds } from '../src/core/vectorTileSource.js';
 import { VergeStrips } from '../src/layers/vergeStrips.js';
+import { roadStyleFor, onewayFor, isPedestrianWay, roadLines, isPaved } from '../src/layers/roadStyle.js';
 import {
-  roadStyleFor,
-  onewayFor,
-  isPedestrianWay,
-  roadLines,
   clipToRadius,
   anchorDistances,
   collectRoadLines,
@@ -222,7 +219,6 @@ import {
   platformSideAt,
   platformSnapAt,
   ROAD_SNAP_RADIUS_M,
-  isPaved,
 } from '../src/layers/roadNetwork.js';
 import {
   mergeRoadLines,
@@ -288,8 +284,6 @@ import {
   BUILDING_DEFAULT_HEIGHT,
   BUILDING_MAX_HEIGHT,
   plinthTopFor,
-  pushPanel,
-  pushBand,
   appendOpenings,
   wallGroundProfile,
   ringGroundProfiles,
@@ -299,7 +293,6 @@ import {
   SHUTTER_WIDTH_RATIO,
   buildingPersonalityFor,
   sortPersonalities,
-  personalityLookFor,
   shopfrontTopFor,
   shopfrontEaves,
   streetFacadeIndex,
@@ -307,6 +300,15 @@ import {
   frontageScore,
   SHOPFRONT_HEIGHT_M,
   SHOPFRONT_CLEARANCE_M,
+  chimneyFootFor,
+  CHIMNEY_SHARE,
+  balconyLocalToWorld,
+  balconyGeometryFor,
+  BALCONY_MIN_WALL_M,
+} from '../src/layers/buildingLayer.js';
+import { pushPanel, pushBand } from '../src/layers/panelGeometry.js';
+import { personalityLookFor } from '../src/layers/buildingLooks.js';
+import {
   towerSide,
   towerRise,
   towerFoot,
@@ -315,12 +317,7 @@ import {
   TOWER_SLENDERNESS,
   TOWER_RISE_MIN_M,
   TOWER_RISE_MAX_M,
-  chimneyFootFor,
-  CHIMNEY_SHARE,
-  balconyLocalToWorld,
-  balconyGeometryFor,
-  BALCONY_MIN_WALL_M,
-} from '../src/layers/buildingLayer.js';
+} from '../src/layers/towerGeometry.js';
 import {
   woodDensity,
   standTreesPerCell,
@@ -1372,10 +1369,13 @@ test('la personnalité d’un bâtiment suit le point d’intérêt qui tombe de
   assert.equal(buildingPersonalityFor({ class: 'bank', subclass: 'bank' }), 'shop');
   assert.equal(buildingPersonalityFor({ class: 'lodging', subclass: 'hotel' }), 'shop');
 
-  // Pas de façade sur rue : un cabinet, un bureau, une école n'en ont pas.
+  // Pas de façade sur rue : un cabinet, un bureau n'en ont pas.
   assert.equal(buildingPersonalityFor({ class: 'doctors', subclass: 'doctors' }), null);
   assert.equal(buildingPersonalityFor({ class: 'office', subclass: 'lawyer' }), null);
-  assert.equal(buildingPersonalityFor({ class: 'school', subclass: 'school' }), null);
+  assert.equal(buildingPersonalityFor({ class: 'school', subclass: 'school' }), 'school');
+  assert.equal(buildingPersonalityFor({ class: 'town_hall', subclass: 'townhall' }), 'civic');
+  assert.equal(buildingPersonalityFor({ class: 'railway', subclass: 'station' }), 'station');
+  assert.equal(buildingPersonalityFor({ class: 'town_hall', subclass: 'community_centre' }), null, 'une salle polyvalente n’est pas un palais');
 
   // Le château habille son empreinte ; le monument reste autonome.
   assert.equal(buildingPersonalityFor({ class: 'castle', subclass: 'castle' }), 'castle');
@@ -6444,7 +6444,9 @@ test('la famille des baies se lit sur la hauteur, le toit et le sol', async () =
   assert.equal(windowFamilyFor({ house: false, height: 9, surface: 'settled' }), 'townhouse');
   assert.equal(windowFamilyFor({ height: 18, surface: 'pavement' }), 'cityBlock');
   assert.equal(windowFamilyFor({ height: 18, flat: true, length: 60, surface: 'pavement' }), 'ribbon');
-  assert.equal(windowFamilyFor({ height: 40, surface: 'pavement' }), 'curtain');
+  assert.equal(windowFamilyFor({ height: 60, surface: 'pavement' }), 'curtain');
+  assert.equal(windowFamilyFor({ height: 40, surface: 'pavement' }), 'cityBlock', 'un grand immeuble n’est pas une tour de verre');
+  assert.equal(windowFamilyFor({ height: 12, surface: 'pavement', glass: true }), 'curtain', 'le verre relevé');
   assert.equal(windowFamilyFor({ height: 18, surface: 'bare' }), 'curtain', 'bureaux en zone d’activité');
   assert.equal(windowFamilyFor({ height: 8, surface: 'bare' }), 'workshop');
   assert.equal(windowFamilyFor({ house: true, height: 6, surface: 'bare' }), 'house', 'une maison reste une maison');
@@ -9098,6 +9100,21 @@ function stubWorksTHREE() {
     dispose() {}
   }
   return {
+    BufferAttribute: class {
+      constructor(array, itemSize) { this.array = array; this.itemSize = itemSize; }
+      onUpload() { return this; }
+    },
+    Vector3: class {
+      constructor(x = 0, y = 0, z = 0) { Object.assign(this, { x, y, z }); }
+      fromArray(a, i) { this.x = a[i]; this.y = a[i + 1]; this.z = a[i + 2]; return this; }
+      toArray(a, i) { a[i] = this.x; a[i + 1] = this.y; a[i + 2] = this.z; }
+      subVectors(a, b) { this.x = a.x - b.x; this.y = a.y - b.y; this.z = a.z - b.z; return this; }
+      cross({ x, y, z }) { return Object.assign(this, { x: this.y * z - this.z * y, y: this.z * x - this.x * z, z: this.x * y - this.y * x }); }
+      normalize() { const l = Math.hypot(this.x, this.y, this.z) || 1; this.x /= l; this.y /= l; this.z /= l; return this; }
+    },
+    Sphere: class {
+      constructor(center, radius) { Object.assign(this, { center, radius }); }
+    },
     DoubleSide: 2,
     BufferAttribute,
     Vector3,

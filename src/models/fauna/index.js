@@ -287,10 +287,11 @@ export function createFaunaMaterial(THREE) {
          // La tête : broutage, hochement du pas, regard latéral, et la
          // bascule du tronc rattrapée — une bête assise garde le regard
          // horizontal, elle ne fixe pas le ciel.
-         mat3 faunaHeadRotation() {
+         // part : 0 à la base de l'encolure, soudée au poitrail, 1 à la nuque.
+         mat3 faunaHeadRotation(float part) {
            float nod = mix(0.1 * sin(${MOTION_ATTRIBUTE}.x * 2.0 + 0.6), -0.22 * sin(${MOTION_ATTRIBUTE}.x), ${MOTION_ATTRIBUTE}.w);
            float pitch = ${MOTION_ATTRIBUTE}.z + ${MOTION_ATTRIBUTE}.y * nod + faunaSeatTilt();
-           return faunaRotY(${POSE_ATTRIBUTE}.z) * faunaRotX(pitch);
+           return faunaRotY(${POSE_ATTRIBUTE}.z * part) * faunaRotX(pitch * part);
          }
          mat3 faunaKneeRotation() {
            float trot = (faunaLimb < 1.5 || faunaLimb > 3.5) ? 0.0 : PI;
@@ -336,7 +337,7 @@ export function createFaunaMaterial(THREE) {
              // L'encolure : le rabattement voulu, plus le hochement du pas. Au
              // bond, l'encolure se redresse à chaque battue au lieu de hocher
              // deux fois par foulée — un cervidé court la tête haute.
-             return faunaHeadRotation();
+             return faunaHeadRotation(${JOINT_ATTRIBUTE}.w);
            } else if (faunaLimb < 6.5) {
              // La queue. Plusieurs tronçons se courbent : chaque sommet tourne
              // d'autant plus qu'il est loin de la naissance (t), ce qui
@@ -402,7 +403,7 @@ export function createFaunaMaterial(THREE) {
         '#include <beginnormal_vertex>',
         `#include <beginnormal_vertex>
          objectNormal = faunaJointRotation() * faunaKneeRotation() * objectNormal;
-         if (faunaHeadParent.w > 0.5) objectNormal = faunaHeadRotation() * objectNormal;
+         if (faunaHeadParent.w > 0.5) objectNormal = faunaHeadRotation(1.0) * objectNormal;
          objectNormal = faunaSeatRotation() * objectNormal;`
       )
       .replace(
@@ -410,7 +411,7 @@ export function createFaunaMaterial(THREE) {
         `#include <begin_vertex>
          transformed = faunaKnee.xyz + faunaKneeRotation() * (transformed - faunaKnee.xyz);
          transformed = ${PIVOT_ATTRIBUTE}.xyz + faunaJointRotation() * (transformed - ${PIVOT_ATTRIBUTE}.xyz);
-         if (faunaHeadParent.w > 0.5) transformed = faunaHeadParent.xyz + faunaHeadRotation() * (transformed - faunaHeadParent.xyz);
+         if (faunaHeadParent.w > 0.5) transformed = faunaHeadParent.xyz + faunaHeadRotation(1.0) * (transformed - faunaHeadParent.xyz);
          vec3 faunaSeat = vec3(0.0, ${SEAT_ATTRIBUTE}.x, ${SEAT_ATTRIBUTE}.y);
          transformed = faunaSeat + faunaSeatRotation() * (transformed - faunaSeat);
          // Une queue posée au repos s'étale sur le sol plutôt que de le
@@ -418,7 +419,7 @@ export function createFaunaMaterial(THREE) {
          if (faunaLimb > 5.5 && faunaLimb < 6.5) transformed.y = max(transformed.y, ${POSE_ATTRIBUTE}.w + 0.008);`
       );
   };
-  material.customProgramCacheKey = () => 'fauna-posture-v2';
+  material.customProgramCacheKey = () => 'fauna-posture-v3';
 
   return material;
 }

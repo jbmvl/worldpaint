@@ -26,6 +26,8 @@ import * as THREE from 'three';
 import { createLocalFrame } from '/src/core/tileMath.js';
 import { BuildingLayer } from '/src/layers/buildingLayer.js';
 import { AerialFog } from '/src/environment/aerialFog.js';
+import { resolveTheme } from '/src/themes/theme.js';
+import { winterTheme } from '/src/themes/winter.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setSize(innerWidth, innerHeight);
@@ -73,7 +75,7 @@ const source = {
   },
 };
 const bubble = { frame, verticalScale: 1, surfaceElevationAtLocal: () => 0 };
-const layer = new BuildingLayer({ THREE, scene, bubble });
+const layer = new BuildingLayer({ THREE, scene, bubble, theme: resolveTheme({ chimneySmoke: winterTheme.chimneySmoke }) });
 layer.rebuild(source, [], { x: 0, z: 0 }, { roadIndex: null, builtUp: null });
 
 const state = { yawDeg: 40, pitchDeg: -18, distance: 90, targetX: 0, targetZ: 0, night: false, time: 3, windDeg: 0, fog: 0 };

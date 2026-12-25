@@ -18,7 +18,7 @@
 
 import { finishGeneration } from '../core/generationSteps.js';
 import { randomAt } from '../core/groundSeed.js';
-import { pushPanel } from './buildingLayer.js';
+import { pushPanel } from './panelGeometry.js';
 import { srgb } from '../core/color.js';
 import { defaultTheme } from '../themes/default.js';
 import { inCorridor } from './roadCorridor.js';

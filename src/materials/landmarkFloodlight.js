@@ -1,5 +1,5 @@
 /*
- * Mise en lumière nocturne des repères bâtis (église, château, mosquée,
+ * Mise en lumière nocturne des repères bâtis (église, château, palais public, mosquée,
  * muraille, ruine) : des projecteurs encastrés au pied des façades, dont la
  * lumière monte et s'évase. Aucune géométrie ni lampe de scène : le matériau
  * du bâti s'émet lui-même dans la boîte orientée des repères les plus proches,
@@ -14,9 +14,12 @@
  * (toits) restent sombres, comme sous un vrai éclairage rasant.
  */
 import { defaultTheme } from '../themes/default.js';
+import { finishGeneration } from '../core/generationSteps.js';
 
-export const FLOODLIT_KINDS = new Set(['castle', 'church', 'mosque', 'rampart', 'ruin']);
+export const FLOODLIT_KINDS = new Set(['castle', 'church', 'civic', 'culture', 'monument', 'mosque', 'rampart', 'ruin', 'station']);
 const SLOT_BITS = 5;
+/** Valeurs de couleur marquées entre deux étapes ; multiple de trois. */
+const VALUES_PER_STEP = 3 << 17;
 export const FLOODLIT_MAX = (1 << SLOT_BITS) - 1;
 
 export function createFloodlights(THREE, look = defaultTheme.floodlight) {
@@ -38,18 +41,30 @@ export function createFloodlights(THREE, look = defaultTheme.floodlight) {
  * @returns {Map<Object, number>} repère → rang de sa boîte, à partir de 1.
  */
 export function aimFloodlights(floodlights, landmarks, here) {
-  const chosen = (landmarks ?? [])
-    .filter((l) => FLOODLIT_KINDS.has(l.kind) && Number.isFinite(l.angle) && l.size > 0)
-    .map((l) => ({ l, d: Math.hypot(l.x - here.x, l.z - here.z) }))
-    .sort((a, b) => a.d - b.d)
-    .slice(0, FLOODLIT_MAX);
-  chosen.forEach(({ l }, i) => {
+  const chosen = nearestFloodlit(landmarks, here);
+  chosen.forEach((l, i) => {
     floodlights.box.value[i].set(l.x, l.z, Math.cos(l.angle), Math.sin(l.angle));
     floodlights.size.value[i].set(l.size, l.short ?? l.size, l.y, l.top);
   });
   floodlights.lit = chosen.length;
   setFloodlightNight(floodlights, floodlights.night);
-  return new Map(chosen.map(({ l }, i) => [l, i + 1]));
+  return slotsOf(chosen);
+}
+
+/** Les rangs que `aimFloodlights` donnera, sans toucher aux projecteurs allumés. */
+export function floodlitSlots(landmarks, here) {
+  return slotsOf(nearestFloodlit(landmarks, here));
+}
+
+const slotsOf = (chosen) => new Map(chosen.map((l, i) => [l, i + 1]));
+
+function nearestFloodlit(landmarks, here) {
+  return (landmarks ?? [])
+    .filter((l) => FLOODLIT_KINDS.has(l.kind) && Number.isFinite(l.angle) && l.size > 0)
+    .map((l) => ({ l, d: Math.hypot(l.x - here.x, l.z - here.z) }))
+    .sort((a, b) => a.d - b.d)
+    .slice(0, FLOODLIT_MAX)
+    .map(({ l }) => l);
 }
 
 export function setFloodlightNight(floodlights, mix) {
@@ -65,10 +80,13 @@ export function setFloodlightNight(floodlights, mix) {
  * sommet). `ranges` : triplets [début, fin[, rang], croissants, en indices de
  * valeurs ; hors de ces bornes, le rang est 0.
  */
-export function markFloodlit(colors, length, ranges) {
+export function markFloodlit(...args) { return finishGeneration(markFloodlitSteps(...args)); }
+
+export function* markFloodlitSteps(colors, length, ranges) {
   const mask = FLOODLIT_MAX;
   let r = 0;
   for (let i = 2; i < length; i += 3) {
+    if (i % VALUES_PER_STEP === 2) yield;
     while (r < ranges.length && i >= ranges[r + 1]) r += 3;
     const slot = r < ranges.length && i >= ranges[r] ? ranges[r + 2] : 0;
     colors[i] = (colors[i] & ~mask) | slot;

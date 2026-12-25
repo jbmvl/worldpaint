@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assignPersonalities, personalityLookFor } from '../src/layers/buildingLayer.js';
+import { assignPersonalities } from '../src/layers/buildingLayer.js';
+import { personalityLookFor } from '../src/layers/buildingLooks.js';
 import { NAMED_BUILDINGS } from '../src/core/namedBuildings.js';
 
 const rect = (x0, z0, x1, z1) => {

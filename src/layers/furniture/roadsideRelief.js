@@ -483,7 +483,8 @@ export function buildParapets(layer, context, segment, rowsInfo) {
   const styleOf = (row, side) => guardrailStyleFor({
     profile,
     slope: row.slope,
-    curvature: row.turn === side ? row.curvature : 0,
+    // En agglomération, un virage seul n'appelle pas de glissière.
+    curvature: row.turn === side && row.rural !== false ? row.curvature : 0,
     drop: side === -row.uphill ? row.drop : row.perch,
     grade: row.grade,
     climate: layer.climate,

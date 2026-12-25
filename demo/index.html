@@ -1,563 +1,289 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="utf-8" />
-<title>WorldPaint — démo</title>
-<!-- `viewport-fit=cover` passe sous l'encoche ; les barres fixes se recalent
-     ensuite sur `env(safe-area-inset-*)`. -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<style>
-  :root {
-    color-scheme: dark;
-    /* Marges de sécurité de l'appareil (encoche, barre gestuelle), reprises
-       par toutes les barres fixes. Zéro partout ailleurs. */
-    --safe-t: env(safe-area-inset-top, 0px);
-    --safe-b: env(safe-area-inset-bottom, 0px);
-    --safe-l: env(safe-area-inset-left, 0px);
-    --safe-r: env(safe-area-inset-right, 0px);
-  }
-  /* `dvh` et non `vh` : sur mobile, `vh` est figé sur la fenêtre **barre
-     d'adresse repliée**, donc un panneau haut de 100 vh déborde tant qu'elle
-     est déployée et son bas reste inatteignable. `dvh` suit la hauteur réelle. */
-  html, body { margin: 0; height: 100dvh; overflow: hidden; background: #0a0d12; }
-  /* Sans ça, un glissé qui ne trouve rien à faire déclenche le « tirer pour
-     recharger » de Chrome mobile au milieu d'un déplacement de caméra. */
-  html { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
-  body { font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-  canvas { display: block; touch-action: none; }
-  /* Les commandes tactiles ne doivent jamais sélectionner du texte ni ouvrir
-     un menu contextuel sur appui long. */
-  button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-
-  #labels {
-    position: fixed; inset: 0; pointer-events: none;
-    z-index: 5;
-  }
-  .label {
-    position: absolute; transform: translate(-50%, -100%);
-    background: rgba(10, 13, 18, 0.72);
-    color: #eef2f6;
-    border: 1px solid rgba(255,255,255,0.16);
-    border-radius: 4px;
-    padding: 2px 6px;
-    font-size: 11px;
-    white-space: nowrap;
-    backdrop-filter: blur(2px);
-  }
-  .label::after {
-    content: ''; position: absolute; left: 50%; top: 100%;
-    width: 4px; height: 4px; margin-left: -2px; margin-top: -2px;
-    background: rgba(255,255,255,0.6); border-radius: 50%;
-  }
-  /* Étiquette de surface (culture, emprise landuse) plutôt que d'objet posé :
-     un accent de couleur suffit à les distinguer sans changer la lecture. */
-  .label-area {
-    border-color: rgba(151, 214, 137, 0.55);
-  }
-  .label-area::after {
-    background: rgba(151, 214, 137, 0.85);
-  }
-  .label-hover {
-    z-index: 1;
-    font-size: 12px;
-    border-color: rgba(255, 214, 110, 0.8);
-  }
-  .label-hover::after {
-    background: rgba(255, 214, 110, 0.95);
-  }
-
-  #panel {
-    position: fixed; top: calc(84px + var(--safe-t)); left: calc(12px + var(--safe-l)); z-index: 10;
-    width: 268px;
-    max-height: calc(100dvh - 108px - var(--safe-t) - var(--safe-b));
-    overflow-y: auto;
-    /* Le défilement s'arrête au bout du panneau au lieu d'entraîner la page
-       (qui, elle, ne défile pas — on perdrait simplement le geste). */
-    overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
-    background: rgba(16, 19, 26, 0.82);
-    border: 1px solid rgba(255,255,255,0.12);
-    border-radius: 10px;
-    padding: 12px 14px 14px;
-    color: #dfe4ea;
-    backdrop-filter: blur(6px);
-  }
-  #panel h1 {
-    font-size: 14px; margin: 0 0 8px; font-weight: 600; color: #fff;
-    display: flex; align-items: center; gap: 6px;
-  }
-  #panel .atlas-link {
-    display: inline-block; margin: 0 0 12px; color: #a8c9ff;
-    font-size: 11px; text-decoration: none;
-  }
-  #panel .atlas-link:hover { text-decoration: underline; }
-  #panel h1 .dot { width: 8px; height: 8px; border-radius: 50%; background: #6fd17a; display: inline-block; }
-  #panel h1 .dot.busy { background: #e6b455; animation: pulse 1s infinite ease-in-out; }
-  @keyframes pulse { 50% { opacity: 0.35; } }
-
-  .field { margin-bottom: 10px; }
-  /* Un bouton d'action du panneau : même matière que les préréglages météo. */
-  .field button {
-    background: rgba(255,255,255,0.07);
-    border: 1px solid rgba(255,255,255,0.14);
-    border-radius: 6px; color: #dfe4ea;
-    font: inherit; font-size: 12px; padding: 6px 8px; cursor: pointer;
-  }
-  .field button:hover { background: rgba(255,255,255,0.15); }
-  .search-row { display: flex; gap: 6px; }
-  #search {
-    flex: 1; min-width: 0;
-    background: rgba(255,255,255,0.06);
-    border: 1px solid rgba(255,255,255,0.16);
-    border-radius: 6px;
-    color: #fff; padding: 6px 8px; font-size: 12.5px;
-  }
-  #search::placeholder { color: #8a93a3; }
-  #search:focus { outline: none; border-color: #6fa8f0; }
-  #go {
-    background: #3a6fd8; border: none; border-radius: 6px;
-    color: #fff; padding: 0 12px; font-size: 12.5px; cursor: pointer;
-  }
-  #go:hover { background: #4a7ee6; }
-  #go:disabled { opacity: 0.5; cursor: default; }
-  #worldMapBtn {
-    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2);
-    border-radius: 6px; padding: 0 8px; font-size: 14px; cursor: pointer;
-  }
-
-  #status {
-    min-height: 14px; font-size: 11px; color: #9aa4b2; margin-top: 5px;
-  }
-  #status.error { color: #e08080; }
-
-  label.check {
-    display: flex; align-items: center; gap: 7px; cursor: pointer;
-    font-size: 12.5px; user-select: none;
-  }
-  label.check input { accent-color: #3a6fd8; width: 14px; height: 14px; }
-
-  hr { border: none; border-top: 1px solid rgba(255,255,255,0.1); margin: 10px 0; }
-
-  /* --- Météo et heure ----------------------------------------------------- */
-  .section {
-    font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.07em;
-    color: #7f8899; margin: 0 0 7px; font-weight: 600;
-  }
-  .presets { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 9px; }
-  .presets button {
-    background: rgba(255,255,255,0.07);
-    border: 1px solid rgba(255,255,255,0.14);
-    border-radius: 5px; color: #dfe4ea;
-    font: inherit; font-size: 11px; padding: 3px 7px; cursor: pointer;
-  }
-  .presets button:hover { background: rgba(255,255,255,0.15); }
-  .presets button.on { background: #3a6fd8; border-color: #3a6fd8; color: #fff; }
-
-  .slider { margin-bottom: 6px; }
-  .slider .row {
-    display: flex; justify-content: space-between; align-items: baseline;
-    font-size: 11.5px; color: #c3cad4; margin-bottom: 1px;
-  }
-  .slider .row .val { color: #8a93a3; font-variant-numeric: tabular-nums; font-size: 11px; }
-  .slider input[type=range] {
-    width: 100%; accent-color: #3a6fd8; height: 15px; margin: 0; cursor: pointer;
-  }
-
-  select {
-    width: 100%; background: rgba(255,255,255,0.06);
-    border: 1px solid rgba(255,255,255,0.16); border-radius: 6px;
-    color: #fff; padding: 4px 6px; font: inherit; font-size: 12px;
-  }
-  select:focus { outline: none; border-color: #6fa8f0; }
-
-  .help { font-size: 11px; color: #8a93a3; }
-  .help .row { display: flex; justify-content: space-between; gap: 10px; margin: 2px 0; }
-  .help kbd {
-    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18);
-    border-radius: 3px; padding: 0 5px; font-family: inherit; font-size: 10.5px;
-    color: #eef2f6;
-  }
-
-  #coords {
-    position: fixed; bottom: calc(10px + var(--safe-b)); left: calc(12px + var(--safe-l)); z-index: 10;
-    background: rgba(16, 19, 26, 0.7); border: 1px solid rgba(255,255,255,0.1);
-    border-radius: 6px; padding: 4px 9px; color: #9aa4b2; font-size: 11px;
-    font-variant-numeric: tabular-nums;
-    display: flex; align-items: center; gap: 6px;
-  }
-  #coordsText { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #copyCoordsBtn {
-    flex: none; background: none; border: none; padding: 0 2px;
-    color: inherit; font: inherit; font-size: 12px; cursor: pointer;
-  }
-  #copyCoordsBtn:hover { color: #fff; }
-
-  #minimap {
-    position: fixed; bottom: calc(12px + var(--safe-b)); right: calc(12px + var(--safe-r)); z-index: 10;
-    width: 160px; height: 160px;
-    border-radius: 50%;
-    border: 1px solid rgba(255,255,255,0.22);
-    background: rgba(16, 19, 26, 0.82);
-    cursor: pointer;
-    box-shadow: 0 2px 10px rgba(0,0,0,0.35);
-  }
-
-  #crosshair {
-    position: fixed; top: 50%; left: 50%; z-index: 4; pointer-events: none;
-    width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%;
-    background: rgba(255,255,255,0.55); box-shadow: 0 0 0 1px rgba(0,0,0,0.4);
-  }
-
-  /* --- Barre de recherche : séparée du panneau pour rester visible même
-     quand le panneau se replie en mobile (voir la media query plus bas). --- */
-  #searchBar {
-    position: fixed; top: calc(12px + var(--safe-t)); left: calc(12px + var(--safe-l)); z-index: 11;
-    width: 268px;
-    background: rgba(16, 19, 26, 0.82);
-    border: 1px solid rgba(255,255,255,0.12);
-    border-radius: 10px;
-    padding: 10px 14px;
-    color: #dfe4ea;
-    backdrop-filter: blur(6px);
-  }
-
-  /* --- Bouton d'ouverture du panneau de réglages, mobile uniquement. --- */
-  #menuToggle {
-    display: none;
-    position: fixed; z-index: 11;
-    width: 38px; height: 38px; border-radius: 10px;
-    background: rgba(16, 19, 26, 0.82);
-    border: 1px solid rgba(255,255,255,0.16);
-    color: #fff; font-size: 17px; cursor: pointer;
-    align-items: center; justify-content: center;
-  }
-
-  /* --- Barre d'actions rapides : monter, descendre, temps suivant, Street
-     View. Toujours visible (pas seulement en mobile) : ce sont des raccourcis,
-     pas un repli. Monter et descendre y sont parce qu'un mobile n'a pas de
-     touche Espace, et que sans elles on ne peut ni décoller ni se poser. --- */
-  #quickbar {
-    position: fixed; z-index: 10;
-    bottom: calc(12px + var(--safe-b)); left: calc(12px + var(--safe-l));
-    display: flex; gap: 8px;
-  }
-  #quickbar button {
-    width: 42px; height: 42px; border-radius: 50%;
-    background: rgba(16, 19, 26, 0.82);
-    border: 1px solid rgba(255,255,255,0.18);
-    color: #fff; font-size: 18px; cursor: pointer;
-    box-shadow: 0 2px 10px rgba(0,0,0,0.35);
-  }
-  #quickbar button:hover { background: rgba(255,255,255,0.12); }
-  #quickbar button:active { transform: scale(0.94); }
-  /* Maintenu enfoncé : les deux boutons de vol restent allumés tant que le
-     doigt est dessus, sinon rien ne dit qu'on monte encore. */
-  #quickbar button.held { background: #3a6fd8; border-color: #3a6fd8; }
-
-  /* --- Mini-carte plein écran : ouverte au clic sur la mini-carte ronde. --- */
-  #mapOverlay {
-    position: fixed; inset: 0; z-index: 30;
-    background: rgba(8, 10, 14, 0.94);
-    display: flex; flex-direction: column;
-  }
-  #mapOverlay[hidden] { display: none; }
-  /* Carte du monde (Leaflet) : même cadre que la carte plein écran. */
-  #worldMapOverlay {
-    position: fixed; inset: 0; z-index: 31;
-    background: rgba(8, 10, 14, 0.94);
-    display: flex; flex-direction: column;
-  }
-  #worldMapOverlay[hidden] { display: none; }
-  #worldMapHeader {
-    flex: none; display: flex; align-items: center; justify-content: space-between;
-    gap: 10px; padding: 10px 14px; color: #dfe4ea; font-size: 12.5px;
-    border-bottom: 1px solid rgba(255,255,255,0.1);
-  }
-  #worldMapClose {
-    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2);
-    color: #fff; border-radius: 6px; width: 30px; height: 30px; cursor: pointer; font-size: 15px;
-  }
-  #worldMap { flex: 1; cursor: crosshair; }
-  #mapOverlayHeader {
-    flex: none; display: flex; align-items: center; justify-content: space-between;
-    gap: 10px;
-    padding: 10px 14px; color: #dfe4ea; font-size: 12.5px;
-    border-bottom: 1px solid rgba(255,255,255,0.1);
-  }
-  /* La légende énumère une vingtaine d'émojis : sans quoi elle pousserait le
-     bouton de fermeture hors de l'écran sur un téléphone. */
-  #mapOverlayHeader > span:first-child { min-width: 0; }
-  #mapOverlayLegend { word-break: break-word; }
-  #mapOverlayClose {
-    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2);
-    color: #fff; border-radius: 6px; width: 30px; height: 30px; cursor: pointer; font-size: 15px;
-  }
-  #mapOverlayBody {
-    flex: 1; position: relative; overflow: hidden;
-    display: flex; align-items: center; justify-content: center;
-  }
-  #minimapBig {
-    max-width: 100%; max-height: 100%;
-    touch-action: none; cursor: grab;
-  }
-  #minimapBig.dragging { cursor: grabbing; }
-
-  /* --- Mobile : on replie tout ce qui n'est pas recherche + mini-carte. --- */
-  @media (max-width: 680px) {
-    #searchBar { width: auto; right: calc(56px + var(--safe-r)); }
-    #menuToggle { display: flex; top: calc(12px + var(--safe-t)); right: calc(12px + var(--safe-r)); }
-    /* Le panneau descend jusqu'au bas de l'écran : c'est la seule façon d'y
-       faire tenir la météo entière, et il défile. La réserve du bas laisse
-       passer la barre d'actions, qui est par-dessus. */
-    #panel {
-      display: none;
-      top: calc(96px + var(--safe-t));
-      left: calc(10px + var(--safe-l));
-      right: calc(10px + var(--safe-r));
-      bottom: calc(10px + var(--safe-b));
-      width: auto;
-      max-height: none;
-      padding-bottom: 68px;
-    }
-    #panel.open { display: block; }
-    #minimap { width: 96px; height: 96px; bottom: calc(8px + var(--safe-b)); right: calc(8px + var(--safe-r)); }
-    #quickbar { bottom: calc(12px + var(--safe-b)); left: calc(8px + var(--safe-l)); }
-    /* Le panneau ouvert passe devant la barre d'actions ; sans ce z-index,
-       les boutons ronds flottent au milieu des réglages. */
-    #panel.open ~ #quickbar { z-index: 9; }
-    #coords {
-      right: calc(112px + var(--safe-r)); left: calc(8px + var(--safe-l));
-      bottom: calc(64px + var(--safe-b));
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
-  }
-
-  /* Écran bas et large (téléphone couché) : le panneau prendrait tout. */
-  @media (max-height: 460px) {
-    #panel { top: calc(58px + var(--safe-t)); padding-bottom: 56px; }
-    #searchBar { padding: 6px 12px; }
-    #quickbar button { width: 36px; height: 36px; font-size: 15px; }
-  }
-</style>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+<meta name="theme-color" content="#f6f8f2" />
+<title>WorldPaint — démo</title>
+<link rel="stylesheet" href="./style.css" />
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.500C5 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.500"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600l1.400 1.400M17 17l1.400 1.400M5.600 18.400 7 17M17 7l1.400-1.400"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M6 18l3-3M15 9l3-3"/></symbol>
+  <symbol id="i-tree" viewBox="0 0 24 24"><path d="M12 3 6 11h3l-4 6h14l-4-6h3zM12 17v4"/></symbol>
+  <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.500 8.500-2 5-5 2 2-5z"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="i-ruler" viewBox="0 0 24 24"><path d="M3 16 16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.500"/><path d="m16 16 5 5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m5 15 7-7 7 7"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+</svg>
+
 <canvas id="scene"></canvas>
 <div id="labels"></div>
 <div id="crosshair"></div>
 
-<div id="searchBar">
-  <div class="search-row">
-    <input id="search" list="steepCities" type="text" placeholder="Rechercher un lieu…" autocomplete="off" />
-    <datalist id="steepCities">
-      <option value="Briançon, France"></option>
-      <option value="Saint-Gervais-les-Bains, France"></option>
-    </datalist>
-    <button id="go">Aller</button>
-    <button id="worldMapBtn" title="Carte du monde" aria-label="Carte du monde">🌍</button>
+<header id="topbar">
+  <form id="searchForm" role="search">
+    <span class="dot" id="dot"></span>
+    <input id="search" type="search" placeholder="Rechercher un lieu" aria-label="Rechercher un lieu" autocomplete="off" enterkeyhint="go" />
+    <button id="go" aria-label="Y aller"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg></button>
+  </form>
+  <div id="status" role="status"></div>
+</header>
+
+<nav id="dock" role="tablist" aria-label="Réglages">
+  <button type="button" role="tab" id="tab-lieu" data-tab="lieu" aria-controls="pane-lieu" aria-selected="false"><svg class="ico" aria-hidden="true"><use href="#i-pin"/></svg><span>Lieu</span></button>
+  <button type="button" role="tab" id="tab-ciel" data-tab="ciel" aria-controls="pane-ciel" aria-selected="false"><svg class="ico" aria-hidden="true"><use href="#i-sun"/></svg><span>Ciel</span></button>
+  <button type="button" role="tab" id="tab-action" data-tab="action" aria-controls="pane-action" aria-selected="false"><svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg><span>Action</span></button>
+  <button type="button" role="tab" id="tab-decor" data-tab="decor" aria-controls="pane-decor" aria-selected="false"><svg class="ico" aria-hidden="true"><use href="#i-tree"/></svg><span>Décor</span></button>
+  <button type="button" role="tab" id="tab-autour" data-tab="autour" aria-controls="pane-autour" aria-selected="false"><svg class="ico" aria-hidden="true"><use href="#i-compass"/></svg><span>Autour</span></button>
+  <button type="button" role="tab" id="tab-rendu" data-tab="rendu" aria-controls="pane-rendu" aria-selected="false"><svg class="ico" aria-hidden="true"><use href="#i-gauge"/></svg><span>Rendu</span></button>
+  <button type="button" role="tab" id="tab-outils" data-tab="outils" aria-controls="pane-outils" aria-selected="false"><svg class="ico" aria-hidden="true"><use href="#i-ruler"/></svg><span>Outils</span></button>
+</nav>
+
+<aside id="sheet" aria-label="Réglages" hidden>
+  <div id="sheetHead">
+    <button type="button" id="sheetGrip" aria-label="Agrandir ou réduire le panneau"></button>
+    <strong id="sheetTitle"></strong>
+    <button type="button" id="sheetClose" aria-label="Fermer le panneau"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
   </div>
-  <div id="status"></div>
+  <div id="sheetBody">
+    <section class="pane" id="pane-lieu" role="tabpanel" aria-labelledby="tab-lieu" hidden>
+      <h2>Où aller</h2>
+      <div class="places" id="places"></div>
+      <div class="actions">
+        <button type="button" id="mapBtn"><svg class="ico" aria-hidden="true"><use href="#i-map"/></svg>Ouvrir la carte</button>
+      </div>
+      <h2>Ici</h2>
+      <p class="readout" id="coordsText">—</p>
+      <div class="actions">
+        <button type="button" id="copyCoordsBtn">Copier</button>
+        <button type="button" id="copyLinkBtn">Copier le lien</button>
+        <button type="button" id="streetViewBtn">Street View</button>
+      </div>
+      <h2>Se déplacer</h2>
+      <label class="check"><input type="checkbox" role="switch" id="rideToggle" /><span>Suivre la route<small>Avance sur sa voie, ponts et tunnels compris. Déplacez-vous pour reprendre la main.</small></span></label>
+      <label class="slider"><span>Vitesse</span><output for="rideSpeed" data-unit=" km/h"></output>
+          <input type="range" id="rideSpeed" min="4" max="130" step="1" value="30" /></label>
+      <label class="slider"><span>Vitesse de vol</span><output for="moveSpeed" data-unit=" m/s"></output>
+          <input type="range" id="moveSpeed" min="5" max="120" step="1" value="22" /></label>
+      <p class="help"><a href="lab/regions.html">Atlas des régions naturelles</a></p>
+    </section>
+    <section class="pane" id="pane-ciel" role="tabpanel" aria-labelledby="tab-ciel" hidden>
+      <h2>Temps</h2>
+      <div class="chips" id="presets"></div>
+      <h2>Heure</h2>
+      <label class="check"><input type="checkbox" role="switch" id="realTime" checked /><span>Heure réelle</span></label>
+      <label class="slider"><span>Heure du jour</span><output id="hourVal"></output>
+          <input type="range" id="hour" min="0" max="24" step="0.05" value="13" /></label>
+      <div class="pair">
+        <label class="field"><span>Date</span><input type="date" id="date" /></label>
+        <label class="field"><span>Défilement</span><select id="timelapse"><option value="0" selected>Arrêté</option><option value="0.0167">1 min par s</option><option value="0.1667">10 min par s</option><option value="0.5">30 min par s</option><option value="2">2 h par s</option></select></label>
+      </div>
+      <details open><summary>Nuages et averses</summary>
+        <label class="slider"><span>Couverture nuageuse</span><output id="cloudCoverVal"></output>
+          <input type="range" id="cloudCover" min="0" max="100" step="1" value="91" /></label>
+        <label class="slider"><span>Densité des nuages</span><output id="cloudDensityVal"></output>
+          <input type="range" id="cloudDensity" min="0" max="100" step="1" value="55" /></label>
+        <label class="slider"><span>Précipitations</span><output id="precipitationVal"></output>
+          <input type="range" id="precipitation" min="0" max="100" step="1" value="0" /></label>
+        <label class="field"><span>Nature</span><select id="precipitationType"><option value="rain" selected>Pluie</option><option value="snow">Neige</option></select></label>
+        <label class="slider"><span>Sol mouillé</span><output id="wetnessVal"></output>
+          <input type="range" id="wetness" min="0" max="100" step="1" value="0" /></label>
+      </details>
+      <details><summary>Vent et brume</summary>
+        <label class="slider"><span>Vent</span><output id="windVal"></output>
+          <input type="range" id="wind" min="0" max="100" step="1" value="25" /></label>
+        <label class="slider"><span>Direction du vent</span><output id="windDirectionVal"></output>
+          <input type="range" id="windDirection" min="0" max="359" step="1" value="0" /></label>
+        <label class="slider"><span>Brume</span><output id="hazeVal"></output>
+          <input type="range" id="haze" min="0" max="100" step="1" value="0" /></label>
+        <label class="check"><input type="checkbox" role="switch" id="fogForce" /><span>Imposer la distance du brouillard</span></label>
+        <label class="slider"><span>Distance</span><output for="fogRadius" data-unit=" m"></output>
+          <input type="range" id="fogRadius" min="200" max="30000" step="100" value="3000" /></label>
+      </details>
+      <details><summary>Ambiance</summary>
+        <label class="slider"><span>Nuit américaine</span><output for="dayForNight" data-unit=" %"></output>
+          <input type="range" id="dayForNight" min="0" max="100" step="1" value="0" /></label>
+        <label class="slider"><span>Jour assombri</span><output for="duskForDay" data-unit=" %"></output>
+          <input type="range" id="duskForDay" min="0" max="100" step="1" value="0" /></label>
+        <label class="check"><input type="checkbox" role="switch" id="paletteForce" /><span>Imposer les teintes du ciel<small>Sinon, l’air prend la couleur du pays.</small></span></label>
+        <div class="swatches">
+          <label><input type="color" id="paletteFog" /><span>Brume</span></label>
+          <label><input type="color" id="paletteZenith" /><span>Nuit, zénith</span></label>
+          <label><input type="color" id="paletteHorizon" /><span>Nuit, horizon</span></label>
+        </div>
+      </details>
+    </section>
+    <section class="pane" id="pane-action" role="tabpanel" aria-labelledby="tab-action" hidden>
+      <h2>Feu d’artifice</h2>
+      <div class="actions">
+        <button type="button" id="fwLaunch" class="primary">Tirer</button>
+        <button type="button" id="fwStop">Tout arrêter</button>
+        <button type="button" id="fwNight">Passer de nuit</button>
+      </div>
+      <label class="slider"><span>Distance devant</span><output for="fwDistance" data-unit=" m"></output>
+          <input type="range" id="fwDistance" min="30" max="2000" step="10" value="250" /></label>
+      <label class="slider"><span>Bombes</span><output for="fwShells" data-unit=""></output>
+          <input type="range" id="fwShells" min="1" max="160" step="1" value="30" /></label>
+      <label class="slider"><span>Durée des tirs</span><output for="fwDuration" data-unit=" s"></output>
+          <input type="range" id="fwDuration" min="0" max="120" step="1" value="25" /></label>
+      <details><summary>Composer le programme</summary>
+        <div class="chips" id="fwKinds"></div>
+        <label class="slider"><span>Taille des bombes</span><output for="fwSize" data-unit=""></output>
+          <input type="range" id="fwSize" min="0.3" max="3" step="0.1" value="1" /></label>
+        <label class="slider"><span>Éclatement, au plus bas</span><output for="fwHeightMin" data-unit=" m"></output>
+          <input type="range" id="fwHeightMin" min="20" max="600" step="10" value="110" /></label>
+        <label class="slider"><span>Éclatement, au plus haut</span><output for="fwHeightMax" data-unit=" m"></output>
+          <input type="range" id="fwHeightMax" min="20" max="600" step="10" value="190" /></label>
+        <label class="slider"><span>Étendue de l’aire de tir</span><output for="fwSpread" data-unit=" m"></output>
+          <input type="range" id="fwSpread" min="0" max="1000" step="10" value="50" /></label>
+        <label class="slider"><span>Départ au-dessus du sol</span><output for="fwAltitude" data-unit=" m"></output>
+          <input type="range" id="fwAltitude" min="0" max="330" step="5" value="0" /></label>
+        <label class="check"><input type="checkbox" role="switch" id="fwFinale" checked /><span>Bouquet final<small>À partir de dix bombes.</small></span></label>
+        <label class="check"><input type="checkbox" role="switch" id="fwOwnColors" /><span>Choisir les couleurs</span></label>
+        <div class="swatches">
+          <label><input type="color" id="fwColor1" value="#ff4b3a" /></label>
+          <label><input type="color" id="fwColor2" value="#ffd24a" /></label>
+          <label><input type="color" id="fwColor3" value="#4aa8ff" /></label>
+        </div>
+        <label class="field"><span>Graine (vide : au hasard)</span><input type="number" id="fwSeed" inputmode="numeric" /></label>
+      </details>
+
+      <h2>Traversée d’un animal</h2>
+      <label class="field"><span>Espèce</span><select id="faunaKind"></select></label>
+      <label class="slider"><span>Distance devant</span><output id="faunaDistanceVal"></output>
+          <input type="range" id="faunaDistance" min="15" max="140" step="5" value="55" /></label>
+      <div class="actions"><button type="button" id="faunaCross" class="primary">Faire traverser</button><button type="button" id="faunaStop">Retirer</button></div>
+      <details><summary>Régler la traversée</summary>
+        <label class="field"><span>Débouche</span><select id="faunaSide"><option value="0" selected>D’un côté puis de l’autre</option><option value="1">D’un côté</option><option value="-1">De l’autre côté</option></select></label>
+        <label class="slider"><span>Demi-longueur</span><output for="faunaSpan" data-unit=" m"></output>
+          <input type="range" id="faunaSpan" min="5" max="60" step="1" value="20" /></label>
+        <label class="slider"><span>Taille</span><output for="faunaScale" data-unit=" ×"></output>
+          <input type="range" id="faunaScale" min="0.5" max="4" step="0.1" value="1" /></label>
+      </details>
+
+      <h2>Oiseaux</h2>
+      <div class="actions">
+        <button type="button" id="swallowsPerch">Hirondelles sur le fil</button>
+        <button type="button" id="starlingsRaise">Vol d’étourneaux</button>
+      </div>
+
+      <h2>Spectateurs</h2>
+      <div class="actions"><button type="button" id="cheerAdd" class="primary">Les faire venir</button><button type="button" id="cheerStop">Les renvoyer</button></div>
+      <details><summary>Régler le groupe</summary>
+        <label class="slider"><span>Spectateurs</span><output for="cheerCount" data-unit=""></output>
+          <input type="range" id="cheerCount" min="1" max="24" step="1" value="8" /></label>
+        <label class="field"><span>Côté de la route</span><select id="cheerSide"><option value="0" selected>Des deux côtés</option><option value="1">À droite</option><option value="-1">À gauche</option></select></label>
+        <label class="slider"><span>Longueur occupée</span><output for="cheerSpread" data-unit=" m"></output>
+          <input type="range" id="cheerSpread" min="2" max="80" step="1" value="14" /></label>
+        <label class="slider"><span>Distance devant</span><output for="cheerDistance" data-unit=" m"></output>
+          <input type="range" id="cheerDistance" min="0" max="120" step="5" value="25" /></label>
+      </details>
+
+      <h2>Fontaines</h2>
+      <div class="actions"><button type="button" id="fountainAdd">En poser une devant</button><button type="button" id="fountainClear">Retirer les miennes</button></div>
+    </section>
+    <section class="pane" id="pane-decor" role="tabpanel" aria-labelledby="tab-decor" hidden>
+      <h2>Saison</h2>
+      <label class="field"><span>Thème du décor</span><select id="season"><option value="" selected>Date du jour</option><option value="ete">Été</option><option value="automne">Automne</option><option value="hiver">Hiver</option></select></label>
+      <h2>Région naturelle</h2>
+      <label class="field"><span>Pays du décor</span><select id="region"></select></label>
+      <p class="help" id="regionHint"></p>
+      <h2>Afficheur</h2>
+      <label class="check"><input type="checkbox" role="switch" id="showcaseToggle" /><span>Remplacer un mot de la région<small>Le décor est refait sur place. ⚠ signale un mot que le décor ne rend pas encore.</small></span></label>
+      <label class="field"><span>Rubrique</span><select id="showcaseField" disabled></select></label>
+      <label class="field"><span>Mot</span><select id="showcaseWord" disabled></select></label>
+    </section>
+    <section class="pane" id="pane-autour" role="tabpanel" aria-labelledby="tab-autour" hidden>
+      <label class="slider"><span>Rayon de recherche</span><output for="aroundRadius" data-unit=" m"></output>
+          <input type="range" id="aroundRadius" min="50" max="3000" step="50" value="600" /></label>
+      <div id="around"></div>
+    </section>
+    <section class="pane" id="pane-rendu" role="tabpanel" aria-labelledby="tab-rendu" hidden>
+      <p class="help">Ces réglages se donnent à la création du monde : chacun le refait sur place.</p>
+      <h2>Coût</h2>
+      <label class="field"><span>Détail</span><select id="optDetail"><option value="full" selected>Complet</option><option value="light">Léger, pour un appareil sur batterie</option></select></label>
+      <label class="field"><span>Bâti détaillé en ville</span><select id="optBudget"><option value="20000">20 km de murs</option><option value="" selected>60 km de murs (défaut)</option><option value="120000">120 km de murs</option><option value="inf">Sans limite</option></select></label>
+      <label class="field"><span>Rayon des objets</span><select id="optRadius"><option value="" selected>Toute la bulle</option><option value="300">300 m</option><option value="600">600 m</option><option value="1000">1 000 m</option></select></label>
+      <label class="field"><span>Carte d’ombres</span><select id="optShadow"><option value="1024">1 024</option><option value="" selected>2 048 (défaut)</option><option value="4096">4 096</option></select></label>
+      <h2>Étendue</h2>
+      <label class="check"><input type="checkbox" role="switch" id="reachToggle" /><span>Portée limitée<small>Ne bâtit que le proche et ne suit plus le visiteur : une scène de départ ou de rejeu.</small></span></label>
+      <label class="field"><span>Portée, en mètres</span><input type="number" id="reachInput" min="20" max="1000" step="10" value="160" inputmode="numeric" /></label>
+      <label class="field"><span>Relief lointain</span><select id="optFar"><option value="0">Aucun</option><option value="15">Proche</option><option value="" selected>Normal</option></select></label>
+      <h2>Données</h2>
+      <label class="check"><input type="checkbox" role="switch" id="optVector" checked /><span>Cartographie OpenStreetMap<small>Sans elle, il ne reste que le relief nu.</small></span></label>
+      <label class="field"><span>Source du relief</span><select id="optRelief"><option value="" selected>Mapterhorn (défaut)</option><option value="terrarium">Terrarium</option></select></label>
+      <label class="field"><span>Finesse du relief</span><select id="optZoom"><option value="11">Zoom 11</option><option value="12">Zoom 12</option><option value="" selected>Zoom 13 (défaut)</option><option value="14">Zoom 14</option></select></label>
+      <h2>Image</h2>
+      <label class="slider"><span>Exposition</span><output for="optExposure" data-unit=""></output>
+          <input type="range" id="optExposure" min="0.2" max="1.6" step="0.05" value="0.65" /></label>
+      <label class="slider"><span>Saturation</span><output for="optSaturation" data-unit=""></output>
+          <input type="range" id="optSaturation" min="0" max="2" step="0.05" value="1.15" /></label>
+      <div class="actions"><button type="button" id="optReset">Tout remettre par défaut</button></div>
+    </section>
+    <section class="pane" id="pane-outils" role="tabpanel" aria-labelledby="tab-outils" hidden>
+      <h2>Comprendre la scène</h2>
+      <label class="check"><input type="checkbox" role="switch" id="showLabels" /><span>Nom des objets<small>🗺️ vient de la carte, 🤖 est inventé.</small></span></label>
+      <label class="check"><input type="checkbox" role="switch" id="showCorridor" /><span>Emprise routière</span></label>
+      <label class="check"><input type="checkbox" role="switch" id="showRoadGraph" /><span>Réseau routier compris<small>Axes, rives, nœuds, carrefours, niveaux.</small></span></label>
+      <label class="check"><input type="checkbox" role="switch" id="showTerrainMesh" /><span>Maille du terrain</span></label>
+      <label class="check"><input type="checkbox" role="switch" id="sightToggle" /><span>Effacer les arbres devant<small>Dégage la vue vers un sujet.</small></span></label>
+      <label class="slider"><span>Distance du sujet</span><output for="sightDistance" data-unit=" m"></output>
+          <input type="range" id="sightDistance" min="5" max="200" step="5" value="60" /></label>
+      <h2>Génération</h2>
+      <label class="check"><input type="checkbox" role="switch" id="pauseToggle" /><span>Suspendre la construction</span></label>
+      <label class="check"><input type="checkbox" role="switch" id="profileToggle" /><span>Mesures de performance</span></label>
+      <pre id="profileStats" hidden></pre>
+      <pre id="mountStats"></pre>
+      <div class="actions"><button type="button" id="hideUi"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg>Masquer l’interface</button></div>
+      <h2>Commandes</h2>
+      <dl class="keys">
+        <dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></dt><dd>Se déplacer</dd>
+        <dt><kbd>Espace</kbd> <kbd>Maj</kbd></dt><dd>Monter, descendre</dd>
+        <dt><kbd>Alt</kbd></dt><dd>Accélérer</dd>
+        <dt>Glisser</dt><dd>Regarder autour</dd>
+        <dt>Clic au sol</dt><dd>S’y rendre</dd>
+        <dt><kbd>R</kbd></dt><dd>Suivre la route</dd>
+        <dt><kbd>F</kbd></dt><dd>Feu d’artifice</dd>
+        <dt><kbd>C</kbd></dt><dd>Animal</dd>
+        <dt><kbd>H</kbd></dt><dd>Hirondelles</dd>
+        <dt><kbd>E</kbd></dt><dd>Étourneaux</dd>
+        <dt><kbd>P</kbd></dt><dd>Spectateurs</dd>
+        <dt><kbd>I</kbd></dt><dd>Masquer l’interface</dd>
+      </dl>
+    </section>
+  </div>
+</aside>
+
+<section id="map" aria-label="Carte">
+  <div id="mapHead"><span>Touchez un point pour vous y rendre</span><button type="button" id="mapClose" aria-label="Réduire la carte"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <canvas id="mapCanvas"></canvas>
+  <button type="button" id="mapExpand" aria-label="Agrandir la carte"></button>
+  <div id="mapTools">
+    <button type="button" id="mapIn" aria-label="Zoomer"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button>
+    <button type="button" id="mapOut" aria-label="Dézoomer"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button>
+    <button type="button" id="mapHere" aria-label="Revenir à ma position"><svg class="ico" aria-hidden="true"><use href="#i-pin"/></svg></button>
+  </div>
+  <div id="mapCredit"><a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a></div>
+</section>
+<div id="hud"><strong id="hudPlace"></strong><span id="hudView"></span></div>
+<div id="attribution"></div>
+
+<div id="stick" aria-hidden="true"><div id="stickKnob"></div></div>
+<div id="lift">
+  <button type="button" id="upBtn" aria-label="Monter (maintenir)"><svg class="ico" aria-hidden="true"><use href="#i-up"/></svg></button>
+  <button type="button" id="downBtn" aria-label="Descendre (maintenir)"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg></button>
 </div>
-<button id="menuToggle" title="Réglages" aria-label="Réglages">⚙️</button>
-
-<div id="panel">
-  <label class="check"><input id="profileToggle" type="checkbox"> Mesures de performance</label>
-  <pre id="profileStats" hidden style="font-size:10px;white-space:pre-wrap"></pre>
-  <h1><span class="dot" id="dot"></span> WorldPaint — démo</h1>
-  <a class="atlas-link" href="lab/regions.html">Ouvrir l’atlas des régions naturelles →</a>
-
-  <div class="section">Scène figée</div>
-  <div class="help" style="margin-bottom: 6px">
-    Départ, arrivée, rejeu : <code>createWorld({ reach })</code> ne bâtit que
-    ce qui est à quelques dizaines de mètres, en un seul <code>mountAt</code>,
-    sans recentrage. Recharge la page.
-  </div>
-  <label class="check" style="margin-bottom: 6px">
-    <input type="checkbox" id="reachToggle" />
-    Portée limitée
-  </label>
-  <div class="field">
-    <input type="number" id="reachInput" min="20" max="1000" step="10" value="160" style="width:80px" /> m
-  </div>
-  <pre id="mountStats" style="font-size:10px;white-space:pre-wrap;margin:6px 0"></pre>
-
-  <div class="section">Afficheur</div>
-  <div class="help" style="margin-bottom: 6px">
-    Remplace un mot de la région en vigueur et reconstruit le décor sur place.
-    ⚠ signale un mot que le décor ne rend pas encore.
-  </div>
-  <label class="check" style="margin-bottom: 6px">
-    <input type="checkbox" id="showcaseToggle" />
-    Mode afficheur
-  </label>
-  <div class="field">
-    <select id="showcaseField" disabled></select>
-  </div>
-  <div class="field">
-    <select id="showcaseWord" disabled></select>
-  </div>
-
-  <hr />
-
-  <div id="worldPanel">
-  <label class="check" title="🗺️ vient de la carte (OpenStreetMap) — 🤖 est inventé par la procédure">
-    <input type="checkbox" id="showLabels" />
-    Afficher le nom des objets
-  </label>
-
-  <label class="check">
-    <input type="checkbox" id="showCorridor" />
-    Afficher l’emprise routière
-  </label>
-
-  <label class="check" title="axes, rives, nœuds d’ancrage, carrefours et leurs branches, niveaux de croisement, ouvrages, lignes recousues">
-    <input type="checkbox" id="showRoadGraph" />
-    Afficher le réseau routier compris
-  </label>
-
-  <label class="check" title="les arêtes des triangles du sol : ce qui recouvre une chaussée en porte, ou n’est pas du terrain">
-    <input type="checkbox" id="showTerrainMesh" />
-    Afficher la maille du terrain
-  </label>
-
-  <hr />
-
-  <div class="section">Faune</div>
-  <div class="help" style="margin-bottom: 6px">
-    Un événement, pas du décor : l’application demande au moteur qu’une bête
-    traverse devant la caméra (<code>world.crossFauna</code>). Elle ne sera pas
-    là au passage suivant.
-  </div>
-  <div class="field">
-    <select id="faunaKind"></select>
-  </div>
-  <div class="slider">
-    <div class="row"><span>Distance devant</span><span class="val" id="faunaDistanceVal"></span></div>
-    <input type="range" id="faunaDistance" min="15" max="140" step="5" value="55" />
-  </div>
-  <div class="field">
-    <button type="button" id="faunaCross" style="width: 100%">Faire traverser (C)</button>
-  </div>
-  <div class="field">
-    <button type="button" id="swallowsPerch" style="width: 100%" title="une rangée sur la ligne aérienne la plus proche (de jour ; les poteaux ne bordent que les routes principales et secondaires hors agglomération)">Hirondelles sur le fil (H)</button>
-  </div>
-  <div class="field">
-    <button type="button" id="starlingsRaise" style="width: 100%" title="un vol qui jaillit de la cime d’une lisière boisée, devant de préférence (de jour)">Étourneaux d’un arbre (E)</button>
-  </div>
-
-  <hr />
-
-  <div class="section">Région naturelle</div>
-  <div class="field">
-    <select id="region"></select>
-  </div>
-  <div class="help" id="regionHint" style="margin-bottom: 2px"></div>
-
-  <hr />
-
-  <div class="section">Saison</div>
-  <div class="field">
-    <select id="season">
-      <option value="">Date du jour</option>
-      <option value="ete">Été</option>
-      <option value="automne">Automne</option>
-      <option value="hiver">Hiver</option>
-    </select>
-  </div>
-
-  <hr />
-
-  <div class="section">Heure</div>
-  <label class="check" style="margin-bottom: 6px">
-    <input type="checkbox" id="realTime" checked />
-    Heure réelle
-  </label>
-  <div class="slider">
-    <div class="row"><span>Heure du jour</span><span class="val" id="hourVal">—</span></div>
-    <input type="range" id="hour" min="0" max="24" step="0.25" value="13" />
-  </div>
-
-  <hr />
-
-  <div class="section">Météo</div>
-  <div class="presets" id="presets"></div>
-
-  <div class="slider">
-    <div class="row"><span>Couverture nuageuse</span><span class="val" id="cloudCoverVal"></span></div>
-    <input type="range" id="cloudCover" min="0" max="100" value="91" />
-  </div>
-  <div class="slider">
-    <div class="row"><span>Densité des nuages</span><span class="val" id="cloudDensityVal"></span></div>
-    <input type="range" id="cloudDensity" min="0" max="100" value="55" />
-  </div>
-  <div class="slider">
-    <div class="row"><span>Précipitation</span><span class="val" id="precipitationVal"></span></div>
-    <input type="range" id="precipitation" min="0" max="100" value="0" />
-  </div>
-  <div class="field">
-    <select id="precipitationType">
-      <option value="rain">Pluie</option>
-      <option value="snow">Neige</option>
-    </select>
-  </div>
-  <div class="slider">
-    <div class="row"><span>Vent</span><span class="val" id="windVal"></span></div>
-    <input type="range" id="wind" min="0" max="100" value="25" />
-  </div>
-  <div class="slider">
-    <div class="row"><span>Direction du vent</span><span class="val" id="windDirectionVal"></span></div>
-    <input type="range" id="windDirection" min="0" max="359" value="0" />
-  </div>
-  <div class="slider">
-    <div class="row"><span>Brume</span><span class="val" id="hazeVal"></span></div>
-    <input type="range" id="haze" min="0" max="100" value="0" />
-  </div>
-  <div class="slider">
-    <div class="row"><span>Sol mouillé</span><span class="val" id="wetnessVal"></span></div>
-    <input type="range" id="wetness" min="0" max="100" value="0" />
-  </div>
-
-  <hr />
-
-  <div class="help">
-    <div class="row"><span>Avancer / reculer</span><span><kbd>↑</kbd> <kbd>↓</kbd></span></div>
-    <div class="row"><span>Se déplacer sur les côtés</span><span><kbd>←</kbd> <kbd>→</kbd></span></div>
-    <div class="row"><span>Monter / descendre</span><span><kbd>Espace</kbd> <kbd>Maj</kbd> ou ▲ ▼</span></div>
-    <div class="row"><span>Regarder autour</span><span>glisser-clic</span></div>
-    <div class="row"><span>Se téléporter</span><span>clic simple au sol</span></div>
-    <div class="row"><span>Accélérer</span><span><kbd>Alt</kbd></span></div>
-    <div class="row"><span>Faire traverser une bête</span><span><kbd>C</kbd></span></div>
-  </div>
-  </div>
-</div>
-
-<div id="coords"><span id="coordsText">—</span><button id="copyCoordsBtn" title="Copier les coordonnées" aria-label="Copier les coordonnées">⧉</button></div>
-<canvas id="minimap" width="320" height="320" title="Cliquer pour l’ouvrir en grand"></canvas>
-
-<div id="quickbar">
-  <button id="upBtn" title="Monter (maintenir)" aria-label="Monter">▲</button>
-  <button id="downBtn" title="Descendre (maintenir)" aria-label="Descendre">▼</button>
-  <button id="weatherBtn" title="Temps suivant">⛅</button>
-  <button id="streetViewBtn" title="Ouvrir Google Street View ici">🧭</button>
-</div>
-
-<div id="worldMapOverlay" class="map-overlay" hidden>
-  <div id="worldMapHeader">
-    <span>Cliquer sur la carte pour s’y rendre</span>
-    <button id="worldMapClose" title="Fermer">✕</button>
-  </div>
-  <div id="worldMap"></div>
-</div>
-
-<div id="mapOverlay" hidden>
-  <div id="mapOverlayHeader">
-    <span>Glisser pour explorer la carte, cliquer pour s’y téléporter — <span id="mapOverlayLegend"></span></span>
-    <button id="mapOverlayClose" title="Fermer">✕</button>
-  </div>
-  <div id="mapOverlayBody">
-    <canvas id="minimapBig" width="1400" height="1400"></canvas>
-  </div>
-</div>
+<button type="button" id="showUi" aria-label="Afficher l’interface" hidden><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg></button>
 
 <script type="importmap">
 {

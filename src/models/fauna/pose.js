@@ -43,10 +43,11 @@ export function posedY(attributes, i, sit, lie) {
   if (limb >= LIMB.LEG_FRONT_LEFT && limb <= LIMB.LEG_REAR_RIGHT) {
     const posture = attributes[SHAPE_ATTRIBUTE];
     const knee = attributes[JOINT_ATTRIBUTE];
-    if (knee.getZ(i) > 0.5) {
+    const part = knee.getZ(i);
+    if (part > 0) {
       const ky = knee.getX(i);
       const kz = knee.getY(i);
-      const angle = sit * posture.getY(i) + lie * posture.getW(i);
+      const angle = part * (sit * posture.getY(i) + lie * posture.getW(i));
       [y, z] = rotX(angle, y - ky, z - kz);
       y += ky;
       z += kz;

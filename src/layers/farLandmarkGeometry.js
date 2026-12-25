@@ -18,7 +18,8 @@
  *   spatial n'a donc pas de graine à garder.
  */
 import { Kit } from '../models/kit.js';
-import { appendCampanileTop, personalityLookFor, towerFoot, towerRise, towerSide } from './buildingLayer.js';
+import { appendCampanileTop, towerFoot, towerRise, towerSide } from './towerGeometry.js';
+import { personalityLookFor } from './buildingLooks.js';
 import { appendBellGable } from './buildingCharacterGeometry.js';
 import { pushValues } from './facetBuffers.js';
 import { ruinFormByName } from './ruinGeometry.js';

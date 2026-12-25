@@ -56,8 +56,9 @@ npm run demo
 ```
 
 opens a standalone demo (plain three.js, no framework) at
-<http://localhost:4173/demo/> — free-fly keyboard navigation, click to
-teleport, an "show object names" checkbox and a place search field. The same
+<http://localhost:4173/demo/> — fly anywhere from the keyboard or a touch
+screen, search a place or pick one on the map, and try the public API live:
+sky and weather, events, regions, rendering cost, debug overlays. The same
 demo is also hosted at <https://jbmvl.github.io/worldpaint/demo/>, no install
 needed. See [`demo/README.md`](./demo/README.md) for details. Short of that,
 the other way to see WorldPaint running is through an application that
@@ -204,6 +205,28 @@ within 30 m, and are then forgotten.
 of a treetop on the nearest wood edge (a roost if one is within 450 m, else
 preferably in the direction of `forward`), and returns where it starts from,
 or `null` with no wood nearby.
+
+`world.launchFireworks(lng, lat, options)` fires a fireworks show from a point
+of the map:
+
+```js
+const show = world.launchFireworks(2.2930, 48.8595, {
+  shells: 40,               // 1 to 160, 30 by default
+  durationS: 25,            // how long shells keep going up
+  heightM: [180, 300],      // burst height above the launch point
+  spreadM: 120,             // radius of the launch area
+  colors: ['#4060ff', '#ffffff', '#ff3040'], // the theme's own by default
+});
+show.bursts;                // [{ atS, kind, x, y, z }] — cue your sounds on these
+show.stop();                // puts it out at once; `show.done` tells when it is over
+```
+
+Every option has a default. `altitudeM` launches from a roof, `size` scales
+the bursts, `kinds` picks among `FIREWORK_KINDS`, `finale: false` drops the
+closing barrage, and `seed` replays the same show. It follows `advance`, up to
+six shows run at once (the oldest gives way), and it looks its best at night.
+It returns `null` before the first `setCenter` or without relief at that point.
+The library plays no sound.
 
 Deer, goats and foxes bound; everything else trots. That is decided per species
 (`FAUNA_SPECIES[kind].bound`) and blended in with speed, so a walking deer
@@ -489,6 +512,11 @@ Attribution for whatever you display is your responsibility;
 the OpenMapTiles schema specifically — a different vector-tile schema will
 need its own mapping in `layers/`.
 
+`src/core/landmarks/` embeds building shapes extracted from OpenStreetMap,
+© OpenStreetMap contributors, under the
+[ODbL](https://opendatacommons.org/licenses/odbl/): it stays under that licence,
+whatever the licence of the code.
+
 ## Status
 
 - WorldPaint is currently used in [Dot Racing](https://github.com/jbmvl/1230-bornes)
@@ -497,9 +525,8 @@ need its own mapping in `layers/`.
   change before a 1.0.
 - A standalone demo exists — hosted at
   <https://jbmvl.github.io/worldpaint/demo/>, or `npm run demo` locally (see
-  `demo/README.md`) — free-fly keyboard navigation, click-to-teleport, an
-  object-name overlay and a place search. It is a thin application, not a
-  reference UI.
+  `demo/README.md`) — it exposes the whole public API, on desktop and mobile.
+  It is a demonstration, not a reference UI.
 - There is no published npm package yet.
 
 ## Philosophy / roadmap

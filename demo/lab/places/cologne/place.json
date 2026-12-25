@@ -1,0 +1,18 @@
+{
+  "name": "cologne",
+  "label": "Cologne",
+  "lng": 6.9581,
+  "lat": 50.9413,
+  "zoom": 14,
+  "tiles": 9,
+  "elevation": {
+    "zoom": 13,
+    "encoding": "terrarium",
+    "extension": "webp",
+    "source": "tiles.mapterhorn.com"
+  },
+  "vector": {
+    "maxZoom": 14,
+    "source": "tiles.openfreemap.org"
+  }
+}

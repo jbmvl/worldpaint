@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFarLandmarks, farLandmarkBox, farLandmarkKit } from '../src/layers/farLandmarkGeometry.js';
-import { towerRise, towerSide } from '../src/layers/buildingLayer.js';
+import { towerRise, towerSide } from '../src/layers/towerGeometry.js';
 import { createFacetBuffer } from '../src/layers/facetBuffers.js';
 import { defaultTheme } from '../src/themes/default.js';
 

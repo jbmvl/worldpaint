@@ -15,7 +15,8 @@ import { GenerationGate } from '../src/core/generationGate.js';
 import { WorldComposer } from '../src/worldComposer.js';
 import { BuildingLayer, BUILDING_RADIUS_M, BUILDING_SOURCE_LAYER } from '../src/layers/buildingLayer.js';
 import { BRIDGE_RADIUS_M } from '../src/layers/bridgeLayer.js';
-import { RoadNetwork, ROAD_RADIUS_M } from '../src/layers/roadNetwork.js';
+import { RoadNetwork } from '../src/layers/roadNetwork.js';
+import { ROAD_RADIUS_M } from '../src/layers/roadStyle.js';
 
 /** `document` minimal : la couche bâtie dessine ses étiquettes dans un canvas. */
 const anything = () => new Proxy(function () {}, {

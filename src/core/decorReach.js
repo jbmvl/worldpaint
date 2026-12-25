@@ -22,6 +22,9 @@ export const DECOR_STEP_M = 250;
 /** Portée minimale du détail de chaque couche (marge de 50 m pour l'observateur qui avance pendant la relève). */
 export const DECOR_STABLE_RADIUS_M = NEAR_M + DECOR_STEP_M + 50;
 
+/** Au-delà de cette distance d'un bloc boisé, son sous-étage ne montre plus rien, en mètres. */
+export const UNDERSTORY_FAR_M = 250;
+
 /** Marge de la zone stable pour l'observateur qui avance pendant la relève, en mètres. */
 const RELIEF_MARGIN_M = DECOR_STABLE_RADIUS_M - NEAR_M - DECOR_STEP_M;
 

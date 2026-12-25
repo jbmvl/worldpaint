@@ -6,7 +6,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {isWallFootprint,facadeThickness,isTransitStop,isTransitShelter,isolatedTinyFootprintsSteps} from '../src/layers/buildingInterpretation.js';
-import {buildingPersonalityFor,appendOpenings,personalityLookFor} from '../src/layers/buildingLayer.js';
+import { buildingPersonalityFor, appendOpenings } from '../src/layers/buildingLayer.js';
+import { personalityLookFor } from '../src/layers/buildingLooks.js';
 import {createLocalFrame} from '../src/core/tileMath.js';
 import { testFrame } from './testFrame.mjs';
 

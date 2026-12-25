@@ -34,7 +34,7 @@ import { roofRise } from '../src/layers/roofGeometry.js';
 import { waterwayStyleFor, SURFACE_KINDS } from '../src/terrain/groundClassMap.js';
 import { windowGrid, isHiddenOutline, mergeTwinPersonalities, assignPersonalities, dropTwinFootprints } from '../src/layers/buildingLayer.js';
 import { forestTypeAt, forestComposition } from '../src/layers/vegetationLayer.js';
-import { roadStyleFor } from '../src/layers/roadNetwork.js';
+import { roadStyleFor } from '../src/layers/roadStyle.js';
 import { furnitureSpecsFor, FURNITURE_BUILDERS } from '../src/layers/furnitureKit.js';
 import { hedgeStyleFor } from '../src/layers/hedgeGeometry.js';
 import { resamplePath } from '../src/layers/ribbonGeometry.js';

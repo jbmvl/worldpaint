@@ -127,4 +127,7 @@ const furniture = {
   },
 };
 
-export const winterTheme = { trees, surfaces, crops: standing, terrain, roofs, furniture };
+/** Une cheminée de toit sur trois fume. */
+const chimneySmoke = { ...defaultTheme.chimneySmoke, share: 1 / 3 };
+
+export const winterTheme = { trees, surfaces, crops: standing, terrain, roofs, furniture, chimneySmoke };

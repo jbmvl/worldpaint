@@ -35,6 +35,8 @@
  * `date` le jour (`'10-15'`, le 21 juin sinon), `fov` l'angle vertical.
  * `height` pose l'œil à cette hauteur au-dessus du point, regard au cap :
  * la vue d'un piéton ou d'une voiture de Street View (`distance` est ignoré).
+ * `fireworks` tire un feu d'artifice par `world.launchFireworks` et le montre à
+ * `atS` secondes : `{ lng, lat, atS: 12, seed: 7, shells: 40 }`, `null` pour l'éteindre.
  * Un lieu sans tuiles vectorielles se rejoue en relief nu.
  */
 import * as THREE from 'three';
@@ -235,8 +237,17 @@ async function walk({ fromX = 0, fromZ = 0, toX = 2000, toZ = 0, step = 50, radi
 }
 
 window.placeLab = {
-  set({ word, region, ...options } = {}) {
+  set({ word, region, fireworks, ...options } = {}) {
     Object.assign(state, options);
+    if (fireworks !== undefined) {
+      const { composer } = world;
+      composer.fireworks.clear();
+      if (fireworks) {
+        const { lng = place.lng, lat = place.lat, atS = 10, ...show } = fireworks;
+        world.launchFireworks(lng, lat, show);
+        composer.fireworks.advance(atS, world.frame);
+      }
+    }
     if (Number.isFinite(options.lng) && Number.isFinite(options.lat)) {
       const p = world.frame.toLocal(options.lng, options.lat);
       state.x = p.x;

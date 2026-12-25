@@ -12,6 +12,7 @@ export { WorldComposer, WORLD_ATTRIBUTION, FAUNA_CROSS_AHEAD_M } from './worldCo
 // l'observateur. Le catalogue dit quelles espèces existent, et ce qu'elles
 // savent faire (allures, famille, foulée).
 export { FAUNA_KINDS, FAUNA_SPECIES } from './models/fauna/index.js';
+export { FIREWORK_KINDS } from './layers/fireworks.js';
 export { DASH_SPAN_M } from './layers/faunaMotion.js';
 
 // --- La direction artistique ------------------------------------------------
@@ -63,6 +64,7 @@ export {
   LABEL_RADIUS_M,
   LABEL_SOURCE_OSM,
   LABEL_SOURCE_GENERATED,
+  LABEL_BUILDING_PERSONALITY,
 } from './inspect/objectLabels.js';
 export { forestTypeAt, forestSpeciesAt } from './layers/vegetationLayer.js';
 

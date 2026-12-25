@@ -16,7 +16,8 @@
  * `only` : l'indice d'une seule église, au centre.
  */
 import * as THREE from 'three';
-import { BuildingLayer, regionalLookFor } from '/src/layers/buildingLayer.js';
+import { BuildingLayer } from '/src/layers/buildingLayer.js';
+import { regionalLookFor } from '/src/layers/buildingLooks.js';
 import { Kit } from '/src/models/kit.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });

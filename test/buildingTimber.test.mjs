@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { appendTimberFrame } from '../src/layers/buildingCharacterGeometry.js';
-import { timberSpan, hasTimberFrame, pushBand, WINDOW_LIFT_M } from '../src/layers/buildingLayer.js';
+import { timberSpan, hasTimberFrame, WINDOW_LIFT_M } from '../src/layers/buildingLayer.js';
+import { pushBand } from '../src/layers/panelGeometry.js';
 import { buildingStyleAt } from '../src/layers/townStyle.js';
 import { createLocalFrame } from '../src/core/tileMath.js';
 import { defaultTheme } from '../src/themes/default.js';

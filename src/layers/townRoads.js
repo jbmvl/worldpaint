@@ -14,7 +14,7 @@
  * elle-même, parce qu'elle garde ceux qui passent sous un bâtiment.
  */
 import { lngToTileX, latToTileY } from '../core/tileMath.js';
-import { roadStyleFor, roadLines, hiddenInTown } from './roadNetwork.js';
+import { roadStyleFor, roadLines, hiddenInTown } from './roadStyle.js';
 import { WORK_TUNNEL } from './roadWorks.js';
 
 /**

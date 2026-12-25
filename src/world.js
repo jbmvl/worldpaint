@@ -12,7 +12,8 @@
  * a été demandé), dispose. Plus un sixième, à part : `crossFauna`, qui ne
  * construit ni n'avance rien — il déclenche un événement (voir
  * `WorldComposer.crossFauna`). `cheer` est son pendant au bord de la route,
- * `perchSwallows` sur la ligne aérienne, `raiseStarlings` à la lisière d'un bois.
+ * `perchSwallows` sur la ligne aérienne, `raiseStarlings` à la lisière d'un bois,
+ * `launchFireworks` dans le ciel.
  *
  * `roadPositionAt`, `roadSnapAt`, `roadLaneAt` et `roadsideAt` ne sont ni l'un
  * ni l'autre : des questions, pas des actions — à quelle altitude passe la
@@ -882,6 +883,34 @@ export class World {
     const frame = this.composer.bubble?.frame;
     if (!frame) return null;
     return this.composer.raiseStarlings({ at: frame.toLocal(lng, lat), forward });
+  }
+
+  /**
+   * Tire un feu d'artifice à `(lng, lat)`. Un événement, comme `crossFauna` :
+   * il se déroule au rythme d'`advance` et s'oublie une fois fini. Six au plus
+   * en même temps, le plus ancien cède. Il se voit de loin, brume comprise ;
+   * de jour il pâlit.
+   *
+   * @param {number} lng
+   * @param {number} lat
+   * @param {Object} [options]
+   * @param {number} [options.shells=30] Bombes, 160 au plus.
+   * @param {number} [options.durationS=25] Durée des tirs, en secondes.
+   * @param {number} [options.spreadM=50] Rayon de l'aire de tir, en mètres.
+   * @param {number|number[]} [options.heightM=[110, 190]] Hauteur d'éclatement, ou `[min, max]`.
+   * @param {number} [options.altitudeM=0] Départ au-dessus du sol : un toit, une tour.
+   * @param {number} [options.size=1] Taille des bombes, de 0,3 à 3.
+   * @param {string[]} [options.kinds] Parmi `FIREWORK_KINDS`.
+   * @param {Array<string|number>} [options.colors] Teintes three.js (`'#ff0000'`), celles du thème sinon.
+   * @param {boolean} [options.finale=true] Bouquet final, dès dix bombes.
+   * @param {number} [options.seed] Le même programme à chaque tir.
+   * @returns {{position:Object, durationS:number, bursts:Array<{atS:number, kind:string, x:number, y:number, z:number}>, done:boolean, stop:Function}|null}
+   *          `bursts` donne l'instant (depuis le tir) et la position de scène de
+   *          chaque éclatement, pour caler les sons ; `null` avant le premier
+   *          `setCenter`, ou sans relief sous le point.
+   */
+  launchFireworks(lng, lat, options = {}) {
+    return this.composer.launchFireworks({ ...options, lng, lat });
   }
 
   /**

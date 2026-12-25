@@ -100,7 +100,7 @@ const FOOT_PROFILES = new Set(['path', 'cycleway', 'steps']);
  * passe au-dessus d'aucune voie, `road` pour l'ouvrage de la famille. Une voie
  * rapide garde toujours le sien.
  *
- * @param {string} profile Profil de la voie (`roadNetwork.ROAD_CLASSES`).
+ * @param {string} profile Profil de la voie (`roadStyle.ROAD_CLASSES`).
  * @param {{length:number, rise:number, endRise:number, overRoad:boolean}} span
  *   Longueur, plus grande hauteur au-dessus du terrain, plus grande des deux
  *   hauteurs aux bouts, et présence d'une voie dessous.

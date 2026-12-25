@@ -7,7 +7,7 @@
  * seules les proportions et la couleur changent.
  */
 
-import { AnimalKit, LIMB, robe } from '../animalKit.js';
+import { AnimalKit, LIMB, rings, robe } from '../animalKit.js';
 import { canid } from './wildlife.js';
 
 /**
@@ -19,123 +19,114 @@ import { canid } from './wildlife.js';
 export function cat(C) {
   const k = new AnimalKit(C);
   const coat = robe(1);
-  const belly = robe(1.3);
+  const pale = robe(1.55);
+  const stripe = robe(0.5);
 
-  // De la croupe au cou. Les hanches sont plus larges que la taille, la
-  // poitrine plus haute que large : c'est ce galbe qui fait un chat et non
-  // un tube à pattes.
-  k.loft({
+  k.skin({
     sides: 8,
-    color: coat,
-    colorBelly: belly,
-    sections: [
-      { z: -0.215, y: 0.25, w: 0.035, h: 0.04 },
-      { z: -0.19, y: 0.252, w: 0.068, h: 0.07 },
-      { z: -0.13, y: 0.256, w: 0.084, h: 0.082 },
-      { z: -0.06, y: 0.254, w: 0.074, h: 0.074 },
-      { z: 0.02, y: 0.256, w: 0.074, h: 0.08 },
-      { z: 0.1, y: 0.262, w: 0.074, h: 0.086 },
-      { z: 0.16, y: 0.275, w: 0.06, h: 0.072 },
-      { z: 0.21, y: 0.3, w: 0.04, h: 0.048 },
-    ],
+    rings: rings([
+      [-0.22, 0.242, 0],
+      [-0.2, 0.24, 0.045, 0.043, 0.05],
+      [-0.135, 0.236, 0.073, 0.062, 0.08],
+      [-0.06, 0.232, 0.066, 0.052, 0.074],
+      [-0.02, 0.23, 0.067, 0.052, 0.078],
+      [0.05, 0.232, 0.069, 0.056, 0.083],
+      [0.1, 0.236, 0.067, 0.059, 0.082],
+      [0.16, 0.246, 0.052, 0.052, 0.068],
+      [0.195, 0.253, 0],
+    ]),
+    // Tigré : un tronçon sur deux plus sombre, dos et flancs seulement.
+    color: ({ s, up }) => (up < -0.5 ? pale : s % 2 && up > -0.3 ? stripe : up > 0.9 ? robe(0.8) : coat),
   });
 
-  for (const [limb, x, z] of [
-    [LIMB.LEG_FRONT_LEFT, -0.045, 0.125],
-    [LIMB.LEG_FRONT_RIGHT, 0.045, 0.125],
-    [LIMB.LEG_REAR_LEFT, -0.052, -0.135],
-    [LIMB.LEG_REAR_RIGHT, 0.052, -0.135],
-  ]) {
-    const front = z > 0;
-    k.leg({
-      limb, x, z,
-      top: 0.245,
-      // L'avant est droit ; l'arrière a le jarret en arrière, et la cuisse
-      // épaisse qui le porte.
-      bend: front ? 0.008 : -0.055,
-      knee: front ? 0.5 : 0.46,
-      width: front ? 0.03 : 0.046,
-      widthFoot: front ? 0.02 : 0.021,
-      foot: 0.026,
-      footHeight: 0.016,
-      color: coat,
-      footColor: belly,
-    });
-  }
+  k.legs({
+    front: { x: 0.036, z: 0.115, top: 0.22, bend: 0.004, knee: 0.5, width: 0.046, haunch: [0.03, 0.034] },
+    rear: { x: 0.052, z: -0.13, top: 0.225, bend: -0.045, knee: 0.52, plant: -0.012, width: 0.08, haunch: [0.07, 0.055] },
+    widthFoot: 0.024,
+    foot: 0.031,
+    footHeight: 0.018,
+    toe: 0.95,
+    sole: true,
+    color: coat,
+    footColor: pale,
+  });
 
   // La tête prolonge le cou, pivot à la nuque : elle se lève, se baisse pour
   // flairer et se tourne vers ce qui passe.
-  k.part(LIMB.HEAD, [0, 0.3, 0.2], (h) => {
-    h.loft({
+  k.part(LIMB.HEAD, [0, 0.255, 0.165], (h) => {
+    const skin = h.skin({
       sides: 8,
-      color: coat,
-      colorBelly: belly,
-      sections: [
-        { z: 0.205, y: 0.305, w: 0.035, h: 0.04 },
-        { z: 0.235, y: 0.325, w: 0.054, h: 0.05 },
-        // Les joues : plus larges que le crâne, c'est la tête ronde du chat.
-        { z: 0.275, y: 0.326, w: 0.062, h: 0.052 },
-        { z: 0.31, y: 0.322, w: 0.05, h: 0.044 },
-        // Museau court et bas.
-        { z: 0.335, y: 0.314, w: 0.028, h: 0.026 },
-      ],
+      rings: rings([
+        [0.13, 0.258, 0.052, 0.05, 0.064, 0.2],
+        [0.17, 0.281, 0.054, 0.046, 0.054, 0.7],
+        [0.2, 0.306, 0.067, 0.05, 0.058],
+        [0.236, 0.314, 0.079, 0.058, 0.064],
+        [0.27, 0.306, 0.064, 0.047, 0.053],
+        [0.29, 0.295, 0.037, 0.024, 0.031],
+        [0.307, 0.292, 0.014, 0.008, 0.01],
+        [0.31, 0.292, 0],
+      ]),
+      color: ({ s, up }) => (s === 6 ? C.nose : s === 5 || (up < -0.5 && s < 5) ? pale : up > 0.9 && s === 2 ? stripe : coat),
     });
-    h.box({ width: 0.012, height: 0.009, depth: 0.012, y: 0.33, z: 0.34, color: C.nose });
-    for (const side of [-1, 1]) {
-      // Œil en amande, tourné un peu vers le côté, pupille verticale.
-      h.box({ width: 0.02, height: 0.014, depth: 0.01, x: side * 0.026, y: 0.336, z: 0.312, yaw: side * 0.35, color: C.iris });
-      h.box({ width: 0.005, height: 0.013, depth: 0.004, x: side * 0.0275, y: 0.336, z: 0.317, yaw: side * 0.35, color: C.eye });
-    }
-    // Grandes oreilles triangulaires, pointues, un peu tournées vers
-    // l'extérieur : le repère qui sépare un chat d'un chiot à cette distance.
-    h.ears({ x: 0.032, y: 0.352, z: 0.262, length: 0.052, width: 0.044, depth: 0.012, tilt: 0.12, spread: 0.45, tip: 0.08, yaw: 0.3, color: coat });
-    h.muzzle([0, 0.31, 0.345]);
+    h.eyes(skin, { s: 4.12, angle: 0.72, size: 0.009, color: C.eye, iris: C.iris });
+    // Grandes oreilles triangulaires, un peu tournées vers l'extérieur : le
+    // repère qui sépare un chat d'un chiot à cette distance.
+    h.ears({ x: 0.043, y: 0.352, z: 0.228, length: 0.045, width: 0.055, belly: 0.2, spread: 0.32, tilt: 0.05, yaw: 0.25, color: coat, colorInner: C.muzzle });
+    h.muzzle([0, 0.283, 0.308]);
   });
 
-  // Queue longue et souple, en cinq tronçons : elle ondule à l'arrêt, se
-  // dresse en crosse au pas, et s'enroule au sol, d'un côté, quand le chat
-  // s'est posé.
+  // Queue longue et souple : elle ondule à l'arrêt, se dresse en crosse au pas,
+  // et s'enroule au sol, d'un côté, quand le chat s'est posé.
   k.tail({
-    y: 0.262,
+    y: 0.253,
     z: -0.205,
-    length: 0.27,
-    width: 0.024,
-    widthEnd: 0.016,
+    length: 0.29,
     droop: 0.55,
-    segments: 5,
+    sides: 5,
+    profile: [[0, 0.014], [0.2, 0.0135], [0.4, 0.013], [0.6, 0.0125], [0.8, 0.012], [0.94, 0.01], [1, 0]],
     wave: 0.5,
-    shape: { lift: 1.25, curl: 0.6, droop: 0.55, wrap: 2.6 },
-    color: coat,
+    shape: { lift: 1.25, curl: 0.6, droop: 0.55, wrap: 1.5 },
+    color: ({ s }) => (s % 2 || s > 3 ? stripe : coat),
   });
 
   // Assis : l'avant reste debout, l'arrière s'abaisse autour des épaules, les
   // cuisses se replient sous le corps. Couché : en sphinx, les pattes avant
   // allongées devant, les arrière repliées sous les flancs.
   k.pose({
-    seat: [0.245, 0.125],
-    sit: { pitch: 0.65, front: [0.65, 0], rear: [-0.8, 3.4] },
-    lie: { pitch: 0, front: [-0.9, -0.7], rear: [-1.4, 3.4] },
+    seat: [0.22, 0.115],
+    sit: { pitch: 0.7, front: [0.7, 0], rear: [-1.5, 2.1] },
+    lie: { pitch: 0, front: [-0.9, -0.7], rear: [-1.3, 3.4] },
   });
   return k;
 }
 
 /**
- * Chien : le corps `canid` réglé sur un corniaud de cour plutôt qu'un fauve —
- * plus trapu qu'un renard, la queue plus courte que celle d'un loup et
- * portée moins basse.
+ * Chien : le corps `canid` réglé sur un corniaud de cour plutôt qu'un fauve.
+ * Oreilles tombantes, museau plus court et queue relevée : trois signes de
+ * bête domestique, lisibles avant la robe.
  */
 export function dog(C) {
   return canid(C, {
-    scale: 0.95,
-    tailLength: 0.34,
-    tailWidth: 0.075,
-    tailDroop: 0.15,
-    earLength: 0.13,
-    muzzle: 0.2,
-    chestDepth: 1.05,
+    scale: 0.82,
+    muzzle: 0.17,
+    jowl: 1.25,
+    legWidth: 1.5,
+    ears: { x: 0.068 * 0.82, y: 0.875 * 0.82, length: 0.12, width: 0.1, belly: 0.5, spread: 2.75, color: robe(0.5) },
+    tailLength: 0.36,
+    tailDroop: -0.45,
+    tail: [[0, 0.028], [0.35, 0.03], [0.75, 0.024], [1, 0]],
+    tailTip: C.cream,
+    bib: C.cream,
+    saddle: robe(0.62),
+    socks: C.cream,
+    shank: robe(1),
+    cheek: robe(1),
+    head: 1.15,
+    thigh: 1.25,
+    ruff: 1.12,
     pose: {
-      sit: { pitch: 0.6, front: [0.6, 0], rear: [-1.1, 3.4] },
-      lie: { pitch: 0, front: [-1.2, -0.3], rear: [-1.7, 3.4] },
+      sit: { pitch: 0.9, front: [0.9, 0], rear: [-1.3, 2.1] },
+      lie: { pitch: 0, front: [-0.95, -0.6], rear: [-1.3, 3] },
     },
   });
 }

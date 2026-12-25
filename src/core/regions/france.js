@@ -105,6 +105,18 @@ export default {
       trees: ['oak', 'chestnut', 'ash'],
     },
     {
+      id: 'paris',
+      name: 'Paris',
+      anchors: [[2.342, 48.859]],
+      reachKm: 7,
+      matrix: 'openfield_cropland',
+      stone: 'limestone',
+      building: 'light_stone_zinc',
+      farming: ['cereal', 'fallow'],
+      trees: ['ash', 'oak', 'hornbeam'],
+      townStoreys: [5, 7],
+    },
+    {
       id: 'vexin',
       name: 'Vexin',
       anchors: [[1.8, 49.15]],

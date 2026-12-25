@@ -131,7 +131,7 @@ import {
 } from './groundClassFinish.js';
 import { GroundFinisher } from './groundFinisher.js';
 import { ScratchArrays } from '../core/scratchArrays.js';
-import { roadStyleFor, roadLines, ROAD_RADIUS_M } from '../layers/roadNetwork.js';
+import { roadStyleFor, roadLines, ROAD_RADIUS_M } from '../layers/roadStyle.js';
 import { filterTownRoads } from '../layers/townRoads.js';
 import { CORRIDOR_MARGIN_M } from '../layers/roadCorridor.js';
 

@@ -5,7 +5,8 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BuildingLayer, towerSide, towerRise } from '../src/layers/buildingLayer.js';
+import { BuildingLayer } from '../src/layers/buildingLayer.js';
+import { towerSide, towerRise } from '../src/layers/towerGeometry.js';
 
 test('la flèche du clocher regarde dehors et ne double pas le dessus de la tour', () => {
   for (const angle of [0, 0.43, Math.PI / 2]) {
@@ -36,7 +37,7 @@ test('la flèche du clocher regarde dehors et ne double pas le dessus de la tour
 });
 
 test('le campanile du pays se ferme d’un toit bas qui regarde le ciel, et la coupole coiffe le clocher', async () => {
-  const { regionalLookFor, personalityLookFor } = await import('../src/layers/buildingLayer.js');
+  const { regionalLookFor, personalityLookFor } = await import('../src/layers/buildingLooks.js');
   const plain = personalityLookFor('church');
   assert.equal(regionalLookFor('church', null), plain, 'sans mot, l’église du thème');
   assert.equal(regionalLookFor('castle', { belfry: 'dome' }), personalityLookFor('castle'), 'le clocher ne change que l’église');
@@ -72,7 +73,8 @@ test('le campanile du pays se ferme d’un toit bas qui regarde le ciel, et la c
 });
 
 test('le clocher crénelé du pays perd son toit sous les merlons du château', async () => {
-  const { regionalLookFor, personalityLookFor, BuildingLayer } = await import('../src/layers/buildingLayer.js');
+  const { regionalLookFor, personalityLookFor } = await import('../src/layers/buildingLooks.js');
+  const { BuildingLayer } = await import('../src/layers/buildingLayer.js');
   const look = regionalLookFor('church', { belfry: 'crenellated' });
   assert.equal(look.spire.form, 'crenellated');
   assert.equal(look.crossingDome ?? null, null, 'pas de coupole');

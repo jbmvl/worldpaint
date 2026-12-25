@@ -27,7 +27,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createLocalFrame, lngToTileX, latToTileY } from '../src/core/tileMath.js';
 import { RoadIndex } from '../src/layers/roadGraph.js';
-import { ROAD_CLASSES } from '../src/layers/roadNetwork.js';
+import { ROAD_CLASSES } from '../src/layers/roadStyle.js';
 import { ROAD_PROFILES } from '../src/themes/default.js';
 import { planInfill, INFILL_STREET_PROFILES, INFILL_DIMENSIONS } from '../src/layers/buildingInfill.js';
 

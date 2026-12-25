@@ -5,7 +5,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { assignPersonalities, buildingPersonalityFor, personalityLookFor, outerRings } from '../src/layers/buildingLayer.js';
+import { assignPersonalities, buildingPersonalityFor, outerRings } from '../src/layers/buildingLayer.js';
+import { personalityLookFor } from '../src/layers/buildingLooks.js';
 import { createLocalFrame } from '../src/core/tileMath.js';
 import { ringArea, orientedBox } from '../src/layers/roofGeometry.js';
 import { castleTowers, appendBattlements, appendChurchWindows, appendRetailSign } from '../src/layers/buildingCharacterGeometry.js';
@@ -98,7 +99,7 @@ test('l’enseigne de grande surface reste lisible et contenue dans sa façade',
 });
 
 test('le château crénelé du pays perd son toit et couronne ses murs comme ses tours carrées', async () => {
-  const { regionalLookFor } = await import('../src/layers/buildingLayer.js');
+  const { regionalLookFor } = await import('../src/layers/buildingLooks.js');
   const { Kit } = await import('../src/models/kit.js');
   const plain=personalityLookFor('castle');
   assert.equal(regionalLookFor('castle',{fortress:'keep'}),plain,'sans surcharge, le donjon du thème');
@@ -124,7 +125,7 @@ test('le château crénelé du pays perd son toit et couronne ses murs comme ses
 });
 
 test('l’église et le château par défaut prennent la pierre et la couverture du pays', async () => {
-  const { regionalLookFor } = await import('../src/layers/buildingLayer.js');
+  const { regionalLookFor } = await import('../src/layers/buildingLooks.js');
   const { townPaletteFor } = await import('../src/layers/townStyle.js');
   const { defaultTheme } = await import('../src/themes/default.js');
   const plain=personalityLookFor('castle');

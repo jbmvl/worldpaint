@@ -111,6 +111,7 @@ import {
 import { createSightline, installSightlineClearing, setSightline } from '../materials/sightlineClearing.js';
 import { stableStand } from './stableStand.js';
 import { keptShare, thinningShareAt } from './standThinning.js';
+import { UNDERSTORY_FAR_M } from '../core/decorReach.js';
 import { defaultTheme } from '../themes/default.js';
 import { sharesFor } from '../core/regionInterpretation.js';
 import { pickShare } from './furniturePlacement.js';
@@ -284,8 +285,6 @@ export const UNDERSTORY_MAX_PER_TILE = 40000;
  * buissons bas : à plus de 150 m, sous les houppes, ils ne font plus un pixel.
  */
 export const UNDERSTORY_FULL_M = 150;
-/** Au-delà de cette distance d'un bloc, son sous-étage ne montre plus rien. */
-export const UNDERSTORY_FAR_M = 250;
 /** Plein puis éteint, au niveau économe (`detail.level: 'light'`). */
 export const UNDERSTORY_LIGHT_M = [90, 150];
 /** Déplacement de l'observateur avant de recompter l'éclaircie, en mètres. */
