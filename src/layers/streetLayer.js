@@ -36,6 +36,7 @@ import { streetSurfaceAt } from './townStyle.js';
 import { defaultTheme } from '../themes/default.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
 import { createProfileStore, drainProfileBuffer } from './facetBuffers.js';
+import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
 
 /** Chaussées qui peuvent porter un trottoir (dessertes ; pas de voie rapide, chemin, sentier ou piste cyclable). */
 export const STREET_PROFILES = new Set(['major', 'minor', 'lane']);
@@ -673,6 +674,7 @@ export class StreetLayer {
   _applyMarkings(buffer) {
     const { THREE } = this;
     const geometry = toColoredGeometry(THREE, buffer);
+    if (geometry) setBlocksInOrder(geometry);
 
     if (!geometry) {
       if (this.markingMesh) {
@@ -690,6 +692,7 @@ export class StreetLayer {
     }
 
     const mesh = new THREE.Mesh(geometry, this.markingMaterial);
+    drawVisibleBlocks(THREE, mesh);
     mesh.name = 'street-markings';
     mesh.matrixAutoUpdate = false;
     mesh.receiveShadow = true;

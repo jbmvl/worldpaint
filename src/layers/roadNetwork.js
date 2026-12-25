@@ -169,6 +169,7 @@ import {
   createRoadEdgeCanvas,
 } from '../materials/proceduralTextures.js';
 import { defaultTheme } from '../themes/default.js';
+import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
 
 /**
  * Le pictogramme cycliste, construit une fois : c'est un dessin fixe, en
@@ -2073,6 +2074,7 @@ export class RoadNetwork {
   *_applyMarkingsSteps(buffer) {
     const { THREE } = this;
     const geometry = yield* coloredProfileGeometrySteps(THREE, buffer);
+    if (geometry) setBlocksInOrder(geometry);
 
     if (!geometry) {
       if (this.markingMesh) {
@@ -2090,6 +2092,7 @@ export class RoadNetwork {
     }
 
     const mesh = new THREE.Mesh(geometry, this.materials.markings);
+    drawVisibleBlocks(THREE, mesh);
     mesh.name = 'road-markings';
     mesh.matrixAutoUpdate = false;
     mesh.receiveShadow = true;
@@ -2117,6 +2120,7 @@ export class RoadNetwork {
   *_applyJunctionBufferSteps(surface, buffer) {
     const { THREE } = this;
     const geometry = yield* ribbonProfileGeometrySteps(THREE, buffer);
+    if (geometry) setBlocksInOrder(geometry);
     const existing = this.junctionMeshes[surface];
 
     if (!geometry) {
@@ -2135,6 +2139,7 @@ export class RoadNetwork {
     }
 
     const mesh = new THREE.Mesh(geometry, this.materials.junctions[surface]);
+    drawVisibleBlocks(THREE, mesh);
     mesh.name = `road-junction-${surface}`;
     mesh.matrixAutoUpdate = false;
     mesh.receiveShadow = true;
@@ -2152,6 +2157,7 @@ export class RoadNetwork {
   *_applyBufferSteps(profile, buffer) {
     const { THREE } = this;
     const geometry = yield* ribbonProfileGeometrySteps(THREE, buffer);
+    if (geometry) setBlocksInOrder(geometry);
     const existing = this.meshes[profile];
 
     if (!geometry) {
@@ -2170,6 +2176,7 @@ export class RoadNetwork {
     }
 
     const mesh = new THREE.Mesh(geometry, this.materials.byProfile[profile]);
+    drawVisibleBlocks(THREE, mesh);
     mesh.name = `road-${profile}`;
     mesh.matrixAutoUpdate = false;
     mesh.receiveShadow = true;
