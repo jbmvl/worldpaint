@@ -575,8 +575,7 @@ export function paintRoadVerges(data, pixels, segments, at) {
   const farmRed = FARMLAND_ID * SURFACE_ID_STEP;
   const grassId = surfaceId('grass');
   let turned = 0;
-  forTexelsNearSegments(pixels, segments, at, 0, (i) => {
-    if (data[i] !== farmRed) return;
+  forTexelsNearSegments(pixels, segments, at, 0, (i) => data[i] === farmRed, (i) => {
     data[i] = grassId * SURFACE_ID_STEP;
     data[i + 1] = 0;
     data[i + 2] = surfaceSignature(grassId);
@@ -608,8 +607,7 @@ export function paintWaterwayBeds(data, pixels, segments, at) {
   const waterId = surfaceId('water');
   const waterRed = waterId * SURFACE_ID_STEP;
   let turned = 0;
-  forTexelsNearSegments(pixels, segments, at, 0.5 / at.perMeter, (i) => {
-    if (data[i] === waterRed) return;
+  forTexelsNearSegments(pixels, segments, at, 0.5 / at.perMeter, (i) => data[i] !== waterRed, (i) => {
     data[i] = waterRed;
     data[i + 1] = 0;
     data[i + 2] = surfaceSignature(waterId);
@@ -619,11 +617,12 @@ export function paintWaterwayBeds(data, pixels, segments, at) {
 }
 
 /**
- * Appelle `visit(indice)` pour chaque texel dont le centre tombe à moins de
- * `max(portée du tronçon, minReach)` de son axe. Tronçons : cinq nombres,
+ * Appelle `visit(indice)` pour chaque texel concerné dont le centre tombe à
+ * moins de `max(portée du tronçon, minReach)` de son axe. `concerns(indice)`
+ * passe avant la distance : une lecture écarte presque tous les texels. Tronçons : cinq nombres,
  * `ax, az, bx, bz, portée`, en mètres locaux.
  */
-function forTexelsNearSegments(pixels, segments, { left, top, perMeter }, minReach, visit) {
+function forTexelsNearSegments(pixels, segments, { left, top, perMeter }, minReach, concerns, visit) {
   for (let k = 0; k + 4 < segments.length; k += 5) {
     const ax = segments[k], az = segments[k + 1], bx = segments[k + 2], bz = segments[k + 3];
     const reach = Math.max(segments[k + 4], minReach);
@@ -637,10 +636,12 @@ function forTexelsNearSegments(pixels, segments, { left, top, perMeter }, minRea
     for (let ty = y0; ty <= y1; ty++) {
       const z = top + (ty + 0.5) / perMeter;
       for (let tx = x0; tx <= x1; tx++) {
+        const i = (ty * pixels + tx) * 4;
+        if (!concerns(i)) continue;
         const x = left + (tx + 0.5) / perMeter;
         const t = length2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / length2)) : 0;
         if (Math.hypot(x - ax - t * dx, z - az - t * dz) > reach) continue;
-        visit((ty * pixels + tx) * 4);
+        visit(i);
       }
     }
   }
