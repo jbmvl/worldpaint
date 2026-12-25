@@ -60,7 +60,7 @@ function fakeRenderer(wide = true) {
   return { isWebGLRenderer: true, getContext: () => gl, info: { update() {} }, calls };
 }
 
-function drawn(mesh, cam, { shadow = false, wide = true } = {}) {
+function drawn(mesh, cam, { shadow = false, wide = mesh.geometry.index.array.BYTES_PER_ELEMENT === 4 } = {}) {
   const renderer = fakeRenderer(wide);
   const { geometry, material } = mesh;
   if (shadow) mesh.onBeforeShadow(renderer, mesh, null, cam, geometry, material);

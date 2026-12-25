@@ -238,7 +238,8 @@ export function profileStoreGeometry(THREE, store) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(store.positions.data.subarray(0, store.positions.length), 3));
   geometry.setAttribute('color', new THREE.BufferAttribute(store.colors.data.subarray(0, store.colors.length), 3, true));
-  geometry.setIndex(new THREE.BufferAttribute(store.indices.data.subarray(0, store.indices.length), 1));
+  const index = store.indices.data.subarray(0, store.indices.length);
+  geometry.setIndex(new THREE.BufferAttribute(store.positions.length / 3 > 65535 ? index : Uint16Array.from(index), 1));
   geometry.computeVertexNormals();
   geometry.setAttribute('normal', encoded(THREE, geometry.attributes.normal, Int8Array, NORMAL_SCALE));
   geometry.computeBoundingSphere();
