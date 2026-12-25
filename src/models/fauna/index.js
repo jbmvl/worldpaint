@@ -165,24 +165,32 @@ export const FAUNA_SPECIES = {
 };
 
 /**
- * Les géométries du catalogue, plus l'angle de broutage propre à chacune.
+ * Une espèce du catalogue : sa géométrie, l'angle de broutage et les hauteurs
+ * de posture (`postureFloors`) qu'elle seule détermine.
  *
- * @returns {{geometries:Object, grazeRad:Object}}
+ * @returns {{geometry:Object, grazeRad:number, floors:Object}}
  */
+export function createFaunaSpecies(THREE, name, colors = defaultTheme.fauna.colors) {
+  const model = FAUNA_BUILDERS[name](colors);
+  const geometry = model.toGeometry(THREE, `fauna-${name}`);
+  // L'avance au galop des pattes droites, dans la case libre du genou.
+  if (FAUNA_SPECIES[name].gallop) {
+    const joint = geometry.attributes[JOINT_ATTRIBUTE];
+    model.limbs.forEach((limb, i) => { if (limb === 2 || limb === 4) joint.setW(i, 0.55); });
+  }
+  return { geometry, grazeRad: grazeAngleFor(model), floors: postureFloors(geometry) };
+}
+
+/** Le catalogue entier, par espèce (`createFaunaSpecies`). */
 export function createFaunaGeometries(THREE, colors = defaultTheme.fauna.colors) {
   const geometries = {};
   const grazeRad = {};
   const floors = {};
-  for (const [name, build] of Object.entries(FAUNA_BUILDERS)) {
-    const model = build(colors);
-    geometries[name] = model.toGeometry(THREE, `fauna-${name}`);
-    // L'avance au galop des pattes droites, dans la case libre du genou.
-    if (FAUNA_SPECIES[name].gallop) {
-      const joint = geometries[name].attributes[JOINT_ATTRIBUTE];
-      model.limbs.forEach((limb, i) => { if (limb === 2 || limb === 4) joint.setW(i, 0.55); });
-    }
-    grazeRad[name] = grazeAngleFor(model);
-    floors[name] = postureFloors(geometries[name]);
+  for (const name of Object.keys(FAUNA_BUILDERS)) {
+    const species = createFaunaSpecies(THREE, name, colors);
+    geometries[name] = species.geometry;
+    grazeRad[name] = species.grazeRad;
+    floors[name] = species.floors;
   }
   return { geometries, grazeRad, floors };
 }

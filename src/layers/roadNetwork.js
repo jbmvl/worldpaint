@@ -1,8 +1,7 @@
 import { visitFeatures } from '../core/featureSteps.js';
-import { createProfileStore, drainProfileBuffer } from './facetBuffers.js';
-import { ribbonProfileGeometrySteps, storedProfileGeometrySteps } from './profileGeometry.js';
+import { coloredProfileGeometrySteps, ribbonProfileGeometrySteps } from './profileGeometry.js';
 import { RoadGraphMemo } from './roadGraphMemo.js';
-import { collectTunnelBuildingsSteps, inBuilding, resolveTunnelProfiles } from './transportTunnels.js';
+import { collectTunnelBuildingsSteps, resolveTunnelProfiles } from './transportTunnels.js';
 import { passageMiddle } from './buildingInterpretation.js';
 import { finishGeneration } from '../core/generationSteps.js';
 import { DECOR_STEP_M, reachedRadius } from '../core/decorReach.js';
@@ -96,7 +95,7 @@ import { cutElevationAt, fillElevationAt } from '../terrain/roadCut.js';
 import { RoadContinuity } from './roadContinuity.js';
 import { filterTownRoads } from './townRoads.js';
 import { lngToTileX, latToTileY } from '../core/tileMath.js';
-import { absorbParallelLinesSteps, facingRowsSteps } from './roadBundles.js';
+import { absorbParallelLinesSteps, facingRows } from './roadBundles.js';
 import { fitParallelRoadWidthsSteps } from './roadWidths.js';
 import {
   mergeRoadLinesSteps,
@@ -104,7 +103,7 @@ import {
   CombinedIndex,
   ROAD_INDEX_MARGIN_M,
   knownCoverage,
-  stitchPlatformsSteps,
+  stitchPlatforms,
 } from './roadGraph.js';
 import {
   JunctionAreas,
@@ -156,18 +155,21 @@ import {
   createProfileBuffer,
   appendRibbon,
   appendSteps,
+  toColoredGeometry,
   pathFrames,
   levelRow,
 } from './ribbonGeometry.js';
+import { ROAD_RADIUS_M, isPaved, carriagewayProfile, roadStyleFor, roadLines } from './roadStyle.js';
 import { srgb } from '../core/color.js';
-import { SNOW_COVER_GLSL } from '../terrain/snowCover.js';
+import { SNOW_COVER_GLSL, snowOrigin } from '../terrain/snowCover.js';
 import {
   ROAD_TEXTURE_LENGTH,
   createRoadCanvas,
   createRoadEdgeCanvas,
+  roadEdgeNoise,
 } from '../materials/proceduralTextures.js';
-import { ROAD_RADIUS_M, isPaved, carriagewayProfile, roadStyleFor, roadLines } from './roadStyle.js';
 import { defaultTheme } from '../themes/default.js';
+import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
 
 /**
  * Le pictogramme cycliste, construit une fois : c'est un dessin fixe, en
@@ -323,6 +325,7 @@ export function createRoadMaterials(THREE, roads = defaultTheme.roads) {
     junctions[surface] = material;
   }
 
+  const edgeNoise = new Map(); // un même bruit ronge tous les chemins
   for (const [key, profile] of Object.entries(roads.profiles)) {
     const texture = new THREE.CanvasTexture(createRoadCanvas(profile, roads));
     texture.colorSpace = THREE.SRGBColorSpace;
@@ -339,7 +342,9 @@ export function createRoadMaterials(THREE, roads = defaultTheme.roads) {
     // le masque le découpe au seuil plutôt que de le fondre.
     let edge = null;
     if (profile.ragged > 0) {
-      edge = new THREE.CanvasTexture(createRoadEdgeCanvas(profile));
+      const side = profile.texture ?? 64;
+      if (!edgeNoise.has(side)) edgeNoise.set(side, roadEdgeNoise(side));
+      edge = new THREE.CanvasTexture(createRoadEdgeCanvas(profile, edgeNoise.get(side)));
       edge.colorSpace = THREE.NoColorSpace; // un masque, pas une couleur
       edge.wrapS = THREE.ClampToEdgeWrapping;
       edge.wrapT = THREE.RepeatWrapping;
@@ -577,7 +582,7 @@ export function gradeUnpavedNetwork(segments, onPaved) {
  *
  * @param {Array<Object>} roads Tronçons routiers à entailler (vide : aucun).
  * @param {RoadIndex} roadIndex Leur index déjà construit, repris tel quel : la voie ferrée a son propre index, combiné à lui.
- * @param {Array<Object>} rails Profils de `collectCrossingRails`, franchissements résolus.
+ * @param {Array<Object>} rails Profils `rails` de `collectCrossingRails`, franchissements résolus.
  * @param {number} margin Portée du déblai, raccord compris.
  */
 export function cutIndexFor(roads, roadIndex, rails, margin) {
@@ -717,7 +722,7 @@ export function* collectRoadLinesSteps(rawSource, tiles, frame, roads = defaultT
   if (covered.length) {
     const buildings = yield* buildingsSteps();
     for (const { entry, middle, hidden } of covered) {
-      if (inBuilding(buildings, middle)) lines.push({ ...entry, works: WORK_NONE, level: LEVEL_GROUND });
+      if (buildings.covers(middle.x, middle.z)) lines.push({ ...entry, works: WORK_NONE, level: LEVEL_GROUND });
       else if (!hidden) lines.push(entry);
     }
   }
@@ -1280,7 +1285,6 @@ export function* collectRoadSegmentsSteps(
     // n'a lieu qu'en ville — un boulevard relevé en six voies est un fait
     // urbain, une contre-allée de campagne est un objet du paysage.
     if (urban?.any) {
-      yield;
       lines = yield* absorbParallelLinesSteps(lines, {
         order: ROAD_PROFILE_ORDER,
         where: (x, z) => urban.covers(x, z),
@@ -1393,14 +1397,12 @@ export function* collectRoadSegmentsSteps(
   const areas = new JunctionAreas([], [], { defer: true });
   yield* areas.buildSteps(junctions, out);
 
-  yield;
   // La couture précède les franchissements : elle ne peut annuler leur déblai.
   const paved = out.filter((segment) => segment.paved);
   const pavedIndex = new RoadIndex(paved);
-  const facing = yield* facingRowsSteps(paved, pavedIndex);
-  yield* gradeRoadNetworkSteps(paved, paved.map((segment) => bands.get(segment)), { facing, waveStepM: ROAD_SAMPLE_M });
+  yield* gradeRoadNetworkSteps(paved, paved.map((segment) => bands.get(segment)), { facing: facingRows(paved, pavedIndex), waveStepM: ROAD_SAMPLE_M });
   // Ce qui se recouvre sans partager de nœud : la voie étroite épouse la large.
-  yield* stitchPlatformsSteps(paved, pavedIndex);
+  stitchPlatforms(paved, pavedIndex);
   if (anyWorks) {
     const abutments = [];
     for (const segment of out) {
@@ -1412,13 +1414,15 @@ export function* collectRoadSegmentsSteps(
       const si = paved.indexOf(segment);
       if (si >= 0) for (const seed of own) abutments.push({ segment: si, ...seed });
     }
-    yield;
     raiseApproaches(paved, abutments, { centres: areas.areas });
   }
   yield;
   const crossings = resolveTransportCrossings(paved, railwaySegments, { centres: areas.areas, bench });
   if (anyWorks) {
-    const buildings = yield* memo.tunnelBuildingsSteps(read, () => collectTunnelBuildingsSteps(source, tiles, frame));
+    // Les emprises bâties de toutes les tuiles ne se lisent que pour un tunnel à portée.
+    const buildings = out.some((segment) => segment.works.includes(WORK_TUNNEL))
+      ? yield* memo.tunnelBuildingsSteps(read, () => collectTunnelBuildingsSteps(source, tiles, frame))
+      : null;
     yield;
     resolveTunnelProfiles(out, [...railwaySegments, ...railwayBridges], sampleElevation, { frame, buildings, centres: areas.areas, theme: tunnelTheme });
   }
@@ -1531,9 +1535,10 @@ export class RoadNetwork {
 
     const { bubble } = this;
     if (this._continuityFrame !== bubble.frame) {
-      this._continuity = new RoadContinuity();
+      this._continuity = new RoadContinuity(bubble.frame);
       this._continuityFrame = bubble.frame;
     }
+    const worldOrigin = snowOrigin(bubble.frame);
     // Terrain naturel, déblai exclu : la plate-forme décide de l'entaille, elle ne peut pas en dépendre.
     const sampleElevation = (x, z) => bubble.naturalElevationAtLocal(x, z, 0) * bubble.verticalScale;
 
@@ -1619,9 +1624,7 @@ export class RoadNetwork {
     const deckIndex = new RoadIndex(collected, { margin: DECK_SHADOW_MARGIN_M, keep: isDeckRow });
 
     const buffers = {};
-    // `markingBuffer` ne porte que le lot en cours, versé dans la réserve au format final.
     const markingBuffer = createProfileBuffer();
-    const markingStore = createProfileStore(this._markingSize);
     const paint = srgb(this.theme.roads.markingColor);
     let segments = 0;
     let junctionsDrawn = 0;
@@ -1658,6 +1661,7 @@ export class RoadNetwork {
             lift: roadLiftFor(spec),
             textureLength: ROAD_TEXTURE_LENGTH, // pas au sol constant, quelle que soit la largeur
             tips: ribbon.tips,
+            origin: worldOrigin,
           });
         if (added) segments++;
         if (buffer.ground) {
@@ -1670,7 +1674,6 @@ export class RoadNetwork {
         // donc de sa découpe aux carrefours sans règle à lui.
         markings += this._appendMarkings(markingBuffer, segment, run, areas, paint);
       }
-      drainProfileBuffer(markingStore, markingBuffer);
     }
 
     // Les surfaces de carrefour, une fois les plate-formes cousues : chaque
@@ -1683,13 +1686,13 @@ export class RoadNetwork {
       // La rive fait le tour de la surface : posée ici, et non dans
       // `_appendMarkings`, qui ne connaît qu'une plage de ruban.
       markings += this._appendJunctionEdges(markingBuffer, area, paint);
-      drainProfileBuffer(markingStore, markingBuffer);
       const surface = this._surfaceOf(area.profile);
       if (!junctionBuffers[surface]) junctionBuffers[surface] = createRibbonBuffer();
       const buffer = junctionBuffers[surface];
       const lift = roadLiftFor(this.theme.roads.profiles[area.profile]);
       const piece = junctionSurface(area, lift, {
         textureLength: ROAD_TEXTURE_LENGTH,
+        origin: worldOrigin,
         base: buffer.positions.length / 3,
       });
       if (!piece) continue;
@@ -1724,8 +1727,7 @@ export class RoadNetwork {
       yield* this._applyJunctionBufferSteps(surface, junctionBuffers[surface] || createRibbonBuffer());
       yield;
     }
-    this._markingSize = { positions: { length: markingStore.positions.length }, indices: { length: markingStore.indices.length } };
-    yield* this._applyMarkingsSteps(markingStore);
+    yield* this._applyMarkingsSteps(markingBuffer);
     this._anchor = { x: here.x, z: here.z };
     this._frame = this.bubble.frame;
     this._surface = this.bubble.surfaceGeneration;
@@ -1909,9 +1911,12 @@ export class RoadNetwork {
   }
 
   /** Le marquage au sol, en un maillage : une seule matière pour tout le réseau. */
-  *_applyMarkingsSteps(store) {
+  _applyMarkings(buffer) { return finishGeneration(this._applyMarkingsSteps(buffer)); }
+
+  *_applyMarkingsSteps(buffer) {
     const { THREE } = this;
-    const geometry = yield* storedProfileGeometrySteps(THREE, store);
+    const geometry = yield* coloredProfileGeometrySteps(THREE, buffer);
+    if (geometry) setBlocksInOrder(geometry);
 
     if (!geometry) {
       if (this.markingMesh) {
@@ -1929,6 +1934,7 @@ export class RoadNetwork {
     }
 
     const mesh = new THREE.Mesh(geometry, this.materials.markings);
+    drawVisibleBlocks(THREE, mesh);
     mesh.name = 'road-markings';
     mesh.matrixAutoUpdate = false;
     mesh.receiveShadow = true;
@@ -1956,6 +1962,7 @@ export class RoadNetwork {
   *_applyJunctionBufferSteps(surface, buffer) {
     const { THREE } = this;
     const geometry = yield* ribbonProfileGeometrySteps(THREE, buffer);
+    if (geometry) setBlocksInOrder(geometry);
     const existing = this.junctionMeshes[surface];
 
     if (!geometry) {
@@ -1974,6 +1981,7 @@ export class RoadNetwork {
     }
 
     const mesh = new THREE.Mesh(geometry, this.materials.junctions[surface]);
+    drawVisibleBlocks(THREE, mesh);
     mesh.name = `road-junction-${surface}`;
     mesh.matrixAutoUpdate = false;
     mesh.receiveShadow = true;
@@ -1991,6 +1999,7 @@ export class RoadNetwork {
   *_applyBufferSteps(profile, buffer) {
     const { THREE } = this;
     const geometry = yield* ribbonProfileGeometrySteps(THREE, buffer);
+    if (geometry) setBlocksInOrder(geometry);
     const existing = this.meshes[profile];
 
     if (!geometry) {
@@ -2009,6 +2018,7 @@ export class RoadNetwork {
     }
 
     const mesh = new THREE.Mesh(geometry, this.materials.byProfile[profile]);
+    drawVisibleBlocks(THREE, mesh);
     mesh.name = `road-${profile}`;
     mesh.matrixAutoUpdate = false;
     mesh.receiveShadow = true;

@@ -380,9 +380,26 @@ mount followed by a full rebuild repeats work in the area already built.
 
 On a recorded place (`demo/lab/mount.html`), a 120 m scene takes about half a
 second from `createWorld` to the first frame in headless Chrome, against four
-seconds for the full bubble. Shader compilation, on the first render, is a large
-share of that: an application that knows it will mount a scene can warm it with
-`renderer.compileAsync`.
+seconds for the full bubble. The first time a device sees the decor, shader
+compilation takes most of the wait, and the GPU compiles one program after
+another: ask first for what the first frame shows, the rest after it.
+
+```js
+const world = createWorld(options);          // renderer already set up (shadows, tone mapping)
+const warm = () => world.warmShaders(renderer, camera);
+warm();                                      // compiles while the tiles download
+const timer = setInterval(warm, 200);        // then what the mount publishes
+await world.mountAt(lng, lat);
+clearInterval(timer);
+await world.shadersReady(renderer, camera);  // only what the scene shows
+renderer.render(scene, camera);
+world.warmShaders(renderer, camera, { hidden: true }); // night, rain, tractors…
+```
+
+Do not use `renderer.compileAsync(scene, camera)` before the first frame: it
+also waits for everything the scene hides, and misses the shadow programs. Set
+`shadowMap.type` to `PCFShadowMap`: three.js r185 replaces `PCFSoftShadowMap`
+at the first shadow pass, and recompiles everything lit.
 
 ### Seeing further in the mountains (`view.farBlockSize`)
 

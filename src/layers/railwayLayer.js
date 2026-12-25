@@ -25,10 +25,14 @@
  * plate-forme comme sous une chaussée (`roadNetwork.cutIndexFor`) : les ponts
  * routiers peuvent y imposer une tranchée locale, calculée sur les tracés
  * naturels avant les maillages.
+ * D'une relève à l'autre, l'entaille lue le long d'une voie inchangée est
+ * reprise tant que le déblai n'a pas bougé autour du point (`KeptCut`).
  * Les passages à niveau ne déclenchent aucun déblai. Les ouvrages propres
  * aux voies ferrées restent hors de cette couche.
  */
 
+import { finishGeneration } from '../core/generationSteps.js';
+import { coloredProfileGeometrySteps, ribbonProfileGeometrySteps } from './profileGeometry.js';
 import { lngToTileX, latToTileY } from '../core/tileMath.js';
 import {
   resamplePath,
@@ -40,15 +44,13 @@ import {
   pathFrames,
 } from './ribbonGeometry.js';
 import { createRoadCanvas, ROAD_TEXTURE_LENGTH } from '../materials/proceduralTextures.js';
-import { finishGeneration } from '../core/generationSteps.js';
-import { visitFeatures } from '../core/featureSteps.js';
-import { createProfileStore, drainProfileBuffer } from './facetBuffers.js';
-import { ribbonProfileGeometrySteps, storedProfileGeometrySteps } from './profileGeometry.js';
-import { RoadIndex, ROAD_INDEX_MARGIN_M, knownCoverage, mergeRoadLinesSteps } from './roadGraph.js';
+import { RoadIndex, ROAD_INDEX_MARGIN_M, knownCoverage, mergeRoadLines } from './roadGraph.js';
 import { defaultTheme } from '../themes/default.js';
 import { reachedRadius } from '../core/decorReach.js';
+import { KeptCut } from '../terrain/keptCut.js';
 import { Kit } from '../models/kit.js';
 import { createFurnitureMaterial } from './furnitureKit.js';
+import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
 
 /** Couche source des tuiles vectorielles — celle des chaussées aussi. */
 export const RAILWAY_SOURCE_LAYER = 'transportation';
@@ -84,66 +86,67 @@ export function catenaryWireProfile(C = defaultTheme.furniture.colors) {
   ];
 }
 
+/** Zoom des tuiles vectorielles qui découpent une voie en tronçons de caténaire. */
+const CATENARY_TILE_ZOOM = 14;
+
 /**
- * Poteaux d'une voie recousue : un tous les `CATENARY_SPAN_M`, comptés depuis
- * le point de la voie le plus proche de `origin` (l'origine du repère de la
- * bulle). Ni les bouts de la voie chargée ni le sens de la polyligne ne
- * déplacent un poteau. Fonction pure.
+ * Poteaux d'une voie recousue. La voie est coupée au bord des tuiles z14, et
+ * chaque tronçon porte ses poteaux à portée égale, voisine de
+ * `CATENARY_SPAN_M`, une demi-portée à chaque bout : ni la longueur de voie
+ * chargée, ni son sens, ni le point de départ ne déplacent un poteau. Pure.
  *
  * @returns {Array<{x:number, z:number, tx:number, tz:number, s:number}>}
- *          Position, tangente unitaire dans le sens normalisé, abscisse.
+ *          Position, tangente unitaire dans le sens propre au tronçon, abscisse
+ *          dans le sens de `points`.
  */
-export function catenaryMasts(points, origin = { x: 0, z: 0 }) {
+export function catenaryMasts(points, frame) {
   if (!Array.isArray(points) || points.length < 2) return [];
-  let best = Infinity;
-  let bestSegment = 0;
-  let bestT = 0;
-  for (let i = 0; i < points.length - 1; i++) {
-    const a = points[i];
-    const b = points[i + 1];
-    const dx = b.x - a.x;
-    const dz = b.z - a.z;
-    const len2 = dx * dx + dz * dz || 1e-12;
-    const t = Math.min(1, Math.max(0, ((origin.x - a.x) * dx + (origin.z - a.z) * dz) / len2));
-    const d = Math.hypot(a.x + dx * t - origin.x, a.z + dz * t - origin.z);
-    if (d < best) {
-      best = d;
-      bestSegment = i;
-      bestT = t;
-    }
-  }
-  const ta = points[bestSegment];
-  const tb = points[bestSegment + 1];
-  const flip = Math.abs(tb.x - ta.x) > 1e-6 ? tb.x < ta.x : tb.z < ta.z;
-  const path = flip ? points.slice().reverse() : points;
-  const segment = flip ? points.length - 2 - bestSegment : bestSegment;
-  const t = flip ? 1 - bestT : bestT;
+  const toTile = 2 ** (CATENARY_TILE_ZOOM - frame.zoom);
+  const tileAt = (p) => ({ x: (frame.origin.x + p.x / frame.scale) * toTile, y: (frame.origin.y + p.z / frame.scale) * toTile });
 
   const distances = [0];
-  for (let i = 1; i < path.length; i++) {
-    distances.push(distances[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z));
+  const cuts = [{ s: 0, ...points[0] }];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    const span = Math.hypot(b.x - a.x, b.z - a.z);
+    const from = tileAt(a), to = tileAt(b);
+    const crossings = [];
+    for (const axis of ['x', 'y']) {
+      const low = Math.min(from[axis], to[axis]), high = Math.max(from[axis], to[axis]);
+      for (let edge = Math.floor(low) + 1; edge <= high; edge++) crossings.push((edge - from[axis]) / (to[axis] - from[axis]));
+    }
+    for (const t of crossings.sort((p, q) => p - q)) {
+      cuts.push({ s: distances[i - 1] + span * t, x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
+    }
+    distances.push(distances[i - 1] + span);
   }
-  const length = distances[distances.length - 1];
-  const ref = distances[segment] + (distances[segment + 1] - distances[segment]) * t;
+  cuts.push({ s: distances[distances.length - 1], ...points[points.length - 1] });
 
   const masts = [];
   let i = 0;
-  for (let k = Math.ceil(-ref / CATENARY_SPAN_M); ref + k * CATENARY_SPAN_M <= length; k++) {
-    const at = ref + k * CATENARY_SPAN_M;
-    while (i < path.length - 2 && distances[i + 1] < at) i++;
-    const a = path[i];
-    const b = path[i + 1];
-    const span = distances[i + 1] - distances[i] || 1e-6;
-    const f = Math.min(1, Math.max(0, (at - distances[i]) / span));
-    masts.push({
-      x: a.x + (b.x - a.x) * f,
-      z: a.z + (b.z - a.z) * f,
-      tx: (b.x - a.x) / span,
-      tz: (b.z - a.z) / span,
-      s: at,
-      path,
-      distances,
-    });
+  for (let c = 1; c < cuts.length; c++) {
+    const from = cuts[c - 1], to = cuts[c];
+    const length = to.s - from.s;
+    if (length < CATENARY_SPAN_M / 2) continue;
+    // Sens du tronçon : sa corde, tournée du même côté d'un axe oblique que peu de voies suivent.
+    const sense = (to.x - from.x) + (to.z - from.z) * 0.37 < 0 ? -1 : 1;
+    const count = Math.max(1, Math.round(length / CATENARY_SPAN_M));
+    for (let k = 0; k < count; k++) {
+      const at = from.s + ((k + 0.5) * length) / count;
+      while (i < points.length - 2 && distances[i + 1] < at) i++;
+      const a = points[i], b = points[i + 1];
+      const span = distances[i + 1] - distances[i] || 1e-6;
+      const f = Math.min(1, Math.max(0, (at - distances[i]) / span));
+      masts.push({
+        x: a.x + (b.x - a.x) * f,
+        z: a.z + (b.z - a.z) * f,
+        tx: (sense * (b.x - a.x)) / span,
+        tz: (sense * (b.z - a.z)) / span,
+        s: at,
+        path: points,
+        distances,
+      });
+    }
   }
   return masts;
 }
@@ -173,21 +176,23 @@ function pathBetween(path, distances, from, to, step) {
  * (publiée dans `tracks`), `sampleElevation` rend la cote du ballast relevé.
  * Un poteau se met du côté que le ballast d'une autre voie (`index`) laisse
  * libre, et manque quand aucun ne l'est — une voie médiane de faisceau ; le
- * porteur ne se tend qu'entre deux poteaux posés.
+ * porteur ne se tend qu'entre deux poteaux posés. `heights` : cotes de `track`
+ * déjà relevées.
  */
-export function appendCatenary(kit, wires, chain, track, sampleElevation, colors, wireProfile, index = null) {
+export function appendCatenary(kit, wires, chain, track, sampleElevation, colors, wireProfile, frame, index = null, heights = null) {
   appendProfile(wires, {
     path: track,
     profile: wireProfile,
     sampleElevation,
+    baseHeights: heights,
     lift: RAILWAY_RAIL_TOP_M + CATENARY_CONTACT_M,
     closed: true,
   });
 
   let previous = null;
   let previousMessenger = 0;
-  for (const mast of catenaryMasts(chain)) {
-    // Normale à gauche du sens normalisé, comme `pathFrames`.
+  for (const mast of catenaryMasts(chain, frame)) {
+    // Normale à gauche du sens du tronçon, comme `pathFrames`.
     const nx = mast.tz;
     const nz = -mast.tx;
     const side = [1, -1].find((s) => !index?.covers(
@@ -287,6 +292,7 @@ export class RailwayLayer {
     this.count = 0;
     this._anchor = null;
     this._frame = null;
+    this._cut = new KeptCut();
 
     /** Emprise ferroviaire, au même format que celle des routes (`RoadIndex`). @type {Object|null} */
     this.index = null;
@@ -319,56 +325,67 @@ export class RailwayLayer {
     const sampleElevation = (x, z) =>
       this.bubble.surfaceElevationAtLocal(x, z, 0) * this.bubble.verticalScale + RAILWAY_LIFT_M;
 
+    // Le long d'un tracé, l'entaille des chaussées est reprise de la relève précédente.
+    const kept = this._cut;
+    kept.begin(this.bubble);
+    const sampleAlong = (x, z) =>
+      this.bubble.surfaceElevationAtLocal(x, z, 0, kept) * this.bubble.verticalScale + RAILWAY_LIFT_M;
+
     const ballastBuffer = createRibbonBuffer();
-    // `railBuffer` ne porte que le lot en cours, versé dans la réserve au format final.
     const railBuffer = createProfileBuffer();
-    const railStore = createProfileStore();
     /** @type {Array<{path: Array, halfWidth: number}>} pour l'index de corridor. */
     const segments = [];
     const mainLines = [];
     const colors = this.theme.furniture.colors;
     const masts = new Kit(colors);
 
-    const lines = [];
-    yield* visitFeatures(source, RAILWAY_SOURCE_LAYER, tiles, (geometry, properties) => {
+    const found = [];
+    yield* source.forEachFeatureSteps(RAILWAY_SOURCE_LAYER, tiles, (geometry, properties) => {
       if (properties.class !== 'rail') return;
       // Un tunnel n'a rien à faire en surface (un pont, faute de tablier
       // modélisé, suit simplement le terrain comme le reste de la voie).
       if (properties.brunnel === 'tunnel') return;
 
-      const service = !!properties.service;
-      if (geometry.type === 'LineString') lines.push({ line: geometry.coordinates, service });
-      else if (geometry.type === 'MultiLineString') for (const line of geometry.coordinates) lines.push({ line, service });
+      const lines =
+        geometry.type === 'LineString'
+          ? [geometry.coordinates]
+          : geometry.type === 'MultiLineString'
+            ? geometry.coordinates
+            : [];
+
+      for (const line of lines) {
+        if (!Array.isArray(line) || line.length < 2) continue;
+        const local = [];
+        for (const [lng, lat] of line) {
+          if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
+          local.push({
+            x: (lngToTileX(lng, zoom) - origin.x) * scale,
+            z: (latToTileY(lat, zoom) - origin.y) * scale,
+          });
+        }
+        if (local.length < 2) continue;
+        if (!local.some((p) => Math.hypot(p.x - here.x, p.z - here.z) <= radius)) continue;
+
+        found.push({ local, service: properties.service });
+      }
     }, (properties) => properties.class === 'rail' && properties.brunnel !== 'tunnel');
 
-    for (const { line, service } of lines) {
+    for (const { local, service } of found) {
       yield;
-      if (!Array.isArray(line) || line.length < 2) continue;
-      const local = [];
-      for (const [lng, lat] of line) {
-        if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
-        local.push({
-          x: (lngToTileX(lng, zoom) - origin.x) * scale,
-          z: (latToTileY(lat, zoom) - origin.y) * scale,
-        });
-      }
-      if (local.length < 2) continue;
-      if (!local.some((p) => Math.hypot(p.x - here.x, p.z - here.z) <= radius)) continue;
-
       const path = resamplePath(local, RAILWAY_SAMPLE_M);
       if (path.length < 2) continue;
 
+      kept.open(path);
       appendRibbon(ballastBuffer, {
         path,
         halfWidth: RAILWAY_BALLAST_HALF_M,
-        sampleElevation,
+        sampleElevation: sampleAlong,
         textureLength: ROAD_TEXTURE_LENGTH,
         level: false, // suit le terrain point par point, voir l'en-tête
       });
 
       const frames = pathFrames(path);
       for (const side of [-1, 1]) {
-        yield;
         const rail = path.map((p, r) => ({
           x: p.x + frames[r * 4 + 2] * side * RAILWAY_GAUGE_HALF_M,
           z: p.z + frames[r * 4 + 3] * side * RAILWAY_GAUGE_HALF_M,
@@ -376,10 +393,9 @@ export class RailwayLayer {
         appendProfile(railBuffer, {
           path: rail,
           profile: this.railProfile,
-          sampleElevation,
+          sampleElevation: sampleAlong,
           closed: true,
         });
-        drainProfileBuffer(railStore, railBuffer);
       }
 
       segments.push({ path, halfWidth: RAILWAY_BALLAST_HALF_M });
@@ -391,25 +407,24 @@ export class RailwayLayer {
     // Plafond à la construction ; la marge réelle se choisit par requête (voir `RoadIndex.query`).
     const index = segments.length > 0 ? new RoadIndex(segments, { margin: ROAD_INDEX_MARGIN_M }) : null;
     const tracks = [];
-    for (const chain of (yield* mergeRoadLinesSteps(mainLines)).chains) {
-      yield;
+    for (const chain of mergeRoadLines(mainLines).chains) {
       const track = resamplePath(chain.points, RAILWAY_SAMPLE_M);
       if (track.length < 2) continue;
-      appendCatenary(masts, railBuffer, chain.points, track, sampleElevation, colors, this.wireProfile, index);
-      drainProfileBuffer(railStore, railBuffer);
-      tracks.push(track.map((p) => ({ x: p.x, y: sampleElevation(p.x, p.z), z: p.z })));
+      yield;
+      kept.open(track);
+      const heights = track.map((p) => sampleAlong(p.x, p.z));
+      appendCatenary(masts, railBuffer, chain.points, track, sampleElevation, colors, this.wireProfile, this.bubble.frame, index, heights);
+      tracks.push(track.map((p, i) => ({ x: p.x, y: heights[i], z: p.z })));
     }
 
-    const ballastGeometry = yield* ribbonProfileGeometrySteps(this.THREE, ballastBuffer);
-    const railGeometry = yield* storedProfileGeometrySteps(this.THREE, railStore);
-    const catenaryGeometry = masts.vertexCount ? masts.toGeometry(this.THREE, 'railway-catenary') : null;
-
-    // L'emprise, les voies et les maillages paraissent ensemble, une fois tout prêt.
+    const ballast = yield* ribbonProfileGeometrySteps(this.THREE, ballastBuffer);
+    const rails = yield* coloredProfileGeometrySteps(this.THREE, railBuffer);
+    kept.commit();
+    this.count = ballastBuffer.indices.length / 3;
     this.index = index;
     this.tracks = tracks;
-    this.count = ballastBuffer.indices.length / 3;
-    this._apply(ballastGeometry, railGeometry);
-    this._applyCatenary(catenaryGeometry);
+    this._apply(ballast, rails);
+    this._applyCatenary(masts);
     this._anchor = { x: here.x, z: here.z };
     this._frame = this.bubble.frame;
     return this.count > 0;
@@ -417,6 +432,7 @@ export class RailwayLayer {
 
   _apply(ballastGeometry, railGeometry) {
     const { THREE } = this;
+    for (const geometry of [ballastGeometry, railGeometry]) if (geometry) setBlocksInOrder(geometry);
 
     if (!ballastGeometry) {
       if (this.ballastMesh) {
@@ -432,6 +448,7 @@ export class RailwayLayer {
     } else {
       this.ballastMesh = new THREE.Mesh(ballastGeometry, this.ballastMaterial);
       this.ballastMesh.name = 'railway';
+      drawVisibleBlocks(THREE, this.ballastMesh);
       this.ballastMesh.matrixAutoUpdate = false;
       this.ballastMesh.updateMatrix();
       this.group.add(this.ballastMesh);
@@ -452,6 +469,7 @@ export class RailwayLayer {
     } else {
       this.railMesh = new THREE.Mesh(railGeometry, this.railMaterial);
       this.railMesh.name = 'railway';
+      drawVisibleBlocks(THREE, this.railMesh);
       this.railMesh.matrixAutoUpdate = false;
       this.railMesh.updateMatrix();
       this.group.add(this.railMesh);
@@ -459,14 +477,15 @@ export class RailwayLayer {
     }
   }
 
-  _applyCatenary(geometry) {
+  _applyCatenary(kit) {
     if (this.catenaryMesh) {
       this.group.remove(this.catenaryMesh);
       this.catenaryMesh.geometry.dispose();
       this.catenaryMesh = null;
     }
-    if (!geometry) return;
-    this.catenaryMesh = new this.THREE.Mesh(geometry, this.catenaryMaterial);
+    if (kit.vertexCount === 0) return;
+    this.catenaryMesh = new this.THREE.Mesh(setBlocksInOrder(kit.toGeometry(this.THREE, 'railway-catenary')), this.catenaryMaterial);
+    drawVisibleBlocks(this.THREE, this.catenaryMesh);
     this.catenaryMesh.name = 'railway-catenary';
     this.catenaryMesh.matrixAutoUpdate = false;
     this.catenaryMesh.updateMatrix();
@@ -475,6 +494,7 @@ export class RailwayLayer {
 
   dispose() {
     this.disposed = true;
+    this._cut?.clear();
     this.catenaryMesh?.geometry.dispose();
     this.catenaryMaterial.dispose();
     this.catenaryMesh = null;

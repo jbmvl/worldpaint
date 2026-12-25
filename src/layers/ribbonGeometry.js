@@ -471,6 +471,7 @@ export function appendRibbon(
     level = true,
     platform = null,
     tips = null,
+    origin = [0, 0],
   }
 ) {
   const rows = path?.length ?? 0;
@@ -517,10 +518,10 @@ export function appendRibbon(
   const width = halfWidth * 2;
   const start = path[0].distance;
   const end = path[rows - 1].distance;
-  // Phase du bruit prise sur la position quantifiée du bout, et ramenée à un
+  // Phase du bruit prise sur la position quantifiée du bout dans le monde (`origin`), et ramenée à un
   // cycle : deux chemins ne s'y rongent pas pareil.
   const phase = (point) =>
-    (((Math.round(point.x) * 7.31 + Math.round(point.z) * 3.17) % textureLength) + textureLength) %
+    (((Math.round(point.x + origin[0]) * 7.31 + Math.round(point.z + origin[1]) * 3.17) % textureLength) + textureLength) %
     textureLength;
   const headPhase = phase(path[0]);
   const tailPhase = phase(path[rows - 1]);

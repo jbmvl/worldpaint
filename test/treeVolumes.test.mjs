@@ -13,10 +13,11 @@ test('les prototypes sont déterministes, bornés et sans triangle dégénéré'
   defaultTheme.trees.variants.forEach((v,i) => {
     const p=treePrototype(v,i);
     assert.deepEqual(p.positions,treePrototype(v,i).positions);
+    const normals=p.toGeometry(THREE).attributes.normal.array;
     for(let j=0;j<p.positions.length;j+=3) {
       assert.ok(Math.abs(p.positions[j])<=.5);
       assert.ok(p.positions[j+1]>=0 && p.positions[j+1]<=1);
-      const length=Math.hypot(...p.normals.slice(j,j+3));
+      const length=Math.hypot(...normals.slice(j,j+3));
       assert.ok(length>.99 && length<1.01);
     }
   });
@@ -29,7 +30,7 @@ test('toutes les silhouettes des essences ont un volume', () => {
   const layer = couche();
   const plants = defaultTheme.trees.variants.map((_, i) => placement(i, 0));
   layer.setPlants('essences', plants);
-  const variants = new Set(layer.meshes.get('essences').map(m => layer.prototypes.indexOf(m.geometry)));
+  const variants = new Set(layer.meshes.get('essences').map(m => m.userData.treeVariant));
   for (const indices of Object.values(defaultTheme.trees.essences)) for (const i of indices) {
     assert.ok(variants.has(i), `volume absent pour ${i}`);
   }
@@ -60,10 +61,10 @@ test('une relève retire les anciennes instances sans toucher au prototype parta
   layer.setPlants('t', [placement(0, 10)]);
   const [previous] = layer.meshes.get('t');
   let disposed = 0;
-  layer.prototypes[0].addEventListener('dispose', () => disposed++);
+  layer.prototype(0).addEventListener('dispose', () => disposed++);
   layer.setPlants('t', [placement(0, 12)]);
   assert.equal(previous.parent, null);
-  assert.equal(layer.meshes.get('t')[0].geometry, layer.prototypes[0]);
+  assert.equal(layer.meshes.get('t')[0].geometry, layer.prototype(0));
   layer.setPlants('t', []);
   assert.equal(layer.meshes.has('t'), false);
   assert.equal(disposed, 0);

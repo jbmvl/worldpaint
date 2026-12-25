@@ -140,6 +140,7 @@ import {
   PAVEMENT_ID,
   CLASS_PIXELS,
   CROP_LABEL_BASE,
+  DEFAULT_POOL_FIELD,
   FARMLAND_ID,
   POOL_NOISE_STRETCH,
   POOL_SCALE_RATIO,
@@ -205,6 +206,8 @@ export class TerrainMaterialFactory {
     this.surfaces = surfaces || defaultTheme.surfaces;
     this.streets = streets || defaultTheme.streets;
     this.groundClass = groundClass || null;
+    /** Uniforme partagé : ce qui, en mètres du monde, sépare la scène du sol (`snowOrigin`). */
+    this.groundOrigin = { value: new THREE.Vector2() };
     /** Matrice et géologie appliquées aux albédos. `null` = aucune correction. */
     this._matrix = null;
     this._stone = null;
@@ -219,7 +222,7 @@ export class TerrainMaterialFactory {
       return texture;
     };
 
-    this.macroTexture = repeated(createMacroCanvas());
+    this.macroTexture = repeated(createMacroCanvas(DEFAULT_POOL_FIELD));
     // Sans retournement : `poolShareAt` (groundClassMap.js) relit le même
     // champ côté CPU pour savoir où tombent les flaques, et les deux lectures
     // ne peuvent tomber sur le même texel que si aucune des deux n'inverse
@@ -228,7 +231,14 @@ export class TerrainMaterialFactory {
     this.waterRippleTexture = repeated(createWaterNormalCanvas());
 
     this.material = this._create();
-    this.setTunnelMouths = installTunnelMouths(THREE, this.material);
+    // Le `discard` des bouches prive le GPU de l'élimination des pixels cachés
+    // sur tout le maillage : il a sa matière à part, réservée aux tuiles percées
+    // (`TerrainBubble.setTunnelMouths`). Les uniformes restent communs.
+    this.piercedMaterial = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    this.piercedMaterial.name = 'terrain-pierced';
+    this.piercedMaterial.onBeforeCompile = this.material.onBeforeCompile;
+    this.piercedMaterial.customProgramCacheKey = this.material.customProgramCacheKey;
+    this.setTunnelMouths = installTunnelMouths(THREE, this.piercedMaterial);
   }
 
   get textures() {
@@ -369,18 +379,18 @@ export class TerrainMaterialFactory {
 
   get grainUniforms() { return this._uniforms; }
 
-  /** Le repère de la bulle : il ancre au monde le bruit de la limite des neiges. */
+  /** Le repère de la bulle : il ancre au monde les bruits du sol et la limite des neiges. */
   setFrame(frame) {
     this._frame = frame;
     this._snowOrigin = frame ? snowOrigin(frame) : null;
-    if (frame && this._uniforms) this._uniforms.uSnowOrigin.value.set(...this._snowOrigin);
+    if (frame) this.groundOrigin.value.set(...this._snowOrigin);
   }
 
   /** Le couvert relevé au loin, pour les arbres qui s'y plantent (`installCanopyRide`). */
   get canopyRise() {
     const u = this._uniforms;
     if (!u) return null;
-    const names = ['uCanopyMap', 'uCanopyMapOrigin', 'uCanopyMapSize', 'uCanopyMapOn', 'uCanopyGap', 'uCanopyRise', 'uCanopyRiseRange'];
+    const names = ['uCanopyMap', 'uCanopyMapOrigin', 'uCanopyMapSize', 'uCanopyMapOn', 'uCanopyGap', 'uCanopyRise', 'uCanopyRiseRange', 'uGroundOrigin'];
     return { uniforms: Object.fromEntries(names.map((name) => [name, u[name]])), surfaces: this.surfaces };
   }
 
@@ -511,7 +521,7 @@ export class TerrainMaterialFactory {
     if (!uniforms || i < 0) return null;
     const base = uniforms.uSurfaceAlbedo.value[i];
     const patch = uniforms.uSurfacePatch.value[i];
-    const share = patch.w > 0 ? patch.w * patchShareAt(x, z) : 0;
+    const share = patch.w > 0 ? patch.w * patchShareAt(x + this.groundOrigin.value.x, z + this.groundOrigin.value.y) : 0;
     const color = [base.x + (patch.x - base.x) * share, base.y + (patch.y - base.y) * share, base.z + (patch.z - base.z) * share];
     // Avec l'altitude `y`, la couleur est celle du sol sous la neige.
     const snow = y != null && this._snowOrigin ? snowShareAt(this.look.snow, this._snowOrigin, x, y, z) : 0;
@@ -686,8 +696,18 @@ export class TerrainMaterialFactory {
     };
     Object.assign(uniforms, canopyRiseUniforms(THREE, this.surfaces, uniforms));
     Object.assign(uniforms, snowUniforms(THREE, look.snow), iceUniforms(THREE, look.ice));
-    if (this._frame) uniforms.uSnowOrigin.value.set(...snowOrigin(this._frame));
+    uniforms.uGroundOrigin = this.groundOrigin;
+    uniforms.uSnowOrigin = this.groundOrigin;
     this._uniforms = uniforms;
+    /**
+     * Ce que le shader déplace un sommet, au plus, en mètres : grain et
+     * glissement en tous sens, couvert lointain vers le haut. Les boîtes de
+     * `visibleBlocks` s'en écartent d'autant.
+     */
+    this.vertexReach = {
+      reachM: Math.max(uniforms.uRockGrain.value.y, uniforms.uGrainAmplitudeM.value, ...uniforms.uSurfaceGrainAmplitude.value) + uniforms.uGrainShift.value.y,
+      riseM: Math.max(...uniforms.uCanopyRise.value.map(({ x, y }) => x + y)),
+    };
 
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
@@ -716,7 +736,7 @@ export class TerrainMaterialFactory {
            {
              // Le dessus du couvert lointain (canopyRise.js), hors chaussee.
              vec4 canopy = canopyRiseAt((modelMatrix * vec4(transformed, 1.0)).xyz);
-             float shell = (canopy.x + canopy.y * canopyLumps(transformed.xz, canopy.z)) * (1.0 - cutMask);
+             float shell = (canopy.x + canopy.y * canopyLumps(transformed.xz + uGroundOrigin, canopy.z)) * (1.0 - cutMask);
              transformed.y += shell;
              vShell = clamp(shell, 0.0, 1.0);
            }
@@ -1067,6 +1087,10 @@ export class TerrainMaterialFactory {
            float gSheen = 0.0;
            // La facette dessinee, lue une fois : la roche comblee et l'ombrage plat s'en servent.
            vec3 gFacet = normalize(cross(dFdx(vScenePos), dFdy(vScenePos)));
+           // Les bruits se lisent en mètres du monde, la carte en mètres de la scène.
+           vec2 gGround = vScenePos.xz + uGroundOrigin;
+           // Repli sur la période commune des deux lectures : l'onde demande des millimètres.
+           vec2 gRipple = vScenePos.xz + mod(uGroundOrigin, uWaterRipple.x * 3.0);
            {
              // La carte porte un identifiant de matiere par texel, et celui de
              // la culture dans le canal voisin. Lue a l'endroit exact : c'est
@@ -1092,13 +1116,13 @@ export class TerrainMaterialFactory {
              // couleur d'un bout a l'autre d'une parcelle — et c'est, le sol
              // n'ayant plus ni motif ni grain, la seule chose qui reste a voir
              // sur un sol lointain.
-             float macro = texture2D(uMacroMap, vScenePos.xz / uMacro.x).r;
+             float macro = texture2D(uMacroMap, gGround / uMacro.x).r;
 
              // Les plaques : deux lectures du meme bruit a des echelles
              // incommensurables, axes permutes, comme les flaques.
              gPatch = smoothstep(0.46, 0.52, 0.5 + ${POOL_NOISE_STRETCH} * (
-               texture2D(uMacroMap, vScenePos.xz / ${PATCH_SCALE_M}.0).r -
-               texture2D(uMacroMap, vScenePos.zx / ${PATCH_SCALE_FAR_M}.0).r
+               texture2D(uMacroMap, gGround / ${PATCH_SCALE_M}.0).r -
+               texture2D(uMacroMap, gGround.yx / ${PATCH_SCALE_FAR_M}.0).r
              ));
 
              // Tout le sol en un appel : la couleur, et la part d'eau.
@@ -1110,20 +1134,17 @@ export class TerrainMaterialFactory {
                // Lue a travers le deplacement des limites (edgeWarp) : c'est lui qui
                // casse le trait en segments.
                surfaceAt(
-                 surfaceUv + edgeWarp(vScenePos.xz) / uSurfaceSize,
+                 surfaceUv + edgeWarp(gGround) / uSurfaceSize,
                  albedo, gWater, standing, macroAmp, macroNear
                );
              } else {
                // Hors carte : la matiere de repli.
-               for (int i = 1; i <= ${SURFACE_KINDS.length}; i++) {
-                 if (float(i) == uUnclassified) {
-                   albedo = mix(uSurfaceAlbedo[i - 1], uSurfacePatch[i - 1].rgb, uSurfacePatch[i - 1].a * gPatch);
-                   standing = uSurfaceTerms[i - 1].x;
-                   macroAmp = uSurfaceTerms[i - 1].y;
-                   macroNear = uSurfaceTerms[i - 1].z;
-                   gReed = uSurfaceTerms[i - 1].w;
-                 }
-               }
+               int kind = int(uUnclassified) - 1;
+               albedo = mix(uSurfaceAlbedo[kind], uSurfacePatch[kind].rgb, uSurfacePatch[kind].a * gPatch);
+               standing = uSurfaceTerms[kind].x;
+               macroAmp = uSurfaceTerms[kind].y;
+               macroNear = uSurfaceTerms[kind].z;
+               gReed = uSurfaceTerms[kind].w;
                albedo = canopyLook(uUnclassified, albedo);
                gCover = gLookCover;
                gGlacier = uUnclassified == ${SURFACE_KINDS.indexOf('ice') + 1}.0 ? 1.0 : 0.0;
@@ -1142,8 +1163,8 @@ export class TerrainMaterialFactory {
              float reedBelt = 0.0;
              if (standing > 0.001) {
                float poolNoise = 0.5 + ${POOL_NOISE_STRETCH} * (
-                 texture2D(uMacroMap, vScenePos.xz / uPools.w).r -
-                 texture2D(uMacroMap, vScenePos.zx / (uPools.w * ${POOL_SCALE_RATIO})).r
+                 texture2D(uMacroMap, gGround / uPools.w).r -
+                 texture2D(uMacroMap, gGround.yx / (uPools.w * ${POOL_SCALE_RATIO})).r
                );
                float poolEdge = 1.0 - standing;
                float pool = smoothstep(poolEdge - ${POOL_EDGE_SOFTNESS}, poolEdge + ${POOL_EDGE_SOFTNESS}, poolNoise);
@@ -1221,7 +1242,7 @@ export class TerrainMaterialFactory {
 
              if (gWater > 0.001 || gSheen > 0.001) {
                vec3 toEye = normalize(cameraPosition - vScenePos);
-               vec3 wavy = waterNormal(normalize(vSceneNormal), vScenePos.xz);
+               vec3 wavy = waterNormal(normalize(vSceneNormal), gRipple);
                vec3 reflected = reflect(-toEye, wavy);
                float grazing = 1.0 - clamp(dot(wavy, toEye), 0.0, 1.0);
                waterFresnel = clamp((0.02 + 0.98 * pow(grazing, 5.0)) * mix(uWaterSheen, uIceLook.x, gIce), 0.0, 1.0);
@@ -1234,8 +1255,8 @@ export class TerrainMaterialFactory {
                if (gIce > 0.0 && gWater > 0.001) {
                  // Voile de neige : le bruit des flaques, et plus de blanc là où la rampe d'eau s'amincit vers la rive.
                  float iceNoise = 0.5 + ${POOL_NOISE_STRETCH} * (
-                   texture2D(uMacroMap, vScenePos.xz / uPools.w).r -
-                   texture2D(uMacroMap, vScenePos.zx / (uPools.w * ${POOL_SCALE_RATIO})).r
+                   texture2D(uMacroMap, gGround / uPools.w).r -
+                   texture2D(uMacroMap, gGround.yx / (uPools.w * ${POOL_SCALE_RATIO})).r
                  );
                  float dust = clamp(uIceLook.y * smoothstep(0.35, 0.65, iceNoise) + 1.5 * (1.0 - gWater), 0.0, 1.0);
                  base = mix(base, mix(uIceAlbedo.rgb, uSnowAlbedo.rgb, dust), gWater * gIce);
@@ -1273,7 +1294,7 @@ export class TerrainMaterialFactory {
              worldNormal = normalize(mix(worldNormal, vec3(0.0, 1.0, 0.0), uCanopyLift * gCanopyFar * gCover));
              vec3 dryNormal = worldNormal;
              // La ride ne se lit que sur l'eau : son poids est nul au seuil.
-             if (gWater > 0.001) worldNormal = mix(worldNormal, waterNormal(normalize(worldNormal), vScenePos.xz), gWater);
+             if (gWater > 0.001) worldNormal = mix(worldNormal, waterNormal(normalize(worldNormal), gRipple), gWater);
              // Gelée, l'eau ne ride plus.
              worldNormal = normalize(mix(worldNormal, dryNormal, gIce));
 
@@ -1293,12 +1314,13 @@ export class TerrainMaterialFactory {
     };
 
     // Clé constante pour éviter une recompilation à chaque matériau.
-    material.customProgramCacheKey = () => `terrain-bubble-v28-canopy-${canopyKinds.join('-')}-rise-${canopyRiseKey(this.surfaces)}`;
+    material.customProgramCacheKey = () => `terrain-bubble-v29-canopy-${canopyKinds.join('-')}-rise-${canopyRiseKey(this.surfaces)}`;
     return material;
   }
 
   dispose() {
     this.material.dispose();
+    this.piercedMaterial.dispose();
     for (const texture of this.textures) texture.dispose();
     this.setTunnelMouths.texture?.dispose();
   }

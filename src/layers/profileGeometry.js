@@ -1,12 +1,9 @@
 // Les géométries balayées se convertissent par lots ; aucun passage Three.js
 // sur le tampon entier ne doit retenir la page pendant une reconstruction.
 import { releaseAfterUpload } from './facetBuffers.js';
-import { geometryBoundsSteps } from './geometryBounds.js';
 
 const VERTICES_PER_STEP = 2048;
 const VALUES_PER_STEP = VERTICES_PER_STEP * 3;
-/** Multiple de trois : une étape ne coupe pas une face. */
-const VERTICES_PER_FLAT_STEP = 1023;
 
 function* copyValues(source, target) {
   for (let start = 0; start < source.length; start += VALUES_PER_STEP) {
@@ -28,72 +25,131 @@ function* encodeValues(source, target, scale, minimum = 0) {
   }
 }
 
-/**
- * Faces plates écrites droit au format final : une face est complète dès ses
- * trois sommets lus, aucun tableau flottant de normales ni de couleurs n'est
- * nécessaire. Les arrondis en flottant simple sont ceux du passage par ces
- * tableaux. `null` si une couleur sort de [0, 1], qui ne s'encode pas.
- */
-function* flatPackedGeometrySteps(THREE, buffer) {
-  const { positions: from, colors: tones, indices } = buffer;
-  const count = indices.length;
-  const positions = new Float32Array(count * 3);
-  const normals = new Int8Array(count * 3);
-  const colors = new Uint16Array(count * 3);
-  for (let start = 0; start < count; start += VERTICES_PER_FLAT_STEP) {
-    const end = Math.min(count, start + VERTICES_PER_FLAT_STEP);
-    for (let i = start; i < end; i++) {
-      const source = indices[i] * 3;
-      for (let k = 0; k < 3; k++) {
-        positions[i * 3 + k] = from[source + k];
-        const tone = Math.fround(tones[source + k]);
-        if (!(tone >= 0 && tone <= 1)) return null;
-        colors[i * 3 + k] = Math.round(tone * 65535);
-      }
-    }
-    for (let at = start * 3; at < end * 3; at += 9) {
-      const bx = positions[at + 3], by = positions[at + 4], bz = positions[at + 5];
-      const ux = positions[at + 6] - bx, uy = positions[at + 7] - by, uz = positions[at + 8] - bz;
-      const vx = positions[at] - bx, vy = positions[at + 1] - by, vz = positions[at + 2] - bz;
-      const nx = Math.fround(uy * vz - uz * vy);
-      const ny = Math.fround(uz * vx - ux * vz);
-      const nz = Math.fround(ux * vy - uy * vx);
-      const inverse = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
-      const x = Math.round(Math.fround(nx * inverse) * 127);
-      const y = Math.round(Math.fround(ny * inverse) * 127);
-      const z = Math.round(Math.fround(nz * inverse) * 127);
-      for (let v = at; v < at + 9; v += 3) {
-        normals[v] = x;
-        normals[v + 1] = y;
-        normals[v + 2] = z;
-      }
+export function* geometryBoundsSteps(THREE, geometry) {
+  const positions = geometry.attributes.position.array;
+  if (!positions.length) { geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0); return; }
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  for (let start = 0; start < positions.length; start += VALUES_PER_STEP) {
+    const end = Math.min(positions.length, start + VALUES_PER_STEP);
+    for (let i = start; i < end; i += 3) {
+      const x = positions[i], y = positions[i + 1], z = positions[i + 2];
+      minX = Math.min(minX, x); minY = Math.min(minY, y); minZ = Math.min(minZ, z);
+      maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); maxZ = Math.max(maxZ, z);
     }
     yield;
   }
+  const center = new THREE.Vector3((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2);
+  let radiusSquared = 0;
+  for (let start = 0; start < positions.length; start += VALUES_PER_STEP) {
+    const end = Math.min(positions.length, start + VALUES_PER_STEP);
+    for (let i = start; i < end; i += 3) {
+      const x = positions[i] - center.x, y = positions[i + 1] - center.y, z = positions[i + 2] - center.z;
+      radiusSquared = Math.max(radiusSquared, x * x + y * y + z * z);
+    }
+    yield;
+  }
+  geometry.boundingSphere = new THREE.Sphere(center, Math.sqrt(radiusSquared));
+}
+
+// Un nombre entier de triangles par lot.
+const FLAT_VERTICES_PER_STEP = Math.floor(VERTICES_PER_STEP / 3) * 3;
+
+/** Positions et normales encodées des sommets [start, end[ d'une géométrie à facettes disjointes. */
+function writeFacets(source, indices, positions, normals, start, end) {
+  const { fround } = Math;
+  for (let i = start; i < end; i += 3) {
+    const at = i * 3;
+    const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3;
+    const ax = fround(source[a]), ay = fround(source[a + 1]), az = fround(source[a + 2]);
+    const bx = fround(source[b]), by = fround(source[b + 1]), bz = fround(source[b + 2]);
+    const cx = fround(source[c]), cy = fround(source[c + 1]), cz = fround(source[c + 2]);
+    positions[at] = ax; positions[at + 1] = ay; positions[at + 2] = az;
+    positions[at + 3] = bx; positions[at + 4] = by; positions[at + 5] = bz;
+    positions[at + 6] = cx; positions[at + 7] = cy; positions[at + 8] = cz;
+    const ux = cx - bx, uy = cy - by, uz = cz - bz;
+    const vx = ax - bx, vy = ay - by, vz = az - bz;
+    // Arrondis en simple précision du chemin général, qui passe par un Float32Array.
+    const nx = fround(uy * vz - uz * vy), ny = fround(uz * vx - ux * vz), nz = fround(ux * vy - uy * vx);
+    const inverse = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+    const x = Math.round(fround(nx * inverse) * 127);
+    const y = Math.round(fround(ny * inverse) * 127);
+    const z = Math.round(fround(nz * inverse) * 127);
+    normals[at] = normals[at + 3] = normals[at + 6] = x;
+    normals[at + 1] = normals[at + 4] = normals[at + 7] = y;
+    normals[at + 2] = normals[at + 5] = normals[at + 8] = z;
+  }
+}
+
+/** Vrai si toutes les couleurs des sommets [start, end[ tiennent dans [0, 1]. */
+function unitTones(source, indices, start, end) {
+  for (let i = start; i < end; i++) {
+    const from = indices[i] * 3;
+    for (let k = 0; k < 3; k++) {
+      const tone = source[from + k];
+      if (!(tone >= 0 && tone <= 1)) return false;
+    }
+  }
+  return true;
+}
+
+function writeTones(source, indices, target, start, end) {
+  for (let i = start; i < end; i++) {
+    const from = indices[i] * 3, at = i * 3;
+    target[at] = Math.round(Math.fround(source[from]) * 65535);
+    target[at + 1] = Math.round(Math.fround(source[from + 1]) * 65535);
+    target[at + 2] = Math.round(Math.fround(source[from + 2]) * 65535);
+  }
+}
+
+/**
+ * Facettes disjointes, encodées d'un trait : chaque sommet n'a qu'un triangle,
+ * sa normale n'attend personne. Ni normales ni couleurs ne passent par un
+ * tableau de flottants : sur les vignes, il pesait deux fois la géométrie rendue.
+ */
+function* packedFlatGeometrySteps(THREE, buffer) {
+  const { indices } = buffer;
+  const count = indices.length;
   const geometry = new THREE.BufferGeometry();
+  const positions = new Float32Array(count * 3);
+  const normals = new Int8Array(count * 3);
+  for (let start = 0; start < count; start += FLAT_VERTICES_PER_STEP) {
+    writeFacets(buffer.positions, indices, positions, normals, start, Math.min(count, start + FLAT_VERTICES_PER_STEP));
+    yield;
+  }
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3, true));
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3, true));
+  if (buffer.colors) {
+    const colors = new Uint16Array(count * 3);
+    for (let start = 0; start < count; start += VERTICES_PER_STEP) {
+      writeTones(buffer.colors, indices, colors, start, Math.min(count, start + VERTICES_PER_STEP));
+      yield;
+    }
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3, true));
+  }
   yield* geometryBoundsSteps(THREE, geometry);
   return releaseAfterUpload(geometry);
 }
 
-/**
- * Mêmes triangles, normales et encodages que toColoredGeometry + packColoredGeometry.
- * `owned` : positions et indices sont déjà au format, la géométrie les prend sans copie.
- */
-export function* coloredProfileGeometrySteps(THREE, buffer, { flat = false, packed = false, owned = false } = {}) {
+/** Mêmes triangles, normales et encodages que toColoredGeometry + packColoredGeometry. */
+export function* coloredProfileGeometrySteps(THREE, buffer, { flat = false, packed = false } = {}) {
   if (!buffer.positions.length) return null;
-  if (flat && packed && buffer.colors) {
-    const direct = yield* flatPackedGeometrySteps(THREE, buffer);
-    if (direct) return direct;
+  if (flat && packed) {
+    let unit = true;
+    const count = buffer.colors ? buffer.indices.length : 0;
+    for (let start = 0; unit && start < count; start += VERTICES_PER_STEP) {
+      unit = unitTones(buffer.colors, buffer.indices, start, Math.min(count, start + VERTICES_PER_STEP));
+      yield;
+    }
+    // Une couleur hors de [0, 1] ne s'encode pas : chemin général.
+    if (unit) return yield* packedFlatGeometrySteps(THREE, buffer);
   }
   const count = flat ? buffer.indices.length : buffer.positions.length / 3;
-  const positions = owned ? buffer.positions : new Float32Array(count * 3);
+  const positions = new Float32Array(count * 3);
   const colors = buffer.colors ? new Float32Array(count * 3) : null;
   const normals = new Float32Array(count * 3);
   let unitColors = true;
-  if (!owned) for (let start = 0; start < count; start += VERTICES_PER_STEP) {
+  for (let start = 0; start < count; start += VERTICES_PER_STEP) {
     const end = Math.min(count, start + VERTICES_PER_STEP);
     for (let i = start; i < end; i++) {
       const from = (flat ? buffer.indices[i] : i) * 3;
@@ -108,8 +164,8 @@ export function* coloredProfileGeometrySteps(THREE, buffer, { flat = false, pack
     }
     yield;
   }
-  let index = owned ? buffer.indices : null;
-  if (!flat && !owned) {
+  let index = null;
+  if (!flat) {
     let wide = false;
     for (let start = 0; start < buffer.indices.length; start += VALUES_PER_STEP) {
       const end = Math.min(buffer.indices.length, start + VALUES_PER_STEP);
@@ -178,12 +234,14 @@ export function* ribbonProfileGeometrySteps(THREE, buffer) {
   return geometry;
 }
 
-/** Réserve déjà encodée : garde ses tableaux et calcule les normales par lots. */
+/** Réserve déjà encodée : garde ses tableaux, sauf l'index s'il tient sur 16 bits, et calcule les normales par lots. */
 export function* storedProfileGeometrySteps(THREE, store) {
   const positions = store.positions.data.subarray(0, store.positions.length);
   const indices = store.indices.data.subarray(0, store.indices.length);
-  const geometry = yield* coloredProfileGeometrySteps(THREE, { positions, indices }, { packed: true, owned: true });
+  const geometry = yield* coloredProfileGeometrySteps(THREE, { positions, indices }, { packed: true });
   if (!geometry) return null;
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  if (geometry.index.array.BYTES_PER_ELEMENT === 4) geometry.setIndex(new THREE.BufferAttribute(indices, 1));
   geometry.setAttribute('color', new THREE.BufferAttribute(store.colors.data.subarray(0, store.colors.length), 3, true));
   if (store.marks) geometry.setAttribute(store.markAttribute, new THREE.BufferAttribute(store.marks.data.subarray(0, store.marks.length), 3));
   return releaseAfterUpload(geometry);

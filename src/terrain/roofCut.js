@@ -78,11 +78,74 @@ function quantile(values, part) {
   return sorted.length ? sorted[Math.floor((sorted.length - 1) * part)] : NaN;
 }
 
+/** Contour en cours d'examen, à plat (`x, z`) : réserve réutilisée d'une emprise à l'autre. */
+let outline = new Float64Array(256);
+
+function reserveOutline(points) {
+  if (outline.length < points * 2) outline = new Float64Array(points * 4);
+}
+
+/** `inside` sur les `n` premiers points d'`outline`. */
+function insideOutline(n, x, z) {
+  let c = false;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const ax = outline[i * 2], az = outline[i * 2 + 1], bx = outline[j * 2], bz = outline[j * 2 + 1];
+    if ((az > z) !== (bz > z) && x < ((bx - ax) * (z - az)) / (bz - az) + ax) c = !c;
+  }
+  return c;
+}
+
+/**
+ * Tri rapide sur les `n` points d'`outline`, avant l'anneau complet : presque
+ * aucune emprise ne porte de toit dans le MNT, et l'anneau coûte une
+ * cinquantaine de lectures. Sans rien allouer : tout le bâti y passe.
+ */
+function mayHoldRoof(n, elevationAt) {
+  let area = 0;
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const x = outline[i * 2], z = outline[i * 2 + 1];
+    area += outline[j * 2] * z - x * outline[j * 2 + 1];
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  }
+  if (Math.abs(area / 2) < ROOF_MIN_AREA_M2) return false;
+  const cx = (minX + maxX) / 2;
+  const cz = (minZ + maxZ) / 2;
+  let peak = -Infinity;
+  // Le centre, puis les quatre quarts.
+  for (let k = 0; k < 5; k++) {
+    const x = cx + (k === 0 ? 0 : k % 2 ? -0.25 : 0.25) * (maxX - minX);
+    const z = cz + (k === 0 ? 0 : k < 3 ? -0.25 : 0.25) * (maxZ - minZ);
+    if (insideOutline(n, x, z)) peak = Math.max(peak, elevationAt(x, z));
+  }
+  // Aucune sonde dans l'emprise : rien à comparer au sol d'alentour.
+  if (peak === -Infinity) return false;
+  const far = RING_M[RING_M.length - 1];
+  const floor = Math.min(
+    elevationAt(minX - far, cz), elevationAt(maxX + far, cz),
+    elevationAt(cx, minZ - far), elevationAt(cx, maxZ + far),
+  );
+  return peak - floor > ROOF_SPIKE_M;
+}
+
 /**
  * Le sol d'une emprise si le MNT y porte un toit, ou `null`. `ring` est le
  * contour extérieur en mètres locaux ; `elevationAt(x, z)` lit le MNT brut.
  */
 export function roofGround(ring, elevationAt) {
+  reserveOutline(ring.length);
+  for (let i = 0; i < ring.length; i++) {
+    outline[i * 2] = ring[i].x;
+    outline[i * 2 + 1] = ring[i].z;
+  }
+  return mayHoldRoof(ring.length, elevationAt) ? measureRoofGround(ring, elevationAt) : null;
+}
+
+/** La mesure complète, pour une emprise que `mayHoldRoof` a retenue. */
+function measureRoofGround(ring, elevationAt) {
   let area = 0;
   let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -91,26 +154,8 @@ export function roofGround(ring, elevationAt) {
     minZ = Math.min(minZ, ring[i].z); maxZ = Math.max(maxZ, ring[i].z);
   }
   const signed = area / 2;
-  if (Math.abs(signed) < ROOF_MIN_AREA_M2) return null;
   // Aire signée positive : l'extérieur est à droite du sens de parcours, normale (dz, -dx).
   const outward = signed > 0 ? 1 : -1;
-
-  // Tri rapide avant l'anneau complet : presque aucune emprise ne porte de
-  // toit dans le MNT, et l'anneau coûte une cinquantaine de lectures.
-  const cx0 = (minX + maxX) / 2;
-  const cz0 = (minZ + maxZ) / 2;
-  let peak = -Infinity;
-  for (const [fx, fz] of [[0, 0], [-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]]) {
-    const x = cx0 + fx * (maxX - minX);
-    const z = cz0 + fz * (maxZ - minZ);
-    if (inside(ring, x, z)) peak = Math.max(peak, elevationAt(x, z));
-  }
-  const far = RING_M[RING_M.length - 1];
-  const floor = Math.min(
-    elevationAt(minX - far, cz0), elevationAt(maxX + far, cz0),
-    elevationAt(cx0, minZ - far), elevationAt(cx0, maxZ + far),
-  );
-  if (!(peak - floor > ROOF_SPIKE_M)) return null;
 
   // Sondes de sol, tout autour, à distance fixe de chaque côté.
   let perimeter = 0;
@@ -174,27 +219,24 @@ function buildingRings(entry) {
   const side = (40075016.686 * Math.cos(Math.atan(Math.sinh(n)))) / Math.pow(2, entry.z);
   const minArea = (ROOF_MIN_AREA_M2 / (side * side)) * (layer?.extent ?? 1) ** 2;
   for (let i = 0; i < (layer?.length ?? 0); i++) {
-    let geometry;
+    let read;
     try {
-      geometry = layer.feature(i).loadGeometry();
+      read = layer.feature(i).readRings();
     } catch (e) {
       continue;
     }
-    for (const ring of geometry) {
-      if (ring.length < 4) continue;
+    const { points, starts, count } = read;
+    for (let r = 0; r < count; r++) {
+      const first = starts[r], end = starts[r + 1];
+      if (end - first < 8) continue;
       let area = 0;
-      for (let k = 0; k < ring.length; k++) {
-        const next = ring[(k + 1) % ring.length];
-        area += ring[k].x * next.y - next.x * ring[k].y;
+      for (let k = first; k < end; k += 2) {
+        const next = k + 2 < end ? k + 2 : first;
+        area += points[k] * points[next + 1] - points[next] * points[k + 1];
       }
       // Une cour (anneau intérieur) a une aire négative ; une maison est trop petite.
       if (area / 2 < minArea) continue;
-      const points = new Int16Array(ring.length * 2);
-      for (let k = 0; k < ring.length; k++) {
-        points[k * 2] = ring[k].x;
-        points[k * 2 + 1] = ring[k].y;
-      }
-      rings.push(points);
+      rings.push(Int16Array.from(points.subarray(first, end)));
     }
   }
   ringsByTile.set(entry, rings);
@@ -239,14 +281,17 @@ export class RoofCut {
         const k = Math.pow(2, frame.zoom - entry.z);
         const extent = entry.tile.layers.building?.extent ?? 4096;
         for (const points of buildingRings(entry)) {
-          const outer = [];
+          const size = points.length / 2;
+          reserveOutline(size);
           for (let i = 0; i < points.length; i += 2) {
-            outer.push({
-              x: ((entry.x + points[i] / extent) * k - frame.origin.x) * frame.scale,
-              z: ((entry.y + points[i + 1] / extent) * k - frame.origin.y) * frame.scale,
-            });
+            outline[i] = ((entry.x + points[i] / extent) * k - frame.origin.x) * frame.scale;
+            outline[i + 1] = ((entry.y + points[i + 1] / extent) * k - frame.origin.y) * frame.scale;
           }
-          analyse(outer);
+          if (mayHoldRoof(size, this.elevationAtRaw)) {
+            const outer = Array.from({ length: size }, (_, i) => ({ x: outline[i * 2], z: outline[i * 2 + 1] }));
+            const cut = measureRoofGround(outer, this.elevationAtRaw);
+            if (cut) found.push(cut);
+          }
           if (++n % 32 === 0) yield;
         }
       }

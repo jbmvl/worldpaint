@@ -59,7 +59,8 @@ export function canopyRiseUniforms(THREE, surfaces, terrain) {
  * GLSL du relèvement, pour un shader de sommet qui a déjà `cameraPosition`.
  * `canopyRiseAt(scene)` rend (hauteur sous la bosse, bosse, cellule,
  * enfoncement), déjà multipliés par la rampe sauf la cellule ;
- * `canopyLumps(p, cell)` la part de bosse en un point, de 0 à 1.
+ * `canopyLumps(p, cell)` la part de bosse en un point du monde (scène +
+ * `uGroundOrigin`), de 0 à 1.
  * `withGrain` : faux si le shader colle déjà `LOW_POLY_GRAIN_GLSL`.
  */
 export function canopyRiseGLSL(surfaces, { withGrain = true } = {}) {
@@ -126,7 +127,7 @@ export function installCanopyRide(material, canopy) {
       {
         vec3 canopyAnchor = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
         vec4 canopy = canopyRiseAt(canopyAnchor);
-        float ride = max(0.0, canopy.x + canopy.y * canopyLumps(instanceMatrix[3].xz, canopy.z) - canopy.w);
+        float ride = max(0.0, canopy.x + canopy.y * canopyLumps(instanceMatrix[3].xz + uGroundOrigin, canopy.z) - canopy.w);
         transformed.y += ride / length(instanceMatrix[1].xyz);
       }
       #endif

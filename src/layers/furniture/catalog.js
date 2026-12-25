@@ -164,12 +164,6 @@ export const FURNITURE_LIMITS = {
   vehicles: 40,
 };
 
-/**
- * Formes que seuls quelques pays posent : leur géométrie n'est construite
- * qu'au premier pied, pour que les autres lieux n'en portent pas le poids.
- */
-export const ON_DEMAND_ITEMS = new Set(['pricklyPear', 'treeSpurge', 'agave', 'agaveFlowering']);
-
 /** Formes posées à même un champ, qui suivent le grain low poly du sol (`setGroundGrain`). */
 export const GROUND_GRAIN_ITEMS = new Set(['pumpkin', 'pricklyPear', 'treeSpurge', 'agave', 'agaveFlowering']);
 /**

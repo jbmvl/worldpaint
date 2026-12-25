@@ -50,8 +50,8 @@ export function farGapRules(matrix, terrain) {
 /**
  * Remplit `kinds` des polygones d'occupation du sol des tuiles. Générateur :
  * une étape par entité, le décodage d'une tuile ne tenant pas dans une image.
- * La géométrie est relue dans le pbf sans passer par `loadGeometry`, dont un
- * objet par point faisait l'essentiel des déchets du montage en montagne.
+ * La géométrie va droit des octets de la tuile à la grille : un objet par point
+ * ferait l'essentiel des déchets du montage en montagne.
  *
  * @param {Uint8Array} kinds `side²` identifiants, réécrits là où un polygone couvre.
  * @param {Array<{tile: Object, x: number, y: number, z: number}>} tiles Tuiles vectorielles décodées.

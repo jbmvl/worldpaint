@@ -108,3 +108,11 @@ test('Le Marius aux Riceys : le fragment du tampon nord ne double plus la façad
   }
   source.dispose();
 });
+
+test('un anneau tout entier dans la tuile garde ses points, sans doublon consécutif', () => {
+  const ring = [[1,1],[4,1],[4,1],[4,4],[1,4],[1,1]];
+  const area = polygon([ring]);
+  assert.deepEqual(geometryInTile(area, left).coordinates, [[square(1, 1, 4, 4)]]);
+  assert.equal(geometryInTile(area, right), null);
+  assert.equal(ring.length, 6, 'la donnée source reste intacte');
+});

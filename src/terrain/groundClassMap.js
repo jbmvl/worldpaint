@@ -77,7 +77,7 @@ import { visitFeatures } from '../core/featureSteps.js';
  * et de ne laisser aucun trou, sans qu'aucune couche n'ait à connaître le
  * contour des bâtiments.
  *
- * Elle est peinte par sa propre passe (`_paintPavementSteps`), à un rang précis :
+ * Elle est peinte par sa propre passe (`_paintPavement`), à un rang précis :
  *
  *     landuse (occupation) → PAVEMENT → vert urbain → landcover
  *
@@ -98,7 +98,6 @@ import {
   cropId,
   cropFromId,
   cropOf,
-  CROP_KINDS,
   CROP_ID_STEP,
 } from '../layers/furniturePlacement.js';
 import { randomAt } from '../core/groundSeed.js';
@@ -117,7 +116,20 @@ import {
   surfaceFor,
   classPolygons,
 } from './surfaceClassification.js';
-import { contourSurfaceSteps, CONTOUR_REACH_TEXELS } from './surfaceContours.js';
+import { CONTOUR_REACH_TEXELS } from './surfaceContours.js';
+import {
+  CLASS_PIXELS,
+  SURFACE_KINDS,
+  SURFACE_ID_STEP,
+  surfaceSignature,
+  surfaceId,
+  CROP_LABEL_BASE,
+  FARMLAND_ID,
+  repairSurfaceEdgesSteps,
+  drawSurfaceContoursSteps,
+  finishClassesSteps,
+} from './groundClassFinish.js';
+import { GroundFinisher } from './groundFinisher.js';
 import { ScratchArrays } from '../core/scratchArrays.js';
 import { roadStyleFor, roadLines, ROAD_RADIUS_M } from '../layers/roadStyle.js';
 import { filterTownRoads } from '../layers/townRoads.js';
@@ -138,6 +150,21 @@ export {
   surfaceFor,
   classPolygons,
 } from './surfaceClassification.js';
+export {
+  CLASS_PIXELS,
+  SURFACE_KINDS,
+  SURFACE_ID_STEP,
+  SURFACE_SIGNATURES,
+  surfaceSignature,
+  surfaceId,
+  CROP_LABEL_BASE,
+  FARMLAND_ID,
+  repairSurfaceEdges,
+  repairSurfaceEdgesSteps,
+  drawSurfaceContoursSteps,
+  paintRoadVerges,
+  paintWaterwayBeds,
+} from './groundClassFinish.js';
 
 /**
  * Côté du carré couvert, en mètres. Il doit dépasser la portée du sol de
@@ -145,9 +172,6 @@ export {
  * rasterisations, sinon la matière s'arrêterait net avant la fin du fondu.
  */
 export const CLASS_AREA_M = 4096;
-/** Côté de la carte, en pixels. ~2,7 m par pixel : une lisière n'est pas un trait. */
-export const CLASS_PIXELS = 1536;
-
 /** Au-dessus, une matrice boisée ne plante plus : la limite de la forêt. */
 export const PLANTED_CEILING_M = 2000;
 /** Marge laissée autour d'un bâtiment hors emprise habitée : cour, jardin, accès. */
@@ -173,56 +197,6 @@ const WOOD_EDGE_OFFSETS = [
 ];
 
 /**
- * **Toutes** les matières du sol, dans l'ordre de leur identifiant (qui vaut
- * `indice + 1` ; zéro veut dire « la donnée se tait »).
- *
- * Une seule liste, et c'est le fond de ce module. Il y avait deux catégories —
- * quatre « matières » en poids dans les canaux d'une carte, neuf
- * « couvertures » en identifiant dans une autre — et la frontière n'était pas
- * une idée mais un accident : une matière avait sa texture dessinée, une
- * couverture n'avait qu'une teinte et empruntait celle d'une voisine. Depuis
- * qu'il n'y a plus qu'un grain pour tout le décor, la hiérarchie n'a plus
- * d'objet. On ajoute une matière en ajoutant une ligne ici et une ligne dans
- * `SURFACE_LOOK`.
- *
- * **L'ordre est gravé** : l'identifiant est peint dans un canal 8 bits et relu
- * des deux côtés — par le shader de terrain, qui en tire la couleur du sol
- * jusqu'à l'horizon, et par l'herbe et la végétation, qui décident de ce qui y
- * pousse. Le changer repeint une lande en éboulis.
- *
- * L'ordre n'est pas arbitraire non plus : le canevas 2D lisse le bord de ses
- * tracés, et un pixel de bord porte donc un mélange des deux identifiants
- * voisins, relu comme celui qui en est le plus proche. Deux matières qui se
- * touchent souvent dans le monde sont donc rangées côte à côte ici, pour que ce
- * mélange tombe sur l'une des deux et non sur une troisième sans rapport.
- */
-export const SURFACE_KINDS = [
-  // Le végétal ordinaire, dans l'ordre où il se côtoie en rase campagne.
-  'grass',
-  'settled',
-  'farmland',
-  'wood',
-  // Les couvertures végétales.
-  'heath',
-  'scrub',
-  'maquis',
-  'alpine',
-  'wetland',
-  // Les sols où l'eau affleure, entre le marais et le minéral qu'ils côtoient.
-  'saltmarsh',
-  'mud',
-  // Le minéral, et la glace qui le borde en montagne.
-  'bare',
-  'scree',
-  'rock',
-  'ice',
-  'sand',
-  // Les deux matières à part : l'une est déduite, l'autre remplace tout.
-  'pavement',
-  'water',
-];
-
-/**
  * Part d'herbe d'un lotissement, telle que la strate basse la voit (ordre de
  * grandeur du non-bâti et non-revêtu dans un lotissement français).
  *
@@ -230,58 +204,6 @@ export const SURFACE_KINDS = [
  * l'herbe a encore besoin de savoir qu'on y sème, et de combien.
  */
 export const SETTLED_GRASS = 0.66;
-
-/**
- * Pas entre deux identifiants dans le canal rouge.
- *
- * Huit, ce qui plafonne à trente et une matières : la marge permet d'en
- * ajouter sans rien réorganiser. Le pas ne sert qu'à laisser à l'arrondi de
- * lecture de quoi encaisser le passage par un canevas 8 bits ; quatre niveaux
- * de part et d'autre suffisent, la valeur écrite étant exacte.
- */
-export const SURFACE_ID_STEP = 8;
-
-/**
- * Signature d'un identifiant, peinte dans le canal bleu.
- *
- * Elle existe pour une raison précise, et c'est le seul moyen qu'on ait de
- * distinguer un texel peint d'un texel inventé : **le canevas 2D lisse le bord
- * de ses tracés, et rien ne le désactive**. Un pixel de bord porte donc
- * `alpha x A + (1 - alpha) x B` — le mélange de deux identifiants voisins, relu
- * par `surfaceFromId` comme un **troisième**. Entre le bois (4) et l'eau (18),
- * c'est-à-dire tout le long de chaque cours d'eau, quatre-vingt-dix pour cent
- * de la rampe tombe sur une matière qui n'a jamais été peinte là : du sable,
- * de la roche, du trottoir, une lande. C'est ce qui semait des taches claires
- * le long des ruisseaux, et qui les faisait changer de place à chaque
- * re-rasterisation.
- *
- * Ranger les matières voisines côte à côte dans `SURFACE_KINDS` limite les
- * dégâts entre voisines ; ça ne peut rien pour l'eau, qui borde tout.
- *
- * Un mélange ne peut pas contrefaire ces valeurs : **aucun triplet de la table
- * n'est aligné**. Pour qu'un pixel de bord se fasse passer pour la matière C,
- * il faudrait que son rouge tombe sur celui de C *et* que son bleu tombe en
- * même temps sur la signature de C — or le bleu se mélange linéairement, et la
- * table est faite pour qu'il rate. L'écart minimal mesuré est de 4, au-dessus
- * de l'arrondi du canevas ; un test le vérifie en balayant toutes les
- * couvertures possibles de toutes les paires.
- *
- * D'où les valeurs, qui n'ont aucun sens à l'unité : elles ont été cherchées
- * pour maximiser cet écart, sous la seule contrainte que le fond (identifiant
- * zéro) garde la signature zéro. En ajouter une pour une matière de plus
- * demande de relancer cette recherche — le test dit sans ambiguïté si la valeur
- * choisie tient.
- *
- * Indexée par l'identifiant lui-même, fond compris.
- */
-export const SURFACE_SIGNATURES = [
-  0, 60, 206, 20, 111, 226, 247, 125, 210, 42, 244, 132, 224, 3, 41, 253, 33, 196, 61,
-];
-
-/** Signature d'un identifiant de matière. Fonction pure. */
-export function surfaceSignature(id) {
-  return SURFACE_SIGNATURES[id] ?? 0;
-}
 
 /**
  * Rang de l'eau, à partir de 1. Le shader en a besoin nommément : l'eau n'est
@@ -302,12 +224,6 @@ export const PAVEMENT_ID = SURFACE_KINDS.indexOf('pavement') + 1;
  * rien : ni le minéral, ni la vasière, ni la glace, ni la dalle, ni l'eau.
  */
 export const VEGETAL_SURFACES = new Set(['grass', 'heath', 'scrub', 'maquis', 'alpine', 'wetland', 'saltmarsh']);
-
-/** Identifiant d'une matière, ou 0 si on ne la connaît pas. Fonction pure. */
-export function surfaceId(kind) {
-  const index = SURFACE_KINDS.indexOf(kind);
-  return index < 0 ? 0 : index + 1;
-}
 
 /** Matière portée par une valeur du canal rouge, ou `null`. Fonction pure. */
 export function surfaceFromId(red) {
@@ -335,266 +251,6 @@ export function surfaceFromId(red) {
 export function surfaceFill(kind, crop = 0) {
   const id = surfaceId(kind);
   return `rgba(${id * SURFACE_ID_STEP}, ${crop * CROP_ID_STEP}, ${surfaceSignature(id)}, 1)`;
-}
-
-/**
- * Ce qu'une valeur de canal peut être, une fois pour toutes : la signature
- * attendue pour un rouge donné (-1 si ce rouge n'est aucun identifiant), et si
- * un vert tombe pile sur une culture connue.
- *
- * Deux tables de 256 entrées plutôt que des divisions par texel : la passe de
- * réparation lit deux millions et demi de texels à chaque re-rasterisation, et
- * elle est la seule chose qui s'ajoute entre la peinture et l'affichage. Elle y
- * gagne la moitié de son temps.
- */
-const RED_TO_SIGNATURE = new Int16Array(256).fill(-1);
-const GREEN_IS_CROP = new Uint8Array(256);
-for (let id = 0; id <= SURFACE_KINDS.length; id++) {
-  RED_TO_SIGNATURE[id * SURFACE_ID_STEP] = surfaceSignature(id);
-}
-for (let crop = 0; crop <= CROP_KINDS.length; crop++) GREEN_IS_CROP[crop * CROP_ID_STEP] = 1;
-
-/** Voisins consultés pour réparer un texel de bord : les huit, une limite oblique ne laissant parfois que les diagonales. */
-const REPAIR_OFFSETS = [
-  [-1, -1], [0, -1], [1, -1],
-  [-1, 0], [1, 0],
-  [-1, 1], [0, 1], [1, 1],
-];
-
-/**
- * Rend à chaque texel de bord la matière qui l'emporte, sur place.
- *
- * Le lissage du canevas mélange les identifiants de deux tracés voisins, et un
- * identifiant mélangé en désigne un troisième (voir `SURFACE_SIGNATURES`). On ne
- * peut pas l'éviter à la peinture — aucune API ne débraye l'antialiasing d'un
- * tracé — donc on le défait après coup : un texel qui ne porte pas de signature
- * valable reprend celle de son voisin peint le plus proche en rouge, à égalité
- * le plus proche en vert.
- *
- * « Le plus proche en rouge » **est** le seuil de couverture : entre deux
- * matières, un texel couvert à plus de la moitié par l'une porte un rouge plus
- * près de celui-là, et c'est elle qu'il reprend. La limite tombe donc au bon
- * demi-texel, au lieu d'inventer une matière absente du lieu.
- *
- * Deux passes, et c'est ce qui garantit le déterminisme : la première marque,
- * la seconde répare en ne lisant **que** des texels marqués peints, jamais un
- * texel déjà réparé. L'ordre de parcours ne change donc rien au résultat.
- *
- * Le vert (la culture) n'a pas de signature à lui — il n'y a plus de canal
- * libre — et n'est vérifié que par son pas : un mélange de deux cultures sur
- * vingt-huit passe encore au travers. C'est la limite connue de cette passe,
- * et elle ne touche que la limite entre deux parcelles de cultures différentes.
- *
- * @param {Uint8ClampedArray} data Canal par canal, quatre par texel.
- * @param {number} [pixels] Côté de la carte.
- * @returns {number} texels réparés.
- */
-export function repairSurfaceEdges(data, pixels = CLASS_PIXELS) {
-  return finishGeneration(repairSurfaceEdgesSteps(data, pixels));
-}
-
-/** Lignes réparées (ou réécrites par `drawSurfaceContoursSteps`) entre deux étapes. */
-const REPAIR_ROWS_PER_STEP = 64;
-
-/** `repairSurfaceEdges` en étapes, par bandes de lignes ; la première passe reste entière. */
-export function* repairSurfaceEdgesSteps(data, pixels = CLASS_PIXELS, scratch = new ScratchArrays()) {
-  const total = pixels * pixels;
-  const painted = scratch.take('repairPainted', Uint8Array, total);
-  let suspects = 0;
-
-  // Un texel est peint si son rouge tombe pile sur un identifiant, que son bleu
-  // en porte la signature, et que son vert tombe pile sur une culture connue.
-  for (let p = 0; p < total; p++) {
-    if (p % (pixels * REPAIR_ROWS_PER_STEP) === 0 && p > 0) yield;
-    const i = p * 4;
-    if (data[i + 2] === RED_TO_SIGNATURE[data[i]] && GREEN_IS_CROP[data[i + 1]] === 1) {
-      painted[p] = 1;
-    } else {
-      suspects++;
-    }
-  }
-  if (suspects === 0) return 0;
-
-  yield;
-  let repaired = 0;
-  for (let p = 0; p < total; p++) {
-    if (p % (pixels * REPAIR_ROWS_PER_STEP) === 0 && p > 0) yield;
-    if (painted[p]) continue;
-    const i = p * 4;
-    const x = p % pixels;
-    const y = (p - x) / pixels;
-
-    let bestScore = Infinity;
-    let best = -1;
-    for (const [dx, dy] of REPAIR_OFFSETS) {
-      const nx = x + dx;
-      const ny = y + dy;
-      if (nx < 0 || ny < 0 || nx >= pixels || ny >= pixels) continue;
-      const q = ny * pixels + nx;
-      if (!painted[q]) continue;
-      const j = q * 4;
-      // Le rouge décide, le vert départage : deux parcelles de la même matière
-      // et de cultures différentes ne diffèrent que par lui.
-      const score = Math.abs(data[j] - data[i]) * 1024 + Math.abs(data[j + 1] - data[i + 1]);
-      if (score < bestScore) {
-        bestScore = score;
-        best = j;
-      }
-    }
-
-    if (best >= 0) {
-      data[i] = data[best];
-      data[i + 1] = data[best + 1];
-      data[i + 2] = data[best + 2];
-    } else {
-      // Aucun voisin peint : un trait plus étroit qu'un texel, entièrement fait
-      // de bord. On arrondit, faute de mieux — c'est ce que faisait toute la
-      // carte avant cette passe.
-      const id = Math.min(SURFACE_KINDS.length, Math.round(data[i] / SURFACE_ID_STEP));
-      const crop = Math.min(CROP_KINDS.length, Math.round(data[i + 1] / CROP_ID_STEP));
-      data[i] = id * SURFACE_ID_STEP;
-      data[i + 1] = crop * CROP_ID_STEP;
-      data[i + 2] = surfaceSignature(id);
-    }
-    repaired++;
-  }
-
-  return repaired;
-}
-/**
- * Étiquette d'un texel pour le tracé des limites : la matière, ou la culture
- * pour un champ cultivé — deux parcelles de cultures différentes ont une
- * limite à elles. Lue par le shader sous la même forme (canal alpha).
- */
-export const CROP_LABEL_BASE = 32;
-/** Rang des terres cultivées, à partir de 1. */
-export const FARMLAND_ID = SURFACE_KINDS.indexOf('farmland') + 1;
-
-/**
- * Redessine les limites de la carte réparée (`surfaceContours.js`) et les
- * écrit dans ses deux canaux libres :
- *
- *   B = distance au trait le plus proche, de 0 à `CONTOUR_REACH_TEXELS`
- *   A = étiquette d'en face + 1, 0 si aucun trait n'est à portée
- *
- * La signature du bleu n'a servi qu'à la réparation, qui est passée. Un texel
- * dont le centre tombe de l'autre côté du trait en prend la matière : le rouge
- * et le vert disent la même chose que le contour, pour le shader comme pour
- * ceux qui relisent la carte au texel.
- */
-export function* drawSurfaceContoursSteps(data, pixels = CLASS_PIXELS, scratch = new ScratchArrays()) {
-  const total = pixels * pixels;
-  const labels = scratch.take('contourLabels', Uint8Array, total);
-  for (let p = 0; p < total; p++) {
-    if (p % (pixels * REPAIR_ROWS_PER_STEP) === 0 && p > 0) yield;
-    const id = Math.round(data[p * 4] / SURFACE_ID_STEP);
-    const crop = Math.round(data[p * 4 + 1] / CROP_ID_STEP);
-    labels[p] = id === FARMLAND_ID && crop > 0 ? CROP_LABEL_BASE + crop : id;
-  }
-  yield;
-  const { distance, other } = yield* contourSurfaceSteps(labels, pixels, scratch);
-  for (let p = 0; p < total; p++) {
-    if (p % (pixels * REPAIR_ROWS_PER_STEP) === 0) yield;
-    const i = p * 4;
-    const crop = labels[p] >= CROP_LABEL_BASE;
-    data[i] = (crop ? FARMLAND_ID : labels[p]) * SURFACE_ID_STEP;
-    data[i + 1] = crop ? (labels[p] - CROP_LABEL_BASE) * CROP_ID_STEP : 0;
-    data[i + 2] = Math.round((distance[p] / CONTOUR_REACH_TEXELS) * 255);
-    data[i + 3] = other[p] + 1;
-  }
-}
-
-/**
- * L'emprise d'une chaussée en rase campagne est de l'herbe, jamais le champ
- * qui la borde : tout texel de culture dont le centre tombe à moins de
- * `demi-largeur + marge` de l'axe d'une chaussée devient de l'herbe, sans
- * culture. Les autres matières (bois, lande, revêtement, eau) gardent la leur.
- *
- * Passée sur la carte réparée, avant le tracé des limites : la bande a ainsi
- * son contour comme toute autre limite, et les cultures la lisent au même
- * texel que le sol.
- *
- * @param {Uint8ClampedArray} data Fenêtre relue, quatre canaux par texel.
- * @param {number} pixels Côté de la fenêtre.
- * @param {Float32Array|number[]} segments Cinq nombres par tronçon :
- *        `ax, az, bx, bz, portée` (demi-largeur + marge), en mètres locaux.
- * @param {{left:number, top:number, perMeter:number}} at Coin de la fenêtre
- *        (mètres locaux) et texels par mètre.
- * @returns {number} texels rendus à l'herbe.
- */
-export function paintRoadVerges(data, pixels, segments, at) {
-  const farmRed = FARMLAND_ID * SURFACE_ID_STEP;
-  const grassId = surfaceId('grass');
-  let turned = 0;
-  forTexelsNearSegments(pixels, segments, at, 0, (i) => {
-    if (data[i] !== farmRed) return;
-    data[i] = grassId * SURFACE_ID_STEP;
-    data[i + 1] = 0;
-    data[i + 2] = surfaceSignature(grassId);
-    turned++;
-  });
-  return turned;
-}
-
-/**
- * Pose le lit des cours d'eau linéaires sur la carte réparée : tout texel dont
- * le centre tombe à moins de la demi-largeur de l'axe devient de l'eau, sans
- * culture.
- *
- * Le trait du canevas ne tient pas seul un lit de moins de deux texels : ses
- * texels sont tous des bords, et la réparation, qui ne recopie qu'un voisin
- * entièrement peint, le rend à ses berges. La portée ne descend pas sous un
- * demi-texel : en deçà, le lit tracé en diagonale se couperait d'un texel à
- * l'autre.
- *
- * @param {Uint8ClampedArray} data Fenêtre relue, quatre canaux par texel.
- * @param {number} pixels Côté de la fenêtre.
- * @param {Float32Array|number[]} segments Cinq nombres par tronçon :
- *        `ax, az, bx, bz, demi-largeur`, en mètres locaux.
- * @param {{left:number, top:number, perMeter:number}} at Coin de la fenêtre
- *        (mètres locaux) et texels par mètre.
- * @returns {number} texels rendus à l'eau.
- */
-export function paintWaterwayBeds(data, pixels, segments, at) {
-  const waterId = surfaceId('water');
-  const waterRed = waterId * SURFACE_ID_STEP;
-  let turned = 0;
-  forTexelsNearSegments(pixels, segments, at, 0.5 / at.perMeter, (i) => {
-    if (data[i] === waterRed) return;
-    data[i] = waterRed;
-    data[i + 1] = 0;
-    data[i + 2] = surfaceSignature(waterId);
-    turned++;
-  });
-  return turned;
-}
-
-/**
- * Appelle `visit(indice)` pour chaque texel dont le centre tombe à moins de
- * `max(portée du tronçon, minReach)` de son axe. Tronçons : cinq nombres,
- * `ax, az, bx, bz, portée`, en mètres locaux.
- */
-function forTexelsNearSegments(pixels, segments, { left, top, perMeter }, minReach, visit) {
-  for (let k = 0; k + 4 < segments.length; k += 5) {
-    const ax = segments[k], az = segments[k + 1], bx = segments[k + 2], bz = segments[k + 3];
-    const reach = Math.max(segments[k + 4], minReach);
-    const dx = bx - ax;
-    const dz = bz - az;
-    const length2 = dx * dx + dz * dz;
-    const x0 = Math.max(0, Math.floor((Math.min(ax, bx) - reach - left) * perMeter));
-    const x1 = Math.min(pixels - 1, Math.floor((Math.max(ax, bx) + reach - left) * perMeter));
-    const y0 = Math.max(0, Math.floor((Math.min(az, bz) - reach - top) * perMeter));
-    const y1 = Math.min(pixels - 1, Math.floor((Math.max(az, bz) + reach - top) * perMeter));
-    for (let ty = y0; ty <= y1; ty++) {
-      const z = top + (ty + 0.5) / perMeter;
-      for (let tx = x0; tx <= x1; tx++) {
-        const x = left + (tx + 0.5) / perMeter;
-        const t = length2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / length2)) : 0;
-        if (Math.hypot(x - ax - t * dx, z - az - t * dz) > reach) continue;
-        visit((ty * pixels + tx) * 4);
-      }
-    }
-  }
 }
 
 /**
@@ -837,6 +493,9 @@ export class GroundClassMap {
     this._steepGap = null;
     /** Tableaux de travail de la relecture (réparation, contours, carte publiée). */
     this._scratch = new ScratchArrays();
+    /** Ceux de la finition, vides dès que le worker s'en charge. */
+    this._finishScratch = new ScratchArrays();
+    this._finisher = new GroundFinisher();
     this.disposed = false;
   }
 
@@ -1075,7 +734,7 @@ export class GroundClassMap {
    *
    * @returns {number} emprises revêtues.
    */
-  *_paintPavementSteps(urban, originX, originZ, perMeter) {
+  _paintPavement(urban, originX, originZ, perMeter) {
     if (!urban?.any || !urban.builtUp?.length) return 0;
     const { ctx } = this;
 
@@ -1110,28 +769,26 @@ export class GroundClassMap {
       if (Array.isArray(ring) && ring.length >= 3) ringPath(ring, greens);
     }
 
-    const rings = [];
-    for (const ring of urban.builtUp) {
-      if (!Array.isArray(ring) || ring.length < 3) continue;
-      if (rings.length % 32 === 31) yield;
-      rings.push(ringPath(ring));
-    }
-    yield;
-
     ctx.save();
     ctx.clip(discs);
     // Un seul remplissage : le revêtement était une matière dans une carte et
     // une couverture dans l'autre, et il fallait que les deux restent d'accord.
     ctx.fillStyle = surfaceFill('pavement');
+    let painted = 0;
+
+    const rings = urban.builtUp.filter((ring) => Array.isArray(ring) && ring.length >= 3);
     if (rings.length === 1) {
-      rings[0].addPath(greens);
-      ctx.fill(rings[0], 'evenodd');
+      const path = ringPath(rings[0]);
+      path.addPath(greens);
+      ctx.fill(path, 'evenodd');
     } else {
-      for (const path of rings) ctx.fill(path, 'evenodd');
+      for (const ring of rings) ctx.fill(ringPath(ring), 'evenodd');
       ctx.fill(greens, 'evenodd');
     }
+    painted += rings.length;
+
     ctx.restore();
-    return rings.length;
+    return painted;
   }
 
   /**
@@ -1150,11 +807,12 @@ export class GroundClassMap {
     if (elevationAt) {
       const cellPx = PLANTED_CEILING_CELL_M * perMeter;
       const { x, y, size } = this._window;
-      const from = (texel) => Math.floor(texel / perMeter / PLANTED_CEILING_CELL_M) * PLANTED_CEILING_CELL_M;
+      // Mailles calées sur le monde, en mètres depuis le coin de la carte.
+      const from = (texel, start) => Math.floor((start + texel / perMeter) / PLANTED_CEILING_CELL_M) * PLANTED_CEILING_CELL_M - start;
       const to = (texel) => Math.min(CLASS_AREA_M, (texel + size) / perMeter);
-      for (let cz = from(y); cz < to(y); cz += PLANTED_CEILING_CELL_M) {
+      for (let cz = from(y, origin.y * scale + originZ); cz < to(y); cz += PLANTED_CEILING_CELL_M) {
         yield;
-        for (let cx = from(x); cx < to(x); cx += PLANTED_CEILING_CELL_M) {
+        for (let cx = from(x, origin.x * scale + originX); cx < to(x); cx += PLANTED_CEILING_CELL_M) {
           const h = elevationAt(originX + cx + PLANTED_CEILING_CELL_M / 2, originZ + cz + PLANTED_CEILING_CELL_M / 2);
           if (Number.isFinite(h) && h >= PLANTED_CEILING_M) ctx.fillRect(cx * perMeter, cz * perMeter, cellPx, cellPx);
         }
@@ -1254,17 +912,17 @@ export class GroundClassMap {
    * `rebuild` en étapes : une par tuile et par couche source. Carte relue,
    * origine et texture ne changent qu'à la dernière.
    */
-  *rebuildSteps(source, tiles, here, frame, { urban = null, roadUrban = null, builtUp = null, elevationAt = null, demElevationAt = null, roadTiles = null, roadRadius = ROAD_RADIUS_M } = {}) {
+  *rebuildSteps(source, tiles, here, frame, { urban = null, roadUrban = null, builtUp = null, elevationAt = null, demElevationAt = null, roadTiles = null, roadRadius = ROAD_RADIUS_M, offload = false } = {}) {
     if (this.disposed || !source || !frame) return false;
 
     const { ctx } = this;
     const half = CLASS_AREA_M / 2;
     const perMeter = CLASS_PIXELS / CLASS_AREA_M;
-    // Origine calée sur un texel entier : deux cartes faites de deux points
-    // voisins peignent la même chose aux mêmes texels là où elles se recouvrent.
-    const originX = Math.round((here.x - half) * perMeter) / perMeter;
-    const originZ = Math.round((here.z - half) * perMeter) / perMeter;
     const { origin, scale, zoom } = frame;
+    // Origine calée sur un texel entier du monde, pas de la scène : deux cartes
+    // peignent les mêmes texels là où elles se recouvrent, d'où qu'on soit parti.
+    const originX = snapToGround(here.x - half, origin.x * scale, 1 / perMeter);
+    const originZ = snapToGround(here.z - half, origin.y * scale, 1 / perMeter);
     this._window = this._windowAround((here.x - originX) * perMeter, (here.z - originZ) * perMeter, perMeter);
 
     // Le fond est **peint**, pas effacé : identifiant zéro, alpha plein. Un
@@ -1378,9 +1036,8 @@ export class GroundClassMap {
       // `landcover` posera par-dessus la matière réelle — un parc, un bois,
       // une prairie —, ce qui est exactement le rang qu'on veut leur laisser.
       if (sourceLayer === 'landuse') {
-        painted += yield* this._paintPavementSteps(urban, originX, originZ, perMeter);
+        painted += this._paintPavement(urban, originX, originZ, perMeter);
         for (const piece of deferred) {
-          yield;
           ctx.fillStyle = piece.fill;
           ctx.fill(piece.path, 'evenodd');
         }
@@ -1530,7 +1187,7 @@ export class GroundClassMap {
       here,
       radius: roadRadius,
     });
-    yield* this.readBackSteps({ roads, beds, left: originX, top: originZ, perMeter });
+    yield* this.readBackSteps({ roads, beds, left: originX, top: originZ, perMeter }, offload);
     this.count = painted;
     this.revision++;
     this.origin.set(originX, originZ);
@@ -1553,7 +1210,7 @@ export class GroundClassMap {
    * `repairSurfaceEdges`). Le shader lit la texture, la végétation la copie,
    * et les deux sont le même tableau.
    */
-  *readBackSteps(verges = null) {
+  *readBackSteps(verges = null, offload = false) {
     const { x, y, size } = this._window;
     let image = null;
     try {
@@ -1562,23 +1219,34 @@ export class GroundClassMap {
       console.warn('[groundClassMap] relecture impossible', e?.message || e);
     }
     yield;
-    this.repaired = image ? yield* repairSurfaceEdgesSteps(image.data, size, this._scratch) : 0;
     let data = image?.data ?? null;
     if (image) {
-      const at = verges && {
-        left: verges.left + x / verges.perMeter,
-        top: verges.top + y / verges.perMeter,
-        perMeter: verges.perMeter,
+      const lines = {
+        beds: verges?.beds,
+        roads: verges?.roads,
+        at: verges && {
+          left: verges.left + x / verges.perMeter,
+          top: verges.top + y / verges.perMeter,
+          perMeter: verges.perMeter,
+        },
       };
-      if (verges?.beds?.length) {
-        this.beds = paintWaterwayBeds(image.data, size, verges.beds, at);
-        yield;
+      let done = null;
+      if (offload && this._finisher.ready) {
+        // Le tableau part au worker : l'étape rend une promesse, que le pilote attend.
+        const sent = this._finisher.finish(image.data, size, lines);
+        yield sent.promise;
+        done = sent.done;
+        // Worker perdu en route : le canevas n'a pas bougé, on relit et on finit ici.
+        if (done) {
+          image = done;
+          this._finishScratch.clear();
+        } else image = this.ctx.getImageData(x, y, size, size);
       }
-      if (verges?.roads?.length) {
-        this.verged = paintRoadVerges(image.data, size, verges.roads, at);
-        yield;
-      }
-      yield* drawSurfaceContoursSteps(image.data, size, this._scratch);
+      done ??= yield* finishClassesSteps(image.data, size, lines, this._finishScratch);
+      this.repaired = done.repaired;
+      if (done.beds !== null) this.beds = done.beds;
+      if (done.verged !== null) this.verged = done.verged;
+      data = image.data;
       // La carte publiée est réécrite en place : les lecteurs (`_data`, texture)
       // la relisent après cette étape, jamais pendant.
       if (size < CLASS_PIXELS) {
@@ -1647,6 +1315,8 @@ export class GroundClassMap {
     this.disposed = true;
     this._data = null;
     this._scratch.clear();
+    this._finishScratch.clear();
+    this._finisher.dispose();
     this.texture.dispose();
   }
 }
@@ -1721,7 +1391,7 @@ function sampleField(field, u, v) {
  * marais lointain garde ses flaques ici quand le shader a déjà perdu les
  * siennes (voir `docs/surfaces.md`).
  *
- * @param {number} x Mètres locaux.
+ * @param {number} x Mètres du monde (scène + `snowOrigin(frame)`), comme le shader.
  * @param {number} z
  * @param {number} standing Part du sol sous l'eau pour la matière de ce point
  *        (`SURFACE_LOOK[kind].standingWater`), de 0 à 1. Zéro si la matière
@@ -1772,7 +1442,7 @@ export const PATCH_SCALE_M = 38;
 export const PATCH_SCALE_FAR_M = Math.round(PATCH_SCALE_M * 1.7);
 
 /**
- * Part de plaque en un point, de 0 à 1 — le pendant CPU de `gPatch` dans le
+ * Part de plaque en un point du monde (scène + `snowOrigin(frame)`), de 0 à 1 — le pendant CPU de `gPatch` dans le
  * shader du sol, pour qu'un ouvrage peint de la couleur du sol (le dessus
  * d'une falaise de déblai) suive aussi ses plaques.
  */
@@ -1804,4 +1474,9 @@ export function poolEdgeGain(pool) {
     return t * t * (3 - 2 * t);
   };
   return Math.max(0, smooth(0, 0.35, pool) - smooth(0.4, 0.9, pool));
+}
+
+/** Cale une coordonnée de scène sur la grille du monde de pas `step` ; `start` : où tombe l'origine de la scène. Pure. */
+export function snapToGround(value, start, step) {
+  return Math.round((start + value) / step) * step - start;
 }

@@ -11,25 +11,100 @@ import { finishGeneration } from '../core/generationSteps.js';
 import { WORK_TUNNEL, workRuns, raiseApproaches, BRIDGE_CLEARANCE_M } from './roadWorks.js';
 import { intersection } from './transportCrossings.js';
 import { RoadIndex } from './roadGraph.js';
-import { lngToTileX, latToTileY } from '../core/tileMath.js';
+import { lngToTileX, latToTileY, tileXToLng, tileYToLat } from '../core/tileMath.js';
 import { pointInAreas } from './settlement.js';
 import { worksStyleAt } from './townStyle.js';
 import { vaultProfile, PORTAL_CLEARANCE_M, TUNNEL_COVER_M, PORTAL_COVER_ZONE_M } from './tunnelGeometry.js';
 import { defaultTheme } from '../themes/default.js';
 import { ROAD_MAX_GRADE } from './roadProfile.js';
 
+/** Jeu du point ramené en coordonnées géographiques, en degrés (~1 cm) : son arrondi n'écarte jamais une emprise à tort. */
+const BOX_SLACK_DEG = 1e-7;
+
+/**
+ * Le bâti des tuiles, interrogé pour quelques milieux de tunnel seulement : les
+ * emprises restent en coordonnées géographiques, à plat, et ne se projettent
+ * que si leur boîte contient le point — ramené, lui, dans leur repère.
+ */
+export class TunnelBuildings {
+  constructor(frame) {
+    this._frame = frame;
+    this._coords = new Float64Array(1 << 14);
+    this._length = 0;
+    // Boîtes : ouest, est, sud, nord. Contours : le début de chacun dans `_coords`, puis la fin du dernier.
+    this._boxes = [];
+    this._rings = [];
+  }
+
+  _x(lng) { return (lngToTileX(lng, this._frame.zoom) - this._frame.origin.x) * this._frame.scale; }
+
+  _z(lat) { return (latToTileY(lat, this._frame.zoom) - this._frame.origin.y) * this._frame.scale; }
+
+  /** @param {Array<Array<[number, number]>>} rings Contour extérieur puis cours, en `[lng, lat]`. */
+  add(rings) {
+    let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
+    const bounds = [];
+    for (let r = 0; r < rings.length; r++) {
+      const ring = rings[r];
+      const start = this._length;
+      const end = start + ring.length * 2;
+      if (end > this._coords.length) {
+        const grown = new Float64Array(Math.max(end, this._coords.length * 2));
+        grown.set(this._coords);
+        this._coords = grown;
+      }
+      bounds.push(start);
+      for (let i = 0, k = start; i < ring.length; i++) {
+        const point = ring[i], lng = point[0], lat = point[1];
+        this._coords[k++] = lng;
+        this._coords[k++] = lat;
+        if (r) continue;
+        if (lng < west) west = lng;
+        if (lng > east) east = lng;
+        if (lat < south) south = lat;
+        if (lat > north) north = lat;
+      }
+      this._length = end;
+    }
+    bounds.push(this._length);
+    this._boxes.push(west, east, south, north);
+    this._rings.push(bounds);
+  }
+
+  /** Vrai si `(x, z)`, en mètres locaux, tombe dans une emprise et hors de ses cours. */
+  covers(x, z) {
+    const { origin, scale, zoom } = this._frame;
+    const lng = tileXToLng(origin.x + x / scale, zoom), lat = tileYToLat(origin.y + z / scale, zoom);
+    const boxes = this._boxes;
+    for (let i = 0; i < this._rings.length; i++) {
+      if (lng < boxes[i * 4] - BOX_SLACK_DEG || lng > boxes[i * 4 + 1] + BOX_SLACK_DEG ||
+        lat < boxes[i * 4 + 2] - BOX_SLACK_DEG || lat > boxes[i * 4 + 3] + BOX_SLACK_DEG) continue;
+      const [outer, ...courts] = this._project(this._rings[i]);
+      if (pointInAreas([outer], x, z) && !pointInAreas(courts, x, z)) return true;
+    }
+    return false;
+  }
+
+  _project(bounds) {
+    const rings = [];
+    for (let r = 1; r < bounds.length; r++) {
+      const points = [];
+      for (let k = bounds[r - 1]; k < bounds[r]; k += 2) points.push({ x: this._x(this._coords[k]), z: this._z(this._coords[k + 1]) });
+      rings.push(points);
+    }
+    return rings;
+  }
+}
+
 export function collectTunnelBuildings(...args) { return finishGeneration(collectTunnelBuildingsSteps(...args)); }
 
 export function* collectTunnelBuildingsSteps(source, tiles, frame) {
-  const polygons = [];
+  const buildings = new TunnelBuildings(frame);
   yield* visitFeatures(source, 'building', tiles, geometry => {
     const parts = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.type === 'MultiPolygon' ? geometry.coordinates : [];
-    for (const rings of parts) polygons.push(rings.map(ring => ring.map(([lng, lat]) => ({
-      x: (lngToTileX(lng, frame.zoom) - frame.origin.x) * frame.scale,
-      z: (latToTileY(lat, frame.zoom) - frame.origin.y) * frame.scale,
-    }))));
+    for (const rings of parts) buildings.add(rings);
   });
-  return polygons;
+  return buildings;
 }
 const lerp = (a, b, t) => a + (b - a) * t;
 /**
@@ -56,7 +131,6 @@ function hideRows(segment, from, to) {
   segment.tunnelHidden ??= new Uint8Array(segment.path.length);
   segment.tunnelHidden.fill(WORK_TUNNEL, from, to + 1);
 }
-export const inBuilding = (polygons, p) => polygons.some(rings => pointInAreas([rings[0]], p.x, p.z) && !pointInAreas(rings.slice(1), p.x, p.z));
 
 function coordinate(record, p) {
   const dx = p.x - record.a.x, dz = p.z - record.a.z;
@@ -72,7 +146,7 @@ function compatible(a, b) {
   return heights(a).every((h,i) => Math.abs(h-heights(b)[i]) <= 1.5);
 }
 
-export function resolveTunnelProfiles(segments, rails, elevation, { frame, buildings = [], centres = [], theme = defaultTheme } = {}) {
+export function resolveTunnelProfiles(segments, rails, elevation, { frame, buildings = null, centres = [], theme = defaultTheme } = {}) {
   for (const segment of segments) { segment.tunnelStructures = []; segment.tunnelHidden = null; }
   const tunnels = segments.filter(s=>s.works?.includes(WORK_TUNNEL));
   if (!tunnels.length) return 0;
@@ -95,7 +169,7 @@ export function resolveTunnelProfiles(segments, rails, elevation, { frame, build
         });
       }
       const middle=segment.path[Math.floor((run.from+run.to)/2)];
-      const kind=length<=40 && inBuilding(buildings,middle) ? 'building' : length<=80 && crossings.length ? 'underpass' : 'tunnel';
+      const kind=length<=40 && buildings?.covers(middle.x,middle.z) ? 'building' : length<=80 && crossings.length ? 'underpass' : 'tunnel';
       records.push({segment,run,a,b,length,dx:(b.x-a.x)/length,dz:(b.z-a.z)/length,kind,crossings,
         level:segment.levels?.[run.from]??-1,complete:run.from>0 && run.to<segment.path.length-1});
     }

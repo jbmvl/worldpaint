@@ -2,6 +2,8 @@ import { appendTunnelSeams } from './tunnelSeams.js';
 import { vaultProfile, PORTAL_ARC_STEPS, PORTAL_CLEARANCE_M } from './tunnelGeometry.js';
 export { vaultProfile, PORTAL_ARC_STEPS, PORTAL_CLEARANCE_M } from './tunnelGeometry.js';
 import { ROAD_CUT_BLEND_M } from '../terrain/roadCut.js';
+import { finishGeneration } from '../core/generationSteps.js';
+import { coloredProfileGeometrySteps } from './profileGeometry.js';
 import { TunnelLighting } from './tunnelLighting.js';
 /*
  * bridgeLayer — ce qui porte la chaussée quand le terrain ne la porte plus :
@@ -60,9 +62,6 @@ import {
 } from './ribbonGeometry.js';
 import { junctionRibbonRuns, junctionSurface, junctionDeckAt } from './roadJunctions.js';
 import { ROAD_LIFT_M } from './roadNetwork.js';
-import { finishGeneration } from '../core/generationSteps.js';
-import { createProfileStore, drainProfileBuffer } from './facetBuffers.js';
-import { storedProfileGeometrySteps } from './profileGeometry.js';
 import { workRuns, WORK_BRIDGE, WORK_TUNNEL } from './roadWorks.js';
 import { worksStyleAt } from './townStyle.js';
 import { facetJitter } from './facetJitter.js';
@@ -70,6 +69,7 @@ import { defaultTheme } from '../themes/default.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
 import { createFurnitureMaterial } from './furnitureKit.js';
 import { srgb } from '../core/color.js';
+import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
 
 /** Portée des ouvrages autour du point de reconstruction, en mètres (celle de la voirie). */
 export const BRIDGE_RADIUS_M = DECOR_STABLE_RADIUS_M;
@@ -190,23 +190,21 @@ export class BridgeLayer {
   *rebuildSteps(roadSegments, here, { earthworks = null, areas = null, roadIndex = null } = {}) {
     if (this.disposed || !this.bubble?.frame) return false;
 
-    const bubble = this.bubble;
+    const { THREE, bubble } = this;
     // Les appuis rejoignent le terrain final, sans barrer le passage creusé.
     this._earthworks = earthworks;
     this._roadIndex = roadIndex;
     const sampleElevation = (x, z) => bubble.surfaceElevationAtLocal(x, z, 0) * bubble.verticalScale;
 
-    // `buffer` ne porte que le lot en cours, versé dans la réserve au format final.
     const buffer = createProfileBuffer();
-    const store = createProfileStore();
     this.counts = { spans: 0, piers: 0, portals: 0 };
     this.tunnelMouths = [];
     this.tunnelFixtures = [];
 
     const radius = reachedRadius(BRIDGE_RADIUS_M, bubble);
     for (const segment of roadSegments || []) {
-      yield;
       if (!segment?.works || !segment.path || segment.path.length < 2) continue;
+      yield;
       const inReach = (run) =>
         Math.hypot(segment.path[run.from].x - here.x, segment.path[run.from].z - here.z) <= radius ||
         Math.hypot(segment.path[run.to].x - here.x, segment.path[run.to].z - here.z) <= radius ||
@@ -244,15 +242,14 @@ export class BridgeLayer {
         if (!inReach(run)) continue;
         this._buildTunnelHeads(buffer, segment, run, sampleElevation);
       }
-      drainProfileBuffer(store, buffer);
     }
 
     for (const area of areas?.areas ?? []) {
       if (!area.supported || Math.hypot(area.x - here.x, area.z - here.z) > radius) continue;
+      yield;
       this._buildJunctionSupport(buffer, area, sampleElevation);
-      drainProfileBuffer(store, buffer);
     }
-    this._apply(yield* storedProfileGeometrySteps(this.THREE, store));
+    this._apply(yield* coloredProfileGeometrySteps(THREE, buffer));
     this.lighting?.rebuild(this.tunnelFixtures);
     return this.counts.spans > 0 || this.counts.portals > 0;
   }
@@ -715,12 +712,14 @@ export class BridgeLayer {
       return;
     }
 
+    setBlocksInOrder(geometry);
     if (this.mesh) {
       this.geometry.dispose();
       this.mesh.geometry = geometry;
     } else {
       const mesh = new THREE.Mesh(geometry, this.material);
       mesh.name = 'bridge';
+      drawVisibleBlocks(THREE, mesh);
       mesh.matrixAutoUpdate = false;
       mesh.castShadow = true;
       mesh.receiveShadow = true;

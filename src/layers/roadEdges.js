@@ -102,7 +102,7 @@ export function edgeClearance(
     if (!a || !b) return;
     const room = distanceToSegment(x, z, a.x, a.z, b.x, b.z).distance - segment.halfWidth;
     if (room < best) best = room;
-  });
+  }, 0);
 
   return best > 0 ? best : 0;
 }

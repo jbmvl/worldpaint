@@ -36,11 +36,10 @@ import { orientedBox, roofTriangles, roofRise, roofSnowColor, roofSnowLift, flat
 import { windowFamilyFor, windowLookFor } from './windowFamilies.js';
 import { pointInRing } from './furniturePlacement.js';
 import { resolveFootprintOverlapsSteps } from './footprintOverlap.js';
-import { randomAt } from '../core/groundSeed.js';
+import { SEED_STEPS, SEED_ZOOM, randomAt } from '../core/groundSeed.js';
 import { pointInAreas, nearestNamedPlace } from './settlement.js';
 import { clipPolygonOutsideCorridor } from './roadCorridor.js';
 import { roadStyleFor, hiddenInTown } from './roadStyle.js';
-import { distanceToSegment } from './roadGraph.js';
 import { Kit } from './furnitureKit.js';
 import { FLOODLIT_KINDS, createFloodlights, installFloodlight, aimFloodlights, floodlitSlots, setFloodlightNight, markFloodlitSteps } from '../materials/landmarkFloodlight.js';
 import { FootprintGrid, appendBlockDormers, appendBlockRoof, appendPartyStacks, appendRunningBalconies, blockRoofPlan, blockRoofRise, cityBlockFor, wallExposure } from './cityBlock.js';
@@ -55,8 +54,9 @@ import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
 import { monumentCovering, monumentsWithin } from '../core/monuments.js';
 import { appendSurveyed, placeSurveyed, surveyedCovering } from './surveyedBuilding.js';
 import { NAMED_BUILDINGS } from '../core/namedBuildings.js';
-import { createFacetBuffer, facetGeometrySteps, pushValues } from './facetBuffers.js';
+import { createFacetBuffer, facetBufferSize, facetGeometrySteps, pushValues, settleFacets } from './facetBuffers.js';
 import { CellMeshes } from './cellMeshes.js';
+import { TerraceMeshes } from './terraceMeshes.js';
 import { ChimneySmoke } from './chimneySmoke.js';
 import { isGlassColour, surveyedWall } from './buildingColour.js';
 import { appendPublicFacade } from './publicFacade.js';
@@ -195,18 +195,19 @@ export const BUILDING_PERSONALITY_RANK = {
 
 /**
  * Trie les points d'intérêt classés et coupe au plafond : par rang d'abord,
+ * les commerces nommés avant les anonymes, dont l'enseigne resterait muette,
  * par distance ensuite (le pendant du tri des empreintes, `BUILDING_MAX_COUNT`).
  *
  * `list` n'est pas modifiée.
  *
- * @param {Array<{kind:string, distance:number}>} list
+ * @param {Array<{kind:string, name?:string|null, distance:number}>} list
  * @param {number} [limit]
  */
 export function sortPersonalities(list, limit = BUILDING_POI_MAX_COUNT) {
   const sorted = list.slice().sort((a, b) => {
     const ra = BUILDING_PERSONALITY_RANK[a.kind] ?? 99;
     const rb = BUILDING_PERSONALITY_RANK[b.kind] ?? 99;
-    return ra === rb ? a.distance - b.distance : ra - rb;
+    return ra - rb || !a.name - !b.name || a.distance - b.distance;
   });
   if (sorted.length > limit) sorted.length = limit;
   return sorted;
@@ -226,13 +227,15 @@ export const PERSONALITY_TWIN_RADIUS_M = 40;
 export function mergeTwinPersonalities(list, radius = PERSONALITY_TWIN_RADIUS_M) {
   const ordered = list.slice().sort((a, b) => a.x - b.x || a.z - b.z);
   const kept = [];
+  const byName = new Map();
   for (const p of ordered) {
-    const twin =
-      p.name &&
-      kept.some(
-        (k) => k.name === p.name && k.class === p.class && Math.hypot(k.x - p.x, k.z - p.z) < radius
-      );
-    if (!twin) kept.push(p);
+    if (p.name) {
+      const namesakes = byName.get(p.name);
+      if (!namesakes) byName.set(p.name, [p]);
+      else if (namesakes.some((k) => k.class === p.class && Math.hypot(k.x - p.x, k.z - p.z) < radius)) continue;
+      else namesakes.push(p);
+    }
+    kept.push(p);
   }
   return kept;
 }
@@ -259,6 +262,25 @@ function churchWindowsFor(windows, wallM) {
 
 /** Personnalités dont les parties contenues prennent l'allure. */
 const STRUCTURAL_KINDS = new Set(['church', 'mosque', 'castle', 'rampart', 'civic', 'culture', 'station', 'school']);
+
+/** Place d'une emprise dans `footprintBoxes` : minX, maxX, minZ, maxZ. */
+const BOX_STRIDE = 4;
+
+/**
+ * Boîtes des emprises, à plat : chaque point d'intérêt les balaie toutes.
+ * Une emprise illisible a une boîte vide, que rien ne touche.
+ */
+function footprintBoxes(candidates, boxed = (c) => c) {
+  const boxes = new Float64Array(candidates.length * BOX_STRIDE);
+  for (let i = 0, at = 0; i < candidates.length; i++, at += BOX_STRIDE) {
+    const c = boxed(candidates[i]);
+    boxes[at] = c.footprint ? c.minX : Infinity;
+    boxes[at + 1] = c.footprint ? c.maxX : -Infinity;
+    boxes[at + 2] = c.footprint ? c.minZ : Infinity;
+    boxes[at + 3] = c.footprint ? c.maxZ : -Infinity;
+  }
+  return boxes;
+}
 
 /**
  * Donne à chaque point d'intérêt un seul bâtiment : le plus grand de ceux qui
@@ -293,14 +315,16 @@ export function* assignPersonalitiesSteps(candidates, personalities, outlines = 
     if (home) homes.set(p, home);
   }
   const claimed = new Set(homes.values());
+  const boxes = footprintBoxes(available, (c) => c.whole || c);
   for (const p of personalities) {
     yield;
     let best = p.named ? homes.get(p) ?? null : null;
-    for (const c of p.named ? [] : available) {
+    for (let i = 0, at = 0; !p.named && i < available.length; i++, at += BOX_STRIDE) {
+      if (p.x < boxes[at] || p.x > boxes[at + 1] || p.z < boxes[at + 2] || p.z > boxes[at + 3]) continue;
+      const c = available[i];
       // Une emprise creusée par une partie garde son tout : l'édifice reste le
       // plus grand qui contient le point, et ses parties restent les siennes.
       const w = c.whole || c;
-      if (!w.footprint || p.x < w.minX || p.x > w.maxX || p.z < w.minZ || p.z > w.maxZ) continue;
       if (!pointInRing(w.footprint, p.x, p.z)) continue;
       const bw = best && (best.whole || best);
       if (!best || w.area > bw.area || (w.area === bw.area && (c.area > best.area || c.area === best.area && (c.x - best.x || c.z - best.z) < 0))) best = c;
@@ -311,10 +335,13 @@ export function* assignPersonalitiesSteps(candidates, personalities, outlines = 
     if (best && !taken.has(best)) {
       taken.add(best);
       const structural = p.named || STRUCTURAL_KINDS.has(p.kind);
-      const holder = best.whole || best;
-      const whole = holder.footprint;
-      const beside = (c) => c.maxX > holder.minX - RUIN_PART_MARGIN_M && c.minX < holder.maxX + RUIN_PART_MARGIN_M &&
-        c.maxZ > holder.minZ - RUIN_PART_MARGIN_M && c.minZ < holder.maxZ + RUIN_PART_MARGIN_M;
+      // Le cas courant, un commerce dans son bâtiment : il ne transmet rien à ses voisins.
+      if (!structural && p.kind !== 'ruin' && !outlines.includes(best)) {
+        if (!owners.has(best)) owners.set(best, p);
+        continue;
+      }
+      const envelope = best.whole || best;
+      const whole = envelope.footprint;
       const within = (q, margin) => pointInRing(whole, q.x, q.z) || whole.some((a, i, ring) => {
         const b = ring[(i + 1) % ring.length];
         const dx = b.x - a.x, dz = b.z - a.z;
@@ -330,7 +357,9 @@ export function* assignPersonalitiesSteps(candidates, personalities, outlines = 
       const absorbs = p.kind === 'ruin' || p.named;
       const grouped = structural || outlines.includes(best);
       const touches = (c) => within(c, RUIN_PART_MARGIN_M) || c.footprint.some(contains);
-      const members = candidates.filter(c => c === best || c.footprint && !claimed.has(c) && beside(c) && (grouped && c.footprint.every(holds) || absorbs && touches(c)));
+      const m = Math.max(RUIN_PART_MARGIN_M, 0.05);
+      const apart = (c) => c.minX > envelope.maxX + m || c.maxX < envelope.minX - m || c.minZ > envelope.maxZ + m || c.maxZ < envelope.minZ - m;
+      const members = candidates.filter(c => c === best || c.footprint && !claimed.has(c) && !apart(c) && (grouped && c.footprint.every(holds) || absorbs && touches(c)));
       members.sort((a, b) => (b === best) - (a === best) || b.area - a.area || a.x - b.x || a.z - b.z);
       if (!structural && !absorbs) members.length = Math.min(1, members.length);
       // Un clocher relevé dispense d'en inventer un.
@@ -396,7 +425,9 @@ export const FOOTPRINT_TWIN_AREA_RATIO = 0.8;
  * coïncident pas. Extrudées toutes deux, leurs murs se disputeraient le pixel.
  * Jumelles : aires voisines, le centre de chacune dans l'autre, et le même
  * dessous — les parties empilées d'une tour se superposent ainsi sans se
- * répéter. La première de `candidates` est gardée. Pure.
+ * répéter. La plus grande est gardée, à aire égale la plus à l'ouest : le
+ * choix ne suit pas l'ordre de `candidates`, qui est celui des distances à
+ * l'observateur. Pure.
  *
  * @param {Array<{footprint:Array<{x:number,z:number}>|null,area:number,x:number,z:number}>} candidates
  * @returns {Array} les candidats gardés, dans leur ordre.
@@ -405,9 +436,10 @@ export function dropTwinFootprints(...args) { return finishGeneration(dropTwinFo
 
 export function* dropTwinFootprintsSteps(candidates, cellM = 25) {
   const cells = new Map();
-  const kept = [];
+  const kept = new Set();
   let visited = 0;
-  for (const c of candidates) {
+  const ranked = [...candidates].sort((a, b) => b.area - a.area || a.x - b.x || a.z - b.z);
+  for (const c of ranked) {
     if (++visited % 32 === 0) yield;
     const cx = Math.floor(c.x / cellM);
     const cz = Math.floor(c.z / cellM);
@@ -430,14 +462,14 @@ export function* dropTwinFootprintsSteps(candidates, cellM = 25) {
       }
     }
     if (twin) continue;
-    kept.push(c);
+    kept.add(c);
     if (c.footprint) {
       const key = `${cx},${cz}`;
       if (!cells.has(key)) cells.set(key, []);
       cells.get(key).push(c);
     }
   }
-  return kept;
+  return candidates.filter((c) => kept.has(c));
 }
 
 /** Rayon autour de l'observateur au-delà duquel on ignore un bâtiment, en mètres (le brouillard a déjà fondu le décor dans l'horizon). */
@@ -597,9 +629,12 @@ export const WALL_GROUND_STEP_M = 2;
  * @param {{x:number,y:number}} a
  * @param {{x:number,y:number}} b
  * @param {(x:number, z:number) => number} groundAt Altitude du sol, en mètres de scène.
+ * @param {number} [step] Pas du relevé, en mètres.
+ * @param {Object|null} [before] Relevé du pan qui finit en `a` : son dernier sol n'est pas relu.
+ * @param {Object|null} [after] Relevé du pan qui part de `b`, de même.
  * @returns {{along:number[], y:number[]}}
  */
-export function wallGroundProfile(a, b, groundAt, step = WALL_GROUND_STEP_M) {
+export function wallGroundProfile(a, b, groundAt, step = WALL_GROUND_STEP_M, before = null, after = null) {
   const length = Math.hypot(b.x - a.x, b.y - a.y);
   const count = Math.max(1, Math.ceil(length / step));
   const along = [];
@@ -607,9 +642,31 @@ export function wallGroundProfile(a, b, groundAt, step = WALL_GROUND_STEP_M) {
   for (let i = 0; i <= count; i++) {
     const t = i / count;
     along.push(t * length);
-    y.push(groundAt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t));
+    if (i === 0 && before) y.push(before.y[before.y.length - 1]);
+    else if (i === count && after) y.push(after.y[0]);
+    else y.push(groundAt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t));
   }
   return { along, y };
+}
+
+/**
+ * Les relevés de tous les pans d'un contour. Deux pans se partagent leur
+ * angle : il n'est lu qu'une fois, le sol étant ce que la pose coûte le plus.
+ */
+export function ringGroundProfiles(ring, groundAt) {
+  const profiles = [];
+  // Le bout d'un pan est interpolé : à l'arrondi près, ce n'est pas toujours
+  // l'angle lui-même, et il se relit alors.
+  const meets = (a, b) => a.x + (b.x - a.x) === b.x && a.y + (b.y - a.y) === b.y;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i];
+    const last = i === ring.length - 1;
+    const b = ring[last ? 0 : i + 1];
+    const before = i > 0 && meets(ring[i - 1], a) ? profiles[i - 1] : null;
+    const after = last && i > 0 && meets(a, b) ? profiles[0] : null;
+    profiles.push(wallGroundProfile(a, b, groundAt, WALL_GROUND_STEP_M, before, after));
+  }
+  return profiles;
 }
 
 /** Sol le plus haut d'un relevé (`wallGroundProfile`) sur `[from, to]`, interpolé aux bornes. */
@@ -690,17 +747,59 @@ const streetRank = (segment) =>
     : segment.profile === 'lane' ? 1 : 0;
 /** Écart équivalent à un rang de voie : plus que toute portée. */
 const STREET_RANK_M = 1000;
+/** Place d'une arête dans `streetEdges` : ses deux bouts, sa demi-largeur, la note de son rang. */
+const STREET_EDGE_STRIDE = 6;
+
+/** Arêtes de chaussée autour de l'emprise sondée, à plat : réserve réutilisée d'une emprise à l'autre. */
+let streetEdges = new Float64Array(64 * STREET_EDGE_STRIDE);
+let streetEdgeCount = 0;
+
+/** Range dans `streetEdges` les arêtes à moins de `sounding` de la boîte de `ring`. */
+function gatherStreetEdges(ring, roadIndex, sounding) {
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+  for (const p of ring) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minZ) minZ = p.y;
+    if (p.y > maxZ) maxZ = p.y;
+  }
+  minX -= sounding; minZ -= sounding; maxX += sounding; maxZ += sounding;
+  streetEdgeCount = 0;
+  roadIndex.forEachNear(minX, minZ, maxX, maxZ, (segment, row) => {
+    const p = segment.path[row];
+    const q = segment.path[row + 1];
+    const half = segment.halfWidth || 0;
+    if (Math.max(p.x, q.x) + half < minX || Math.min(p.x, q.x) - half > maxX) return;
+    if (Math.max(p.z, q.z) + half < minZ || Math.min(p.z, q.z) - half > maxZ) return;
+    const at = streetEdgeCount++ * STREET_EDGE_STRIDE;
+    if (at >= streetEdges.length) {
+      const larger = new Float64Array(streetEdges.length * 2);
+      larger.set(streetEdges);
+      streetEdges = larger;
+    }
+    streetEdges[at] = p.x;
+    streetEdges[at + 1] = p.z;
+    streetEdges[at + 2] = q.x;
+    streetEdges[at + 3] = q.z;
+    streetEdges[at + 4] = half;
+    streetEdges[at + 5] = streetRank(segment) * STREET_RANK_M;
+  }, 0);
+}
 
 /**
  * Le pan qui fait face à la meilleure voie à portée de sa rive — rang, puis
  * écart —, et sa note `rang × STREET_RANK_M + écart` : `{ index: -1, score:
  * Infinity }` si aucun. `masked(x, z)` écarte un pan dont le devant est occupé.
- * Une seule requête d'index par pan : `accept` y fait le tri et refuse tout.
+ * Une seule requête d'index pour toute l'emprise : ses pans se partagent les
+ * mêmes rues, et chacun n'y projette que les arêtes de sa portée.
  */
 function facingStreet(ring, roadIndex, reach, masked = null) {
   let best = -1;
   let bestScore = Infinity;
-  for (let i = 0; i < ring.length; i++) {
+  gatherStreetEdges(ring, roadIndex, reach + STREET_FACADE_AXIS_SLACK_M);
+  const edges = streetEdges;
+  const end = streetEdgeCount * STREET_EDGE_STRIDE;
+  for (let i = 0; i < ring.length && end > 0; i++) {
     const a = ring[i];
     const b = ring[(i + 1) % ring.length];
     const length = Math.hypot(b.x - a.x, b.y - a.y);
@@ -710,18 +809,29 @@ function facingStreet(ring, roadIndex, reach, masked = null) {
     const mx = (a.x + b.x) / 2;
     const mz = (a.y + b.y) / 2;
     let score = Infinity;
-    roadIndex.nearestWithin(mx, mz, reach + STREET_FACADE_AXIS_SLACK_M, (segment, row) => {
-      const p = segment.path[row];
-      const q = segment.path[row + 1];
-      const hit = distanceToSegment(mx, mz, p.x, p.z, q.x, q.z);
-      const gap = hit.distance - (segment.halfWidth || 0);
-      if (gap > reach || hit.distance < 1e-6) return false;
-      const facing = ((p.x + (q.x - p.x) * hit.t - mx) * nx + (p.z + (q.z - p.z) * hit.t - mz) * nz) / hit.distance;
-      if (facing < STREET_FACADE_MIN_COS) return false;
-      score = Math.min(score, streetRank(segment) * STREET_RANK_M + Math.max(0, gap));
-      return false;
-    });
-    if (score >= bestScore) continue;
+    for (let e = 0; e < end; e += STREET_EDGE_STRIDE) {
+      const px = edges[e], pz = edges[e + 1], qx = edges[e + 2], qz = edges[e + 3], half = edges[e + 4];
+      const rank = edges[e + 5];
+      // Un rang moins bon que la note tenue ne la battra pas, si près soit-il.
+      if (rank >= score || rank >= bestScore) continue;
+      const far = reach + half + 0.01;
+      if ((px < qx ? px : qx) > mx + far || (px > qx ? px : qx) < mx - far) continue;
+      if ((pz < qz ? pz : qz) > mz + far || (pz > qz ? pz : qz) < mz - far) continue;
+      const dx = qx - px, dz = qz - pz;
+      const lengthSq = dx * dx + dz * dz;
+      const t = lengthSq > 0 ? Math.max(0, Math.min(1, ((mx - px) * dx + (mz - pz) * dz) / lengthSq)) : 0;
+      const toX = px + dx * t - mx, toZ = pz + dz * t - mz;
+      // Derrière le pan, ou trop de côté : refusé avant toute racine.
+      const facing = toX * nx + toZ * nz;
+      if (facing <= 0) continue;
+      const distance = Math.hypot(toX, toZ);
+      const gap = distance - half;
+      if (gap > reach || distance < 1e-6) continue;
+      if (facing / distance < STREET_FACADE_MIN_COS) continue;
+      score = Math.min(score, rank + Math.max(0, gap));
+    }
+    // Deux pans d'angle à la même note : le premier du contour, pas le bruit.
+    if (score > bestScore - 1e-3 || score === Infinity) continue;
     if (masked?.(mx + nx * FRONTAGE_PROBE_M, mz + nz * FRONTAGE_PROBE_M)) continue;
     bestScore = score;
     best = i;
@@ -755,7 +865,7 @@ const FRONTAGE_GAIN_M = 5;
  */
 export function frontageScore(footprint, roadIndex, ensemble = []) {
   const points = footprint.map((p) => ({ x: p.x, y: p.z }));
-  const ring = ringSignedArea(points.map((p) => [p.x, p.y])) < 0 ? points.reverse() : points;
+  const ring = pointsSignedArea(points) < 0 ? points.reverse() : points;
   const masked = ensemble.length ? (x, z) => ensemble.some((o) => pointInRing(o, x, z)) : null;
   return facingStreet(ring, roadIndex, STREET_FACADE_REACH_M, masked).score;
 }
@@ -774,25 +884,51 @@ export function frontageScore(footprint, roadIndex, ensemble = []) {
  * @param {(c:Object) => boolean} free Vrai si le bloc n'a pas déjà sa personnalité.
  */
 export function frontageBlock(home, candidates, gapOf, free) {
+  return finishGeneration(frontageBlockSteps(home, candidates, gapOf, free));
+}
+
+/** Vrai si le contour de `ring` passe à moins de `m` du point ; l'intérieur ne compte pas. */
+function outlineWithin(ring, x, z, m) {
+  for (let i = 0, n = ring.length; i < n; i++) {
+    const a = ring[i];
+    const b = ring[i + 1 < n ? i + 1 : 0];
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const lengthSq = dx * dx + dz * dz;
+    const t = lengthSq > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / lengthSq)) : 0;
+    const gx = x - (a.x + dx * t), gz = z - (a.z + dz * t);
+    if (Math.sqrt(gx * gx + gz * gz) < m) return true;
+  }
+  return false;
+}
+
+function* frontageBlockSteps(home, candidates, gapOf, free, boxes = footprintBoxes(candidates)) {
   if (!home.footprint) return null;
   const m = ENSEMBLE_GAP_M;
-  const near = (q, ring) => ring.some((a, i) => {
-    const b = ring[(i + 1) % ring.length];
-    return distanceToSegment(q.x, q.z, a.x, a.z, b.x, b.z).distance < m;
-  });
+  // Un sommet de `from` à moins de `m` du contour de `to`.
+  const near = (from, to) => {
+    for (const q of from.footprint) {
+      if (q.x > to.maxX + m || q.x < to.minX - m || q.z > to.maxZ + m || q.z < to.minZ - m) continue;
+      if (outlineWithin(to.footprint, q.x, q.z, m)) return true;
+    }
+    return false;
+  };
   const members = [];
-  for (const c of candidates) {
-    if (c === home || !c.footprint) continue;
-    if (c.minX > home.maxX + m || c.maxX < home.minX - m || c.minZ > home.maxZ + m || c.maxZ < home.minZ - m) continue;
-    if (c.footprint.some((q) => near(q, home.footprint)) || home.footprint.some((q) => near(q, c.footprint))) members.push(c);
+  const minX = home.minX - m, maxX = home.maxX + m, minZ = home.minZ - m, maxZ = home.maxZ + m;
+  for (let i = 0, at = 0; i < candidates.length; i++, at += BOX_STRIDE) {
+    if (boxes[at] > maxX || boxes[at + 1] < minX || boxes[at + 2] > maxZ || boxes[at + 3] < minZ) continue;
+    const c = candidates[i];
+    if (c === home) continue;
+    if (near(c, home) || near(home, c)) members.push(c);
   }
   if (!members.length) return null;
+  yield;
   const rings = [home, ...members].map((c) => c.footprint);
   const others = (c) => rings.filter((r) => r !== c.footprint);
   let best = null;
   let bestGap = gapOf(home, others(home)) - FRONTAGE_GAIN_M;
   for (const c of members) {
     if (!free(c)) continue;
+    yield;
     const gap = gapOf(c, others(c));
     if (gap < bestGap || (gap === bestGap && best && (c.x - best.x || c.z - best.z) < 0)) {
       bestGap = gap;
@@ -934,6 +1070,15 @@ export function ringSignedArea(ring) {
   let sum = 0;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     sum += (ring[j][0] - ring[i][0]) * (ring[j][1] + ring[i][1]);
+  }
+  return sum / 2;
+}
+
+/** `ringSignedArea` d'un contour de points `{x, y}`. */
+function pointsSignedArea(points) {
+  let sum = 0;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    sum += (points[j].x - points[i].x) * (points[j].y + points[i].y);
   }
   return sum / 2;
 }
@@ -1368,7 +1513,7 @@ export function doorFacadeIndex(ring, longest, minLength) {
   for (let i = 0; i < ring.length; i++) {
     const n = normal(i);
     const dot = n.x * back.x + n.z * back.z;
-    if (i !== longest && n.length >= minLength && dot < facing) {
+    if (i !== longest && n.length >= minLength && dot < facing - 1e-6) {
       facing = dot;
       best = i;
     }
@@ -1933,7 +2078,7 @@ function buildPumpKit(colors) {
 function capFootprints(candidates) {
   // Le tri est ce qui rend le plafond acceptable : ce qui saute est toujours
   // le plus lointain, jamais ce qui est sous les yeux.
-  candidates.sort((a, b) => a.distance - b.distance);
+  candidates.sort((a, b) => a.distance - b.distance || a.x - b.x || a.z - b.z);
   const beyond = candidates.findIndex((c) => c.distance > DECOR_STABLE_RADIUS_M);
   const ceiling = Math.max(BUILDING_MAX_COUNT, beyond === -1 ? candidates.length : beyond);
   if (candidates.length > ceiling) {
@@ -2050,6 +2195,11 @@ export class BuildingLayer {
     this.floodlights = createFloodlights(THREE, theme.floodlight ?? defaultTheme.floodlight);
     installFloodlight(this.material, this.floodlights);
     this.cells = new CellMeshes({ THREE, scene, material: this.material, name: 'buildings', castShadow: true });
+    this.terraceMeshes = new TerraceMeshes({
+      THREE,
+      scene,
+      buildKit: (dressed) => buildTerraceKit(dressed, theme.furniture.colors),
+    });
 
     // Fenêtres allumées : un matériau à part, non éclairé et additif, dont
     // l'opacité suit l'heure. Un `MeshBasicMaterial` suffit — une fenêtre
@@ -2157,8 +2307,8 @@ export class BuildingLayer {
     const radius = reachedRadius(BUILDING_RADIUS_M, bubble);
     const view = { source, tiles, here, radius, frame: bubble.frame };
 
-    const walls = createFacetBuffer(this._wallValues);
-    const lamps = createFacetBuffer(this._lampValues);
+    const walls = createFacetBuffer(this._wallSize);
+    const lamps = createFacetBuffer(this._lampSize);
     const labels = { positions: [], uvs: [], normals: [], painted: [] };
     const houses = [];
     const garlandFacades = [];
@@ -2208,6 +2358,8 @@ export class BuildingLayer {
         candidate.distance <= Math.min(PANE_RADIUS_M, radius)
           ? { panes: 0, lit: candidate.distance <= Math.min(WINDOW_RADIUS_M, radius) ? lamps : null, budget: Infinity }
           : null;
+      // Rangs de sommets définitifs : ce qui précède est indexé avant d'être mesuré.
+      settleFacets(walls);
       const firstColor = walls.colors.length;
       const landmarkCount = landmarks.length;
       if (
@@ -2222,13 +2374,15 @@ export class BuildingLayer {
           houses,
           owners.has(candidate) ? [owners.get(candidate)] : null,
           labels,
-          { grid, self: candidate }
+          { grid, self: candidate },
+          candidate.projected ? candidate.footprint : null
         )
       ) {
         built++;
         footprints.push({ x: candidate.x, z: candidate.z, ring: candidate.footprint ?? null });
       }
       if (landmarks.length > landmarkCount && FLOODLIT_KINDS.has(landmarks[landmarks.length - 1].kind)) {
+        settleFacets(walls);
         floodlit.push(firstColor, walls.colors.length, landmarks[landmarks.length - 1]);
       }
       if (openings) panes += openings.panes;
@@ -2236,6 +2390,7 @@ export class BuildingLayer {
 
     for (const site of this._surveyed) {
       yield;
+      settleFacets(walls);
       const firstColor = walls.colors.length;
       const distance = Math.hypot(site.x - here.x, site.z - here.z);
       const openings = { panes: 0, lit: distance <= Math.min(WINDOW_RADIUS_M, radius) ? lamps : null, budget: Infinity };
@@ -2245,26 +2400,30 @@ export class BuildingLayer {
       footprints.push({ x: site.x, z: site.z, ring: site.outline.map((p) => ({ x: site.x + p.x, z: site.z + p.z })) });
       if (!landmark) continue;
       landmarks.push(landmark);
-      if (FLOODLIT_KINDS.has(landmark.kind)) floodlit.push(firstColor, walls.colors.length, landmark);
+      if (!FLOODLIT_KINDS.has(landmark.kind)) continue;
+      settleFacets(walls);
+      floodlit.push(firstColor, walls.colors.length, landmark);
     }
 
     // Tout se prépare avant de paraître : les murs, leurs fenêtres et leurs projecteurs changent dans la même étape.
     const lampGeometry = lamps.positions.length ? yield* facetGeometrySteps(THREE, lamps) : null;
     let wallGeometry = null;
     if (walls.positions.length) {
-      this._wallValues = walls.positions.length;
-      this._lampValues = lamps.positions.length;
+      settleFacets(walls);
       const slots = floodlitSlots(landmarks, here);
       for (let i = 2; i < floodlit.length; i += 3) floodlit[i] = slots.get(floodlit[i]) ?? 0;
       yield* markFloodlitSteps(walls.colors.data, walls.colors.length, floodlit);
       yield;
       wallGeometry = yield* facetGeometrySteps(THREE, walls, { bounds: false });
+      this._wallSize = facetBufferSize(walls);
+      this._lampSize = facetBufferSize(lamps);
     }
     yield* this.cells.setSteps(wallGeometry);
+    this.terraceMeshes.set(terraces);
 
     this.count = built;
     this.paneCount = panes;
-    this.windowCount = lamps.positions.length / 9;
+    this.windowCount = lamps.indices.length / 3;
     this.houses = houses;
     this.garlandFacades = garlandFacades;
     this._garlands = null;
@@ -2310,31 +2469,35 @@ export class BuildingLayer {
     // d'une tuile à l'autre. On dédoublonne sur un centre au demi-mètre, croisé
     // avec le nombre de sommets — deux bâtisses voisines peuvent partager un
     // centre arrondi, pas une silhouette.
-    const seen = new Set();
-    const candidates = [];
-    const outlines = [];
-    // Un monument modélisé remplace ses emprises, qui tiennent encore leur place face au semis.
-    const monuments = monumentsWithin(view.frame, here);
+    // Le centre se quantifie en coordonnées de tuile, et la copie gardée est la
+    // plus à l'ouest : ni l'origine du repère ni l'ordre des tuiles ne choisissent.
+    const seen = new Map();
+    const perTile = SEED_STEPS * 2 ** (SEED_ZOOM - zoom);
 
     yield* visitFeatures(source, BUILDING_SOURCE_LAYER, tiles, (geometry, properties) => {
       for (const ring of outerRings(geometry)) {
         if (!Array.isArray(ring) || ring.length < 4) continue;
 
         const [cLng, cLat] = ringCentroid(ring);
-        const x = (lngToTileX(cLng, zoom) - origin.x) * scale;
-        const z = (latToTileY(cLat, zoom) - origin.y) * scale;
+        const tx = lngToTileX(cLng, zoom), ty = latToTileY(cLat, zoom);
+        const x = (tx - origin.x) * scale;
+        const z = (ty - origin.y) * scale;
         const distance = Math.hypot(x - here.x, z - here.z);
         if (distance > radius) continue;
 
-        const key = `${Math.round(x * 2)},${Math.round(z * 2)},${ring.length},${isHiddenOutline(properties)}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-
-        (isHiddenOutline(properties) || monumentCovering(monuments, x, z) || surveyedCovering(this._surveyed, x, z, () => ring.map(([lng, lat]) => ({
-          x: (lngToTileX(lng, zoom) - origin.x) * scale, z: (latToTileY(lat, zoom) - origin.y) * scale,
-        }))) ? outlines : candidates).push({ ring, properties, distance, x, z });
+        const key = `${Math.round(tx * perTile)},${Math.round(ty * perTile)},${ring.length},${isHiddenOutline(properties)}`;
+        const previous = seen.get(key);
+        if (previous && (previous.x < x || (previous.x === x && previous.z <= z))) continue;
+        seen.set(key, { ring, properties, distance, x, z });
       }
     });
+    const candidates = [], outlines = [];
+    // Un monument modélisé remplace ses emprises, qui tiennent encore leur place face au semis.
+    const monuments = monumentsWithin(view.frame, here);
+    const replaced = (c) => monumentCovering(monuments, c.x, c.z) || surveyedCovering(this._surveyed, c.x, c.z, () => c.ring.map(([lng, lat]) => ({
+      x: (lngToTileX(lng, zoom) - origin.x) * scale, z: (latToTileY(lat, zoom) - origin.y) * scale,
+    })));
+    for (const c of seen.values()) (isHiddenOutline(c.properties) || replaced(c) ? outlines : candidates).push(c);
 
     return { candidates, outlines };
   }
@@ -2390,7 +2553,7 @@ export class BuildingLayer {
       for (const ring of outerRings(geometry)) {
         const local = ring.map(([lng, lat]) => ({ x: (lngToTileX(lng, zoom) - origin.x) * scale, z: (latToTileY(lat, zoom) - origin.y) * scale }));
         if (local.length < 4 || !local.every((p) => Number.isFinite(p.x) && Number.isFinite(p.z))) continue;
-        const key = properties.name || `${Math.round(local[0].x)},${Math.round(local[0].z)}`;
+        const key = properties.name || ring[0].map((v) => v.toFixed(5)).join();
         if (!enclosureByKey.has(key)) enclosureByKey.set(key, { name: properties.name || null, rings: [] });
         enclosureByKey.get(key).rings.push(local);
       }
@@ -2439,11 +2602,19 @@ export class BuildingLayer {
       }
       const whole = footprint.length === candidate.ring.length;
       candidate.footprint = whole ? footprint : null;
+      candidate.projected = whole;
       candidate.area = whole ? ringArea(footprint) : 0;
-      candidate.minX = Math.min(...footprint.map((q) => q.x));
-      candidate.maxX = Math.max(...footprint.map((q) => q.x));
-      candidate.minZ = Math.min(...footprint.map((q) => q.z));
-      candidate.maxZ = Math.max(...footprint.map((q) => q.z));
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (const q of footprint) {
+        if (q.x < minX) minX = q.x;
+        if (q.x > maxX) maxX = q.x;
+        if (q.z < minZ) minZ = q.z;
+        if (q.z > maxZ) maxZ = q.z;
+      }
+      candidate.minX = minX;
+      candidate.maxX = maxX;
+      candidate.minZ = minZ;
+      candidate.maxZ = maxZ;
     }
     const twinless = (yield* dropTwinFootprintsSteps(candidates)).filter((candidate) => !isTransitShelter(candidate, stops));
     // Les empreintes qui se disputent le sol sont réglées avant d'être bâties.
@@ -2453,6 +2624,7 @@ export class BuildingLayer {
     });
     for (const candidate of kept) {
       if (!candidate.carved) continue;
+      candidate.projected = false;
       candidate.ring = candidate.footprint.map((p) => [tileXToLng(origin.x + p.x / scale, zoom), tileYToLat(origin.y + p.z / scale, zoom)]);
     }
     candidates.length = 0;
@@ -2509,7 +2681,7 @@ export class BuildingLayer {
       }
       this.syntheticCount = synthetic.length;
       if (candidates.length > ceiling) {
-        candidates.sort((a, b) => a.distance - b.distance);
+        candidates.sort((a, b) => a.distance - b.distance || a.x - b.x || a.z - b.z);
         candidates.length = ceiling;
       }
     }
@@ -2520,11 +2692,12 @@ export class BuildingLayer {
     const owners = yield* assignPersonalitiesSteps(candidates, personalities, outlines);
     yield;
     if (this._roadIndex) {
+      const boxes = footprintBoxes(candidates);
       const gapOf = (c, ensemble) => frontageScore(c.footprint, this._roadIndex, ensemble);
       for (const [home, p] of [...owners]) {
         if (p.secondary || p.named || !regionalLookFor(p.kind, this.region, this.theme)?.front) continue;
         yield;
-        const block = frontageBlock(home, candidates, gapOf, (c) => !owners.has(c));
+        const block = yield* frontageBlockSteps(home, candidates, gapOf, (c) => !owners.has(c), boxes);
         if (!block) continue;
         owners.delete(home);
         owners.set(block, p);
@@ -2546,6 +2719,8 @@ export class BuildingLayer {
    *        peintes (`appendShopfront`), ou `null` pour ne pas en poser.
    * @param {{grid:FootprintGrid, self:Object}|null} neighbours Emprises alentour,
    *        et la sienne parmi elles : ce que regarde chaque pan (`wallExposure`).
+   * @param {Array<{x:number,z:number}>|null} projected `ring` déjà en mètres
+   *        locaux, sommet pour sommet, ou `null` pour le projeter ici.
    * @returns {boolean} vrai si le bâtiment a produit de la géométrie.
    */
   _appendBuilding(
@@ -2556,22 +2731,27 @@ export class BuildingLayer {
     houses = null,
     personalities = null,
     labels = null,
-    neighbours = null
+    neighbours = null,
+    projected = null
   ) {
     const { THREE, bubble } = this;
     const { origin, scale, zoom } = bubble.frame;
 
     // Anneau en mètres locaux, sans le point de fermeture répété.
-    const points = [];
+    let local = [];
     const closed =
       ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1];
     const last = closed ? ring.length - 1 : ring.length;
     for (let i = 0; i < last; i++) {
+      if (projected) {
+        local.push(projected[i]);
+        continue;
+      }
       const [lng, lat] = ring[i];
       if (!Number.isFinite(lng) || !Number.isFinite(lat)) return false;
-      points.push(new THREE.Vector2((lngToTileX(lng, zoom) - origin.x) * scale, (latToTileY(lat, zoom) - origin.y) * scale));
+      local.push({ x: (lngToTileX(lng, zoom) - origin.x) * scale, z: (latToTileY(lat, zoom) - origin.y) * scale });
     }
-    if (points.length < 3) return false;
+    if (local.length < 3) return false;
 
     // Rabotage de ce qui empiète sur la chaussée. La donnée pose parfois un
     // bâtiment à cheval sur la route : le tracé de la voie et le contour du
@@ -2592,23 +2772,19 @@ export class BuildingLayer {
     const kind = assigned?.kind || buildingPersonalityFor(properties);
     if (kind === 'ruin' && assigned?.secondary) return false;
     if (this._roadIndex && kind !== 'ruin') {
-      const kept = clipPolygonOutsideCorridor(
-        points.map((p) => ({ x: p.x, z: p.y })),
-        this._roadIndex
-      );
-      if (!kept || kept.length < 3) return false;
-      points.length = 0;
-      for (const p of kept) points.push(new THREE.Vector2(p.x, p.z));
+      local = clipPolygonOutsideCorridor(local, this._roadIndex);
+      if (!local || local.length < 3) return false;
     }
+    const points = local.map((p) => new THREE.Vector2(p.x, p.z));
 
     // Sens de parcours : il détermine de quel côté regardent les murs.
-    const area = ringSignedArea(points.map((p) => [p.x, p.y]));
+    const area = pointsSignedArea(points);
     const ordered = area < 0 ? points.slice().reverse() : points;
 
     // Le sol au pied de chaque pan, relevé le long du mur et pas seulement aux
     // angles : c'est lui que le décor du rez-de-chaussée doit dépasser.
     const groundAt = (x, z) => bubble.surfaceElevationAtLocal(x, z) * bubble.verticalScale;
-    const profiles = ordered.map((a, i) => wallGroundProfile(a, ordered[(i + 1) % ordered.length], groundAt));
+    const profiles = ringGroundProfiles(ordered, groundAt);
 
     // Assise : le point le plus bas du pourtour. Sur une pente, poser le
     // bâtiment à l'altitude de son centre le ferait flotter d'un côté.
@@ -2750,7 +2926,7 @@ export class BuildingLayer {
       const pa = ordered[i];
       const pb = ordered[(i + 1) % ordered.length];
       const panLength = Math.hypot(pb.x - pa.x, pb.y - pa.y);
-      if (panLength > frontLength) {
+      if (panLength > frontLength + 1e-4) {
         frontLength = panLength;
         frontIndex = i;
       }
@@ -2974,7 +3150,7 @@ export class BuildingLayer {
             const cloths = this.theme.shopfront.awningColors;
             const awning = srgb(cloths[Math.floor(randomAt(this.bubble.frame, box.cx, box.cz, 437) * cloths.length) % cloths.length]);
             appendAwning(walls, a, b, nx, nz, shopfrontTop, awning, this.theme.shopfront);
-            this._appendTerrace(walls, a, b, nx, nz, groundAt, minHeight, personalityClass);
+            this._appendTerrace(a, b, nx, nz, groundAt, minHeight, personalityClass);
           } else if (FUEL_CLASSES.has(personalityClass)) {
             // Même devanture qu'un commerce quelconque, mais ce qui déborde sur
             // la rue n'est pas une salle : ce sont des pompes, pas de toile
@@ -3008,7 +3184,7 @@ export class BuildingLayer {
           const p = ordered[index];
           walls.positions.push(p.x, wallBottom, p.y);
           walls.normals.push(0, -1, 0);
-          walls.colors.push(...under);
+          walls.colors.push(under[0], under[1], under[2]);
         }
       }
       this._pushKitAt(walls, stiltsKit(box, wallBottom, groundAt, barn), 0, 0, 0);
@@ -3037,13 +3213,13 @@ export class BuildingLayer {
           const p = ordered[index];
           walls.positions.push(p.x, eaves + snowLift, p.y);
           walls.normals.push(0, 1, 0);
-          walls.colors.push(...flatRoofColor);
+          walls.colors.push(flatRoofColor[0], flatRoofColor[1], flatRoofColor[2]);
         }
       }
       const band = flatRoofSnowBand(footprint, eaves, snowLift);
-      walls.positions.push(...band.positions);
-      walls.normals.push(...band.normals);
-      for (let i = 0; i < band.positions.length; i += 3) walls.colors.push(...flatRoofColor);
+      pushValues(walls.positions, band.positions);
+      pushValues(walls.normals, band.normals);
+      for (let i = 0; i < band.positions.length; i += 3) walls.colors.push(flatRoofColor[0], flatRoofColor[1], flatRoofColor[2]);
     } else {
       // Comble : faîtière, croupe ou pyramide, posé sur l'empreinte elle-même
       // (voir `roofGeometry`).
@@ -3051,7 +3227,8 @@ export class BuildingLayer {
       for (let i = 0; i < roof.positions.length; i += 3) {
         walls.positions.push(roof.positions[i], roof.positions[i + 1], roof.positions[i + 2]);
         walls.normals.push(roof.normals[i], roof.normals[i + 1], roof.normals[i + 2]);
-        walls.colors.push(...(i / 3 >= roof.snowFrom ? flatRoofColor : roofSnowColor(roofColor, snowShare, roof.normals[i + 1], roofSnow)));
+        const color = i / 3 >= roof.snowFrom ? flatRoofColor : roofSnowColor(roofColor, snowShare, roof.normals[i + 1], roofSnow);
+        walls.colors.push(color[0], color[1], color[2]);
       }
     }
 
@@ -3377,7 +3554,8 @@ export class BuildingLayer {
    * `terraceClearanceM` de dégagement) est sautée plutôt que déplacée, pour
    * ne pas s'écarter de l'espacement régulier du reste de la rangée.
    *
-   * @param {Object} walls Accumulateur de la géométrie opaque.
+   * Rien n'est écrit ici : les tables publiées sont dessinées par `TerraceMeshes`.
+   *
    * @param {{x:number,y:number}} a Début du pan de façade.
    * @param {{x:number,y:number}} b Fin du pan.
    * @param {number} nx Normale sortante, composante x.
@@ -3386,7 +3564,7 @@ export class BuildingLayer {
    * @param {number} minHeight Hauteur du dessous (surplomb).
    * @param {string} kind Classe du point d'intérêt — un restaurant dresse ses tables.
    */
-  _appendTerrace(walls, a, b, nx, nz, groundAt, minHeight, kind) {
+  _appendTerrace(a, b, nx, nz, groundAt, minHeight, kind) {
     const theme = this.theme.shopfront;
     const length = Math.hypot(b.x - a.x, b.y - a.y);
     const ux = (b.x - a.x) / length;
@@ -3395,8 +3573,6 @@ export class BuildingLayer {
     const count = Math.max(1, Math.round(length / theme.terraceSpacingM));
     const span = (count - 1) * theme.terraceSpacingM;
     const start = length / 2 - span / 2;
-    const dressed = kind === 'restaurant';
-    const kit = this._sharedKit(dressed ? 'terraceDressed' : 'terrace', (colors) => buildTerraceKit(dressed, colors));
 
     for (let i = 0; i < count; i++) {
       const along = start + i * theme.terraceSpacingM;
@@ -3404,7 +3580,6 @@ export class BuildingLayer {
       const z = a.y + uz * along + nz * theme.terraceDepthM;
       if (this._roadIndex && this._roadIndex.query(x, z, theme.terraceClearanceM)) continue;
       const y = groundAt(x, z) + minHeight;
-      this._pushKitAt(walls, kit, x, y, z);
       this._terraceSink?.push({ x, y, z, top: y + TERRACE_TABLE_HEIGHT_M, facing: { x: nx, z: nz }, kind, chairs: terraceChairs(x, y, z) });
     }
   }
@@ -3554,6 +3729,7 @@ export class BuildingLayer {
     if (this.disposed) return;
     this.disposed = true;
     this.cells.dispose();
+    this.terraceMeshes.dispose();
     this._clearWindows();
     this._clearLabels();
     this.smoke.dispose();

@@ -10,7 +10,7 @@
 import { lngToTileX, latToTileY } from '../core/tileMath.js';
 import { mergeRoadLines, RoadIndex } from './roadGraph.js';
 import { subdividePath } from './ribbonGeometry.js';
-import { WORK_BRIDGE, WORK_TUNNEL, roadLevelFor, resampleLevels, raiseApproaches, workRuns, APPROACH_WELD_M, BRIDGE_CLEARANCE_M } from './roadWorks.js';
+import { WORK_BRIDGE, WORK_TUNNEL, roadLevelFor, resampleLevels, raiseApproaches, workRuns, approachGraph, APPROACH_WELD_M, BRIDGE_CLEARANCE_M } from './roadWorks.js';
 
 // Ballast, caténaire et épaisseur du tablier compris dans le passage libre.
 const RAIL_CLEARANCE_M = 8.5;
@@ -18,22 +18,18 @@ const RAIL_GRADE = 0.025;
 const MOTORWAY_CUT_M = 1.5;
 const JUNCTION_REACH_M = 100;
 
+/**
+ * Voies ferrées utiles aux franchissements, en une lecture des tuiles : `rails`
+ * au sol, et `bridges`, qui ne servent qu'à reconnaître un passage inférieur
+ * (ni tranchée ni terrassement ne s'y appliquent).
+ */
 export function collectCrossingRails(source, tiles, frame, elevation) {
-  return collectRails(source, tiles, frame, elevation, (properties) => !properties.brunnel);
-}
-
-// Les ponts ferroviaires ne servent qu'à reconnaître un passage inférieur :
-// ni tranchée ni terrassement ne s'y appliquent.
-export function collectBridgeRails(source, tiles, frame, elevation) {
-  return collectRails(source, tiles, frame, elevation, (properties) => properties.brunnel === 'bridge');
-}
-
-function collectRails(source, tiles, frame, elevation, keep) {
-  const lines = [];
+  const ground = [], bridges = [];
   const { origin, scale, zoom } = frame;
-  const wanted = (properties) => properties.class === 'rail' && keep(properties);
+  const wanted = (properties) => properties.class === 'rail' && (!properties.brunnel || properties.brunnel === 'bridge');
   source.forEachFeature('transportation', tiles, (geometry, properties) => {
     if (!wanted(properties)) return;
+    const lines = properties.brunnel ? bridges : ground;
     const parts = geometry.type === 'LineString' ? [geometry.coordinates] :
       geometry.type === 'MultiLineString' ? geometry.coordinates : [];
     for (const part of parts) {
@@ -44,6 +40,11 @@ function collectRails(source, tiles, frame, elevation, keep) {
       if (points.length > 1) lines.push({ points, profile: 'rail', halfWidth: 1.75, level: roadLevelFor(properties) });
     }
   }, wanted);
+  return { rails: railProfiles(ground, elevation), bridges: railProfiles(bridges, elevation) };
+}
+
+function railProfiles(lines, elevation) {
+  if (!lines.length) return [];
   return mergeRoadLines(lines).chains.map((chain) => {
     const path = subdividePath(chain.points, 4);
     return { path, halfWidth: chain.halfWidth, profile: 'rail',
@@ -97,6 +98,8 @@ export function stitchBridgeAccesses(segments) {
 
 export function resolveTransportCrossings(segments, rails = [], { centres = [], bench = 0 } = {}) {
   stitchBridgeAccesses(segments);
+  let known = null;
+  const graph = () => (known ??= approachGraph(segments));
   const lower = [...segments, ...rails];
   const index = new RoadIndex(lower, { margin: 0, includeWorks: true });
   const crossings = [];
@@ -146,7 +149,7 @@ export function resolveTransportCrossings(segments, rails = [], { centres = [], 
           if (!junctionCounts.has(runKey)) {
             const probe = segments.map((segment) => ({ ...segment, platform: new Float32Array(segment.path.length) }));
             raiseApproaches(probe, [{ segment: si, row: run.from, lift: 1 }, { segment: si, row: run.to, lift: 1 }],
-              { centres, ramp: JUNCTION_REACH_M });
+              { centres, ramp: JUNCTION_REACH_M, graph: graph() });
             const junctions = new Set();
             for (const segment of probe) for (let j = 0; j < (segment.junction?.length ?? 0); j++) {
               if (segment.platform[j] > 0 && segment.junction[j] >= 0) junctions.add(segment.junction[j]);
@@ -180,7 +183,7 @@ export function resolveTransportCrossings(segments, rails = [], { centres = [], 
     }
   }
   for (const rail of rails) rail.crossingBase = rail.platform.slice();
-  raiseApproaches(segments, up, { centres });
+  if (up.some(({ lift }) => lift > 0)) raiseApproaches(segments, up, { centres, graph: graph() });
   for (const c of crossings) {
     const lift = rises.get(`${c.upper}:${c.run.from}`);
     c.lift = lift;
@@ -195,7 +198,7 @@ export function resolveTransportCrossings(segments, rails = [], { centres = [], 
       (c.rail ? railDown : down).push({ segment: c.rail ? c.lower - segments.length : c.lower, row: r, lift: c.cut });
     }
   }
-  raiseApproaches(segments, down, { centres, direction: -1 });
+  if (down.some(({ lift }) => lift > 0)) raiseApproaches(segments, down, { centres, direction: -1, graph: graph() });
   // Un passage à niveau ou un tunnel inférieur ancre le rail : le raccord
   // de la tranchée se termine avant son
   // emprise. Les corrections se combinent par maximum, jamais par addition.

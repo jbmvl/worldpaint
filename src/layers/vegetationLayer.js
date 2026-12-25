@@ -1,5 +1,6 @@
-import { treePrototype } from '../models/treeKit.js';
+import { treeLevels } from '../models/treeKit.js';
 import { vegetationDetail, VEGETATION_DETAIL_M, VEGETATION_DETAIL_LIGHT_M } from './vegetationDetail.js';
+import { drawVisibleInstances, MIN_SKIP_TRIANGLES, setInstanceBlocks, trianglesOf } from './visibleBlocks.js';
 import { finishGeneration } from '../core/generationSteps.js';
 import { installCanopyRide } from '../terrain/canopyRise.js';
 /*
@@ -79,8 +80,8 @@ import { installCanopyRide } from '../terrain/canopyRise.js';
  * 3. **Le budget d'une tuile s'éclaircit sans marche** (`standThinning.js`) :
  *    la part gardée, tirée du semis attendu et non de la portée, se raccorde
  *    à celle des tuiles voisines. Le plafond conserve ensuite les arbres
- *    déjà décrits (`stableStand`) ; un complément de données ne change ni la
- *    taille ni l'essence d'un survivant.
+ *    déjà décrits (`stableStand`) par un semis pleinement renseigné ; un
+ *    complément de données ne change ni la taille ni l'essence d'un survivant.
  *
  * La strate basse n'est pas une strate haute en réduction : elle tire dans ses
  * propres silhouettes, et chaque plante y porte sa taille (`understoryStrata`).
@@ -193,6 +194,21 @@ export const VEGETATION_BLOCKS_PER_TILE = 8;
  * silhouette.
  */
 export const PLANTED_BLOCKS_PER_TILE = 6;
+/**
+ * Cases par côté d'un bloc de rendu (une trentaine de mètres) : l'unité de ce
+ * qui part au GPU quand le bloc n'est qu'en partie dans le champ
+ * (`visibleBlocks`). Puissance de deux, au plus 16.
+ */
+const CELLS_PER_BLOCK = 4;
+/** Un bloc plus léger, en triangles au plein détail, part entier. */
+const CELLED_MIN_TRIANGLES = 2 * MIN_SKIP_TRIANGLES;
+/** Appels d'un bloc, au plus : il y en a des dizaines à l'image. */
+const CELLED_MAX_RANGES = 2;
+/** Marge des boîtes pour les niveaux simplifiés, en part de l'arbre : leurs houppes débordent un peu. */
+export const TREE_DETAIL_SLACK = 0.05;
+/** Vent de construction du feuillage, et ce que la météo en fait au plus (`windField`). */
+const TREE_WIND_STRENGTH = 0.05;
+export const TREE_WIND_MAX = 2.6;
 /** Sel du tirage de l'essence d'un bosquet. */
 const GROVE_SALT = 149;
 /** Sel de l'écart d'altitude d'un bosquet à ses plafonds (`beltAt`). */
@@ -292,6 +308,17 @@ export function understoryShare(distance, full = UNDERSTORY_FULL_M, far = UNDERS
 export function understoryWeight(plant) {
   const turn = plant.rotation / (Math.PI * 2);
   return turn - Math.floor(turn);
+}
+
+/** Première instance de `[from, to[`, rangées par poids, qui pèse au moins `share` : le poids se relit dans la matrice, comme le fait le shader. */
+function weightEnd(matrices, from, to, share) {
+  while (from < to) {
+    const mid = (from + to) >> 1;
+    const turn = Math.atan2(-matrices[mid * 16 + 2], matrices[mid * 16]) / (Math.PI * 2);
+    if (turn - Math.floor(turn) < share) from = mid + 1;
+    else to = mid;
+  }
+  return from;
 }
 
 /** Replie, plante par plante, le sous-étage au-delà de sa part (même règle que `understoryShare`). */
@@ -776,22 +803,14 @@ export class VegetationLayer {
     this.group.name = 'vegetation';
     scene.add(this.group);
 
-    this.prototypes = theme.trees.variants.map((look, variant) => {
-      const geometry = treePrototype(look, variant, theme.trees.volume).toGeometry(THREE, 'tree-volume');
-      geometry.computeVertexNormals();
-      return geometry;
-    });
-    this.detailPrototypes = [this.prototypes, ...[1, 2].map(detail => theme.trees.variants.map((look, variant) => {
-      const geometry = treePrototype(look, variant, theme.trees.volume, detail).toGeometry(THREE, 'tree-volume');
-      geometry.computeVertexNormals();
-      return geometry;
-    }))];
+    /** Géométries déjà fabriquées, par niveau de détail puis par variante (`prototype`). */
+    this.detailPrototypes = [[], [], []];
     const foliage = () => createFoliageMaterial({
       THREE,
       map: null,
       wind: true,
       // L'amplitude se mesure sur la hauteur de l'arbre (voir `foliageMaterial`).
-      windStrength: 0.05 * TREE_ASPECT,
+      windStrength: TREE_WIND_STRENGTH * TREE_ASPECT,
       uprightNormals: true,
       cacheKey: 'tree-volume-v3',
     });
@@ -814,12 +833,8 @@ export class VegetationLayer {
     installSightlineClearing(this.understoryMaterial, this.sightline);
     const snow = bubble?.materials?.surfaceUniforms?.snow ?? null;
     const layer = snow ? snowLook(theme.terrain?.snow) : null;
-    if (layer?.layerM > 0) {
-      for (const geometry of new Set(this.detailPrototypes.flat())) {
-        const weights = snowLiftWeights(geometry.attributes.position.array, geometry.attributes.normal.array);
-        geometry.setAttribute(SNOW_LIFT_ATTRIBUTE, new THREE.BufferAttribute(weights, 1));
-      }
-    }
+    this._snowLift = layer?.layerM > 0;
+    this._snowLayerM = layer?.layerM ?? 0;
     installFoliageSnow(this.material, snow, true, layer);
     installFoliageSnow(this.understoryMaterial, snow, true, layer);
     installFoliageSnowLift(this.depthMaterial, snow, layer);
@@ -992,7 +1007,8 @@ export class VegetationLayer {
     }
 
     // Les parts gardées ne servent qu'aux tuiles proches et à leurs voisines.
-    if (this._shares?.size > 64) this._shares.clear();
+    // Elles se lisent dans le sol et l'altitude, que `resettle` annonce changés.
+    if (resettle || this._shares?.size > 64) this._shares?.clear();
     this.queue.length = 0;
     for (const tile of this.bubble.tiles.values()) {
       if (tile.ring > this.maxRing || this._tileBeyondReach(tile)) continue;
@@ -1099,9 +1115,10 @@ export class VegetationLayer {
     const bushLook = coverBushesAt(groundClass, centreX, centreZ, this.theme);
     const bushCover = bushLook.cover;
     const bushStanding = bushCover ? this.theme.surfaces[bushCover]?.standingWater ?? 0 : 0;
+    const groundFrom = snowOrigin(this.bubble.frame);
     const bushPool =
       bushStanding > 0
-        ? poolShareAt(centreX, centreZ, bushStanding, this.theme.terrain.poolScaleM)
+        ? poolShareAt(centreX + groundFrom[0], centreZ + groundFrom[1], bushStanding, this.theme.terrain.poolScaleM)
         : 0;
     const thicket =
       bushPool > 0.5
@@ -1222,11 +1239,13 @@ export class VegetationLayer {
     // de densité à la frontière. Le plafond ne rogne plus que l'aléa du tirage.
     const shares = new Map();
     let thinning = false;
+    let informed = known >= 1;
     for (let dy = -1; dy <= 1; dy++) {
       for (let dx = -1; dx <= 1; dx++) {
         const share = this._tileShare(tile.x + dx, tile.y + dy);
         shares.set(`${tile.x + dx}/${tile.y + dy}`, share);
         thinning ||= share < 1;
+        informed &&= this._shares.get(`${tile.x + dx}/${tile.y + dy}`).known >= 1;
       }
       yield;
     }
@@ -1238,7 +1257,10 @@ export class VegetationLayer {
       MAX_TREES_PER_TILE,
       p => !inCorridor(index, p.x, p.z) && !groundClass.onWater?.(p.x, p.z),
     );
-    this._descriptions.set(tile.key, placements);
+    // Un semis aveugle, chez lui ou chez une voisine, n'engage pas le suivant :
+    // la forêt dépendrait sinon de la vitesse du réseau.
+    if (informed) this._descriptions.set(tile.key, placements);
+    else this._descriptions.delete(tile.key);
     yield;
     yield* this._settleSteps(placements);
     const stand = yield* this._meshSteps(placements, this.material, `vegetation-${tile.key}`, true, false);
@@ -1289,10 +1311,32 @@ export class VegetationLayer {
   }
 
   /**
+   * Silhouette d'une variante, fabriquée à sa première plantation : un pays
+   * n'en emploie qu'une part, et l'ouverture n'a pas à attendre les autres. Ses
+   * trois niveaux de détail sortent du même dessin.
+   */
+  prototype(variant, detail = 0) {
+    if (!this.detailPrototypes[detail][variant]) {
+      const { variants, volume } = this.theme.trees;
+      treeLevels(variants[variant], variant, volume).forEach((level, index) => {
+        const geometry = level.toGeometry(this.THREE);
+        if (this._snowLift) {
+          const weights = snowLiftWeights(geometry.attributes.position.array, geometry.attributes.normal.array);
+          geometry.setAttribute(SNOW_LIFT_ATTRIBUTE, new this.THREE.BufferAttribute(weights, 1));
+        }
+        this.detailPrototypes[index][variant] = geometry;
+      });
+    }
+    return this.detailPrototypes[detail][variant];
+  }
+
+  /**
    * Un `InstancedMesh` par bloc (`VEGETATION_BLOCKS_PER_TILE`) et par silhouette.
    * `thinned` range les instances par poids croissant (`understoryWeight`) :
    * le nombre d'instances dessinées d'un bloc suit alors son point le plus
-   * proche, et le shader écarte le reste plante par plante.
+   * proche, et le shader écarte le reste plante par plante. Un bloc lourd
+   * range d'abord ses instances par case (`CELLS_PER_BLOCK`), et l'éclaircie se
+   * compte alors case par case. Tout est opaque : l'ordre ne se voit pas.
    */
   _instances(placements, material, name, castShadow, thinned = false, blocks = VEGETATION_BLOCKS_PER_TILE) {
     return finishGeneration(this._meshSteps(placements, material, name, castShadow, thinned, blocks));
@@ -1307,7 +1351,7 @@ export class VegetationLayer {
     const variants = this.theme.trees.variants;
     const bareShare = this.theme.trees.bareShare ?? 0;
     for (const item of placements) {
-      if (!this.prototypes[item.variant]) continue;
+      if (!variants[item.variant]) continue;
       // Un buisson bas disparaît sous la neige ; arbres et grands buissons dépassent.
       if (snow && snowBuriesAt(snow, snowFrom, item.x, item.y, item.z, item.height)) continue;
       // Sous un pont, seul ce qui tient sous le tablier pousse.
@@ -1322,8 +1366,11 @@ export class VegetationLayer {
     }
     const meshes = [];
     for (const { variant, list } of groups.values()) {
+      const geometry = this.prototype(variant);
       if (thinned) list.sort((a, b) => understoryWeight(a) - understoryWeight(b));
-      const mesh = new this.THREE.InstancedMesh(this.prototypes[variant], material, list.length);
+      const celled = trianglesOf(geometry) * list.length >= CELLED_MIN_TRIANGLES;
+      const cells = celled ? this._sortByCell(list, n * CELLS_PER_BLOCK) : null;
+      const mesh = new this.THREE.InstancedMesh(geometry, material, list.length);
       mesh.name = name;
       mesh.castShadow = castShadow;
       mesh.receiveShadow = true; // un bois s'ombre lui-même
@@ -1336,6 +1383,17 @@ export class VegetationLayer {
       mesh.computeBoundingSphere();
       mesh.userData.treeVariant = variant;
       mesh.userData.treeDetail = 0;
+      if (cells) {
+        const tallest = list.reduce((most, item) => Math.max(most, item.height), 0);
+        setInstanceBlocks(mesh, {
+          cells,
+          slack: TREE_DETAIL_SLACK,
+          reach: TREE_WIND_STRENGTH * TREE_ASPECT * TREE_WIND_MAX * tallest + this._snowLayerM,
+          rise: this.bubble.materials?.vertexReach?.riseM ?? 0,
+        });
+        if (thinned) mesh.userData.blocks.ends = mesh.userData.blocks.starts.slice(1);
+        drawVisibleInstances(this.THREE, mesh, { maxRanges: CELLED_MAX_RANGES });
+      }
       if (thinned) {
         mesh.userData.full = list.length;
         if (this._recountAt) this._recountMesh(mesh, this._recountAt.x, this._recountAt.z);
@@ -1345,6 +1403,26 @@ export class VegetationLayer {
       yield;
     }
     return meshes;
+  }
+
+  /**
+   * Range des plantes par case du sol, en Z pour que deux cases voisines le
+   * soient aussi dans le tampon ; l'ordre reçu tient dans chaque case.
+   * @returns {number[]} La case de chaque plante, dans le nouvel ordre.
+   */
+  _sortByCell(list, perTile) {
+    const { origin, scale } = this.bubble.frame;
+    const buckets = Array.from({ length: CELLS_PER_BLOCK ** 2 }, () => []);
+    for (const item of list) {
+      const i = Math.floor((origin.x + item.x / scale) * perTile) & (CELLS_PER_BLOCK - 1);
+      const j = Math.floor((origin.y + item.z / scale) * perTile) & (CELLS_PER_BLOCK - 1);
+      let cell = 0;
+      for (let bit = 0; 1 << bit < CELLS_PER_BLOCK; bit++) cell |= (((i >> bit) & 1) << (2 * bit)) | (((j >> bit) & 1) << (2 * bit + 1));
+      buckets[cell].push(item);
+    }
+    const cells = [];
+    buckets.forEach((bucket, cell) => { for (const item of bucket) { list[cells.length] = item; cells.push(cell); } });
+    return cells;
   }
 
   /** Matrice d'une instance : rapport largeur/hauteur variable, sinon deux arbres de même hauteur sont la même image à l'échelle près. */
@@ -1390,8 +1468,26 @@ export class VegetationLayer {
     // Une marge : le poids relu par le shader en simple précision peut différer d'un rien.
     // Les seuils en scalaires : appelée par bloc et par image, elle ne doit rien allouer.
     const share = understoryShare(distance, this._understoryM[0], this._understoryM[1]);
+    const { blocks } = mesh.userData;
+    if (blocks) {
+      // Chaque case s'éclaircit seule ; le compte du bloc ne sert plus qu'à l'éteindre.
+      mesh.count = share > 0 ? mesh.userData.full : 0;
+      mesh.visible = mesh.count > 0;
+      this._recountCells(blocks, mesh.instanceMatrix.array, x, z);
+      return;
+    }
     mesh.count = share > 0 ? Math.min(mesh.userData.full, Math.ceil(mesh.userData.full * (share + 0.02))) : 0;
     mesh.visible = mesh.count > 0;
+  }
+
+  /** Fin de chaque case à sa part d'éclaircie, comptée au plus près que l'observateur atteindra avant le prochain compte. */
+  _recountCells({ starts, ends, boxes }, matrices, x, z) {
+    for (let b = 0; b < ends.length; b++) {
+      const dx = Math.max(0, boxes[b * 6] - x, x - boxes[b * 6 + 3]);
+      const dz = Math.max(0, boxes[b * 6 + 2] - z, z - boxes[b * 6 + 5]);
+      const share = understoryShare(Math.max(0, Math.sqrt(dx * dx + dz * dz) - UNDERSTORY_RECOUNT_M), this._understoryM[0], this._understoryM[1]);
+      ends[b] = share >= 1 ? starts[b + 1] : share > 0 ? weightEnd(matrices, starts[b], starts[b + 1], share + 0.001) : starts[b];
+    }
   }
 
   _updateDetail(mesh, x, z) {
@@ -1399,7 +1495,7 @@ export class VegetationLayer {
     const distance = Math.max(0, Math.hypot(sphere.center.x - x, sphere.center.z - z) - sphere.radius);
     const detail = vegetationDetail(distance, mesh.userData.treeDetail, this._detailM);
     mesh.userData.treeDetail = detail;
-    mesh.geometry = this.detailPrototypes[detail][mesh.userData.treeVariant];
+    mesh.geometry = this.prototype(mesh.userData.treeVariant, detail);
   }
 
   /**
@@ -1430,9 +1526,10 @@ export class VegetationLayer {
         const thickLook = coverBushesAt(groundClass, centreX, centreZ, this.theme);
         const thickCover = thickLook.cover;
         const thickStanding = thickCover ? this.theme.surfaces[thickCover]?.standingWater ?? 0 : 0;
+        const groundFrom = snowOrigin(this.bubble.frame);
         const thickPool =
           thickStanding > 0
-            ? poolShareAt(centreX, centreZ, thickStanding, this.theme.terrain.poolScaleM)
+            ? poolShareAt(centreX + groundFrom[0], centreZ + groundFrom[1], thickStanding, this.theme.terrain.poolScaleM)
             : 0;
         const thick =
           thickPool > 0.5
@@ -1488,7 +1585,7 @@ export class VegetationLayer {
     this.meshes.clear();
     this._descriptions.clear();
     this.scene.remove(this.group);
-    for (const geometries of this.detailPrototypes) for (const geometry of geometries) geometry.dispose();
+    for (const geometries of this.detailPrototypes) for (const geometry of geometries) geometry?.dispose();
     this.material.dispose();
     this.understoryMaterial.dispose();
     this.depthMaterial.dispose();

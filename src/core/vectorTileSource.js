@@ -2,23 +2,32 @@ import { finishGeneration } from './generationSteps.js';
 /*
  * vectorTileSource — tuiles vectorielles chargées pour la bulle. Le chargement
  * est piloté par la bulle ; l'application fournit les URL, le zoom maximal et
- * peut partager son transport. Décodage via `@mapbox/vector-tile`, dont `toGeoJSON` rend
- * directement la géométrie en longitude/latitude. Les marges des routes et
+ * peut partager son transport. Décodage par `vectorTile.js`, à la demande. Les marges des routes et
  * bâtiments sont retirées pour ne pas construire deux fois leurs surfaces.
  * Pendant une reconstruction du décor, chaque entité n'est décodée qu'une fois
  * et partagée entre ses lecteurs : un lecteur ne modifie jamais ce qu'il reçoit.
  */
 
-// pbf 5 et @mapbox/vector-tile 3 sont des modules ESM à exports nommés : pas
-// d'import par défaut, contrairement à leurs versions CommonJS d'avant.
-import { PbfReader } from 'pbf';
-import { VectorTile } from '@mapbox/vector-tile';
+import { VectorTile } from './vectorTile.js';
 import { tileKey, fillTileUrl, tileXToLng, tileYToLat } from './tileMath.js';
 import { tileRequest } from './tileRequest.js';
 import { geometryInTile } from './tileGeometry.js';
 
 /** Zoom visé. 14 est le maximum servi par la plupart des jeux OpenMapTiles. */
 export const VECTOR_ZOOM = 14;
+
+/** Entités écartées d'affilée entre deux étapes : quelques centièmes de milliseconde. */
+const REJECTED_PER_STEP = 64;
+/** Sommets rendus entre deux étapes : une étape traverse cinq générateurs, ce qu'un point ou une maison de cinq sommets ne vaut pas. */
+const VERTICES_PER_STEP = 64;
+
+function vertexCount(node) {
+  if (typeof node[0] === 'number') return 1;
+  if (typeof node[0]?.[0] === 'number') return node.length;
+  let count = 1;
+  for (const part of node) count += vertexCount(part);
+  return count;
+}
 
 /**
  * Emprise géographique d'une tuile, en longitude/latitude. Sert à couper une
@@ -118,7 +127,7 @@ export class VectorTileSource {
         }
         const buffer = await res.arrayBuffer();
         if (this.disposed) return null;
-        const tile = new VectorTile(new PbfReader(new Uint8Array(buffer)));
+        const tile = new VectorTile(buffer);
         this._store(key, { tile, x, y, z: this.zoom });
         return this.tiles.get(key);
       } catch (e) {
@@ -167,7 +176,8 @@ export class VectorTileSource {
    *
    * `keep(properties)`, s'il est donné, écarte une entité avant que sa
    * géométrie ne soit décodée : une couche `poi` de ville en compte des
-   * dizaines de milliers, dont on ne garde que quelques classes.
+   * dizaines de milliers, dont on ne garde que quelques classes. Il lit les
+   * propriétés par leur nom, sans les énumérer.
    */
   forEachFeature(...args) { return finishGeneration(this.forEachFeatureSteps(...args)); }
 
@@ -194,18 +204,27 @@ export class VectorTileSource {
       const bounds = tileBounds(entry.x, entry.y, entry.z);
       const slots = this._decoded ? decodedSlots(this._decoded, entry, sourceLayer, layer.length) : null;
 
+      let rejected = 0;
+      let vertices = 0;
       for (let i = 0; i < layer.length; i++) {
-        yield;
         let record = slots?.[i];
+        let feature = null;
         if (!record) {
-          let feature;
           try {
             feature = layer.feature(i);
           } catch (e) {
             continue;
           }
-          const tags = feature.properties || {};
-          if (keep && !keep(tags)) continue;
+        }
+        if (keep && !keep((record ?? feature).properties)) {
+          if (++rejected % REJECTED_PER_STEP === 0) yield;
+          continue;
+        }
+        if (vertices >= VERTICES_PER_STEP) {
+          vertices = 0;
+          yield;
+        }
+        if (!record) {
           let geojson = null;
           try {
             geojson = feature.toGeoJSON(entry.x, entry.y, entry.z);
@@ -213,12 +232,14 @@ export class VectorTileSource {
           const geometry = geojson?.geometry
             ? (clipped ? geometryInTile(geojson.geometry, bounds) : geojson.geometry)
             : null;
-          record = { tags, properties: geojson?.properties || tags, geometry, id: geojson?.id };
+          record = { properties: geojson?.properties ?? feature.properties, geometry, id: geojson?.id };
           // Seules les entités décodées sont gardées : celles qu'un filtre
           // écarte sont des milliers en ville, et les retenir coûte plus que les relire.
           if (slots) slots[i] = record;
-        } else if (keep && !keep(record.tags)) continue;
-        if (record.geometry) callback(record.geometry, record.properties, bounds, record.id);
+        }
+        if (!record.geometry) continue;
+        vertices += vertexCount(record.geometry.coordinates);
+        callback(record.geometry, record.properties, bounds, record.id);
       }
     }
   }

@@ -12,7 +12,7 @@ import { CellMeshes } from './cellMeshes.js';
  * Les traversées lisent les deux rives ; les comblements lisent leur emprise.
  */
 import { finishGeneration } from '../core/generationSteps.js';
-import { appendProfile, createProfileBuffer, pathFrames } from './ribbonGeometry.js';
+import { appendProfile, createProfileBuffer, pathFrames, toColoredGeometry } from './ribbonGeometry.js';
 import { NO_JOINT, completerReperes, peindreJoints, reperesJoints } from './streetMasonry.js';
 import { ROAD_LIFT_M } from './roadNetwork.js';
 import { isPaved } from './roadStyle.js';
@@ -32,10 +32,12 @@ import {
   sectionAtDistance,
 } from './roadMarkings.js';
 import { srgb } from '../core/color.js';
+import { snowOrigin } from '../terrain/snowCover.js';
 import { streetSurfaceAt } from './townStyle.js';
 import { defaultTheme } from '../themes/default.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
 import { createProfileStore, drainProfileBuffer } from './facetBuffers.js';
+import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
 
 /** Chaussées qui peuvent porter un trottoir (dessertes ; pas de voie rapide, chemin, sentier ou piste cyclable). */
 export const STREET_PROFILES = new Set(['major', 'minor', 'lane']);
@@ -217,9 +219,7 @@ export class StreetLayer {
     this.count = built;
     this._storeSize = { positions: { length: store.positions.length }, indices: { length: store.indices.length } };
     yield* this._applySteps(store);
-    const markStore = createProfileStore();
-    drainProfileBuffer(markStore, marks);
-    this._applyMarkings(yield* storedProfileGeometrySteps(this.THREE, markStore));
+    this._applyMarkings(marks);
     return built > 0 || this.fills > 0;
   }
 
@@ -293,54 +293,45 @@ export class StreetLayer {
     const junction = segment.junction;
     let built = 0;
 
-    // Périmètre et devers ne dépendent pas du côté : une seule lecture pour les deux.
-    const shared = [];
+    // Portée, périmètre et devers ne dépendent pas du côté : une seule lecture
+    // pour les deux, la moins chère d'abord.
+    const radius = this._radius();
+    const spans = [];
+    let span = null;
     for (let r = 0; r < rows; r++) {
-      const point = path[r];
-      // Hors de portée, on ne lit rien (le lancer de rayon sur les emprises coûte trop cher).
-      const inReach = Math.hypot(point.x - here.x, point.z - here.z) <= this._radius();
-      shared.push({
-        r,
-        x: point.x,
-        z: point.z,
-        inReach,
-        // Une ligne prise par un carrefour n'a pas de rive à elle : c'est la
-        // surface commune qui borde, et son coin de rue qui sera bordé.
-        inJunction: junction ? junction[r] >= 0 : false,
-        builtUp: inReach && pointInAreas(builtUp, point.x, point.z),
-        urban: inReach && !!urban?.covers(point.x, point.z),
-        slope: inReach ? crossSlope(edges[r * 2], edges[r * 2 + 1], probeSpan).slope : 0,
-      });
+      const { x, z } = path[r];
+      // Une ligne prise par un carrefour n'a pas de rive à elle : c'est la
+      // surface commune qui borde, et son coin de rue qui sera bordé.
+      const free = Math.hypot(x - here.x, z - here.z) <= radius
+        && !(junction?.[r] >= 0) && !segment.works?.[r] && !segment.supports?.[r];
+      const inUrban = free && !!urban?.covers(x, z);
+      const slope = free ? crossSlope(edges[r * 2], edges[r * 2 + 1], probeSpan).slope : 0;
+      const inBuiltUp = free && (inUrban || Math.abs(slope) <= STREET_MAX_CROSS_SLOPE) && pointInAreas(builtUp, x, z);
+      if (!inUrban && !inBuiltUp) {
+        span = null;
+        continue;
+      }
+      if (!span) spans.push((span = []));
+      span.push({ r, x, z, builtUp: inBuiltUp, urban: inUrban, slope, room: 0 });
     }
+    if (!spans.length) return 0;
 
+    // Sa propre chaussée n'est pas un obstacle pour sa propre bordure.
+    const ignore = (other) => other === segment;
     for (const side of [1, -1]) {
-      // Place libre au-delà de la rive, ligne par ligne : mesurée une fois,
-      // relue par la qualification et par la largeur du trottoir.
-      const room = new Float64Array(rows).fill(-1);
-      const roomAt = (row) => {
-        if (room[row.r] >= 0) return room[row.r];
+      const qualifies = (row) => {
         const px = frames[row.r * 4 + 2];
         const pz = frames[row.r * 4 + 3];
         const at = side * halfWidth;
-        const value = edgeClearance(row.x + px * at, row.z + pz * at, {
+        // Place libre au-delà de la rive, relue par la largeur du trottoir.
+        row.room = edgeClearance(row.x + px * at, row.z + pz * at, {
           roadIndex,
           areas,
           level: segment.levels?.[row.r] ?? 0,
-          // Sa propre chaussée n'est pas un obstacle pour sa propre bordure.
-          ignore: (other) => other === segment,
+          ignore,
         });
-        room[row.r] = value;
-        return value;
-      };
-
-      const qualifies = (row) => {
-        if (!row.inReach || (!row.builtUp && !row.urban) || row.inJunction || (segment.works?.[row.r] || segment.supports?.[row.r])) return false;
-        if (!row.urban && Math.abs(row.slope) > STREET_MAX_CROSS_SLOPE) return false;
-
-        const px = frames[row.r * 4 + 2];
-        const pz = frames[row.r * 4 + 3];
         // Le caniveau et la bordure doivent tenir ensemble.
-        if (!kerbFits(roomAt(row), streets)) return false;
+        if (!kerbFits(row.room, streets)) return false;
 
         // Disque de lecture du bâti, posé du côté examiné.
         const reach = side * (halfWidth + STREET_PROBE_M);
@@ -357,14 +348,14 @@ export class StreetLayer {
         });
       };
 
-      for (const run of contiguousRuns(shared, qualifies, 1)) {
+      for (const run of spans.flatMap((rowsOfSpan) => contiguousRuns(rowsOfSpan, qualifies, 1))) {
         const rail = this._railFor(segment, run, areas);
         if (polylineLength(rail.points) <= 0) continue;
         if (mouths) StreetLayer._noteMouths(mouths, segment, run, side, areas);
         // La largeur tient au point le plus à l'étroit de la portion : une
         // section constante ne peut pas déborder ailleurs qu'à son minimum.
         let narrowest = Infinity;
-        for (const row of run) narrowest = Math.min(narrowest, roomAt(row));
+        for (const row of run) narrowest = Math.min(narrowest, row.room);
 
         this._appendKerb(buffer, bands, {
           points: rail.points,
@@ -626,7 +617,7 @@ export class StreetLayer {
       completerReperes(buffer.marks, start / 3);
       buffer.marks.length = start;
       if (buffer.positions.length - start === points.length * profile.length * 3) {
-        reperesJoints(buffer.marks, { points, profil: profile, demiLargeur: halfWidth });
+        reperesJoints(buffer.marks, { points, profil: profile, demiLargeur: halfWidth, origine: snowOrigin(this.bubble.frame) });
       }
     }
     // Les faces verticales de la bordure reposent deux sommets sur le même
@@ -681,8 +672,10 @@ export class StreetLayer {
   }
 
   /** Le marquage de la voirie, dans son maillage à lui : ce n'est pas la même matière. */
-  _applyMarkings(geometry) {
+  _applyMarkings(buffer) {
     const { THREE } = this;
+    const geometry = toColoredGeometry(THREE, buffer);
+    if (geometry) setBlocksInOrder(geometry);
 
     if (!geometry) {
       if (this.markingMesh) {
@@ -700,6 +693,7 @@ export class StreetLayer {
     }
 
     const mesh = new THREE.Mesh(geometry, this.markingMaterial);
+    drawVisibleBlocks(THREE, mesh);
     mesh.name = 'street-markings';
     mesh.matrixAutoUpdate = false;
     mesh.receiveShadow = true;

@@ -15,7 +15,7 @@ import { finishGeneration } from '../../core/generationSteps.js';
 
 import { lngToTileX, latToTileY } from '../../core/tileMath.js';
 import { boundaryForMatrix } from '../../core/regionInterpretation.js';
-import { appendProfile, resamplePath } from '../ribbonGeometry.js';
+import { appendProfile, pathFrames, resamplePath } from '../ribbonGeometry.js';
 import { HEDGE_SAMPLE_M, appendFoliageRow, distanceAlong, hedgeFacets, hedgeStyleFor } from '../hedgeGeometry.js';
 import { appendBareVineRow } from '../vineGeometry.js';
 import { pointInAreas, ringsOf } from '../settlement.js';
@@ -31,7 +31,9 @@ import {
   ringAreaMeters,
   ringCentroid,
   scatterInRing,
+  pointInEdges,
   pointInRing,
+  ringEdgesNear,
   parcelCropLook,
   cropOf,
   ROW_CROPS,
@@ -448,11 +450,16 @@ export function* appendParcelBoundarySteps(layer, buffers, placements, kind, rin
           yaw: Math.atan2(post.tx, post.tz),
         });
       }
+      // Tous les brins suivent le même sol. En double précision : arrondi avant
+      // d'y ajouter la hauteur, il déplacerait les brins.
+      const baseHeights = Float64Array.from(path, (p) => sampleElevation(p.x, p.z));
+      const frames = pathFrames(path);
       for (const height of wood ? [0.5, 0.95] : BARBED_WIRE_HEIGHTS) {
         appendProfile(buffers.wire, {
           path,
           profile: layer.specs.profiles.wire,
-          sampleElevation,
+          baseHeights,
+          frames,
           lift: height,
           closed: true,
         });
@@ -551,8 +558,9 @@ export function* buildRowsSteps(layer, context, ring, centre, crop, here) {
     }
     // La parcelle s'efface là où la carte peint une autre culture par-dessus elle.
     const painted = crop === 'greenhouse' ? 'plough' : crop;
+    const edges = ringEdgesNear(ring, samples);
     const own = (s) => {
-      if (!pointInRing(ring, s.x, s.z)) return false;
+      if (!pointInEdges(edges, s.x, s.z)) return false;
       const other = layer.groundClass?.cropAt?.(s.x, s.z);
       if (other && other !== painted) return false;
       // La lavande n'atteint pas le demi-mètre : la neige la couvre.

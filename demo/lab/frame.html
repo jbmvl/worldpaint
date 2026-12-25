@@ -10,9 +10,7 @@
   "three": "/node_modules/three/build/three.module.js",
   "three/examples/jsm/objects/Sky.js": "/node_modules/three/examples/jsm/objects/Sky.js",
   "suncalc": "/demo/lab/suncalc-global.js",
-  "pbf": "/node_modules/pbf/index.js",
-  "@mapbox/vector-tile": "/node_modules/@mapbox/vector-tile/index.js",
-  "@mapbox/point-geometry": "/node_modules/@mapbox/point-geometry/index.js"
+  "pbf": "/node_modules/pbf/index.js"
 } }
 </script>
 </head>
@@ -139,30 +137,29 @@ function label(object) {
   return names.length === 1 || names[1].startsWith(names[0]) ? names.at(-1) : names.join('/');
 }
 
-function triangles(geometry, object, group) {
-  if (object.isLine || object.isPoints) return 0;
-  const total = geometry.index ? geometry.index.count : geometry.attributes?.position?.count ?? 0;
-  const start = Math.max(geometry.drawRange?.start ?? 0, group?.start ?? 0);
-  const end = Math.min(total, (geometry.drawRange?.start ?? 0) + (geometry.drawRange?.count ?? Infinity), group ? group.start + group.count : Infinity);
-  const instances = object.isInstancedMesh ? object.count : geometry.isInstancedBufferGeometry ? geometry.instanceCount ?? 1 : 1;
-  return Math.max(0, Math.floor((end - start) / 3)) * Math.max(0, instances);
-}
-
 /** Appels et triangles d'une image par couche, après élagage ; la passe d'ombre dessine sans scène. */
 function breakdown(headingDeg = 0, at = {}) {
   pose(headingDeg, at);
   draw();
   const layers = new Map();
+  let row = null;
+  let shadow = false;
   const original = renderer.renderBufferDirect;
+  // Le compteur de three, seul à voir les tirages par plages (`visibleBlocks`).
+  const count = renderer.info.update;
+  renderer.info.update = function (length, mode, instances) {
+    const n = mode === renderer.getContext().TRIANGLES ? Math.floor(length / 3) * instances : 0;
+    if (shadow) { row.shadowDraws++; row.shadowTriangles += n; } else { row.draws++; row.triangles += n; }
+    return count.call(this, length, mode, instances);
+  };
   renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
     const key = label(object);
-    let row = layers.get(key);
+    row = layers.get(key);
     if (!row) layers.set(key, row = { draws: 0, triangles: 0, shadowDraws: 0, shadowTriangles: 0 });
-    const n = triangles(geometry, object, group);
-    if (sc) { row.draws++; row.triangles += n; } else { row.shadowDraws++; row.shadowTriangles += n; }
+    shadow = !sc;
     return original.call(this, cam, sc, geometry, material, object, group);
   };
-  try { draw(); } finally { renderer.renderBufferDirect = original; }
+  try { draw(); } finally { renderer.renderBufferDirect = original; renderer.info.update = count; }
   return [...layers.entries()].map(([layer, row]) => ({ layer, ...row })).sort((a, b) => (b.triangles + b.shadowTriangles) - (a.triangles + a.shadowTriangles));
 }
 
@@ -249,7 +246,77 @@ function fragments(name, { depth = true } = {}) {
   return { fragments: sum, pixels, screen: w * h };
 }
 
-window.frameLab = { mount, cpu, fragments, setWeather(w) { weather = w; draw(); }, measure, breakdown, ablate, pose, draw, time, renderer, scene, camera, get world() { return world; } };
+/*
+ * Chronomètre du GPU (`EXT_disjoint_timer_query_webgl2`) : passe d'ombre et
+ * image séparées, sans l'aller-retour de relecture qui pèse plus que l'image.
+ */
+const timer = renderer.getContext().getExtension('EXT_disjoint_timer_query_webgl2');
+const renderShadows = renderer.shadowMap.render;
+let watch = null;
+renderer.shadowMap.render = function (...args) {
+  if (!watch) return renderShadows.apply(this, args);
+  watch.begin('shadow');
+  renderShadows.apply(this, args);
+  watch.end();
+  watch.begin('image');
+};
+
+/** Temps GPU médians (ombre, image) et temps CPU de `render`, en ms, sur `frames` images. */
+async function gpu(frames = 20) {
+  if (!timer) return null;
+  const gl = renderer.getContext();
+  const queries = { shadow: [], image: [] };
+  const submit = [];
+  watch = {
+    begin(kind) { const q = gl.createQuery(); queries[kind].push(q); gl.beginQuery(timer.TIME_ELAPSED_EXT, q); },
+    end() { gl.endQuery(timer.TIME_ELAPSED_EXT); },
+  };
+  const render = renderer.render;
+  renderer.render = function (...args) { const t0 = performance.now(); render.apply(this, args); submit.push(performance.now() - t0); };
+  try {
+    for (let i = 0; i < frames; i++) { draw(); watch.end(); if (i % 4 === 3) await new Promise((r) => setTimeout(r)); }
+  } finally { watch = null; renderer.render = render; }
+  const read = async (list) => {
+    const values = [];
+    for (const q of list) {
+      while (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) await new Promise((r) => setTimeout(r, 1));
+      values.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6);
+      gl.deleteQuery(q);
+    }
+    return median(values);
+  };
+  return { shadow: await read(queries.shadow), image: await read(queries.image), submit: median(submit) };
+}
+
+/** Ablation par couche au chronomètre GPU : image entière et image amputée alternées, médiane des écarts. */
+async function ablateGpu(headingDeg = 0, { frames = 16, rounds = 7, at = {} } = {}) {
+  const drawn = new Set(breakdown(headingDeg, at).map((r) => r.layer.split('/')[0].replace(/-.*$/, '')));
+  const groups = new Map();
+  scene.traverse((o) => {
+    if (!o.isMesh && !o.isPoints && !o.isLine) return;
+    const key = label(o).split('/')[0].replace(/-.*$/, '');
+    if (!drawn.has(key) || !o.visible) return;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(o);
+  });
+  await gpu(60);
+  const full = await gpu(60);
+  const rows = [];
+  for (const [layer, objects] of groups) {
+    const gaps = { shadow: [], image: [], submit: [] };
+    for (let r = 0; r < rounds; r++) {
+      const on = await gpu(frames);
+      for (const o of objects) o.visible = false;
+      const off = await gpu(frames);
+      for (const o of objects) o.visible = true;
+      for (const k in gaps) gaps[k].push(on[k] - off[k]);
+    }
+    rows.push({ layer, objects: objects.length, shadow: median(gaps.shadow), image: median(gaps.image), submit: median(gaps.submit) });
+  }
+  return { full, layers: rows.sort((a, b) => b.image + b.shadow - a.image - a.shadow) };
+}
+
+window.frameLab = { mount, cpu, gpu, ablateGpu, fragments, setWeather(w) { weather = w; draw(); }, measure, breakdown, ablate, pose, draw, time, renderer, scene, camera, get world() { return world; } };
 window.frameLabReady = true;
 </script>
 </body>

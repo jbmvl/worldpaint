@@ -48,6 +48,7 @@
  *
  * Module pur : aucun `three`, testable sous Node.
  */
+import { RoadGrid } from './roadGrid.js';
 
 /** Chaussée ordinaire, posée sur le terrain. */
 export const WORK_NONE = 0;
@@ -618,6 +619,76 @@ export function groundedBridgeRuns(
 export const APPROACH_WELD_M = 1.5;
 
 /**
+ * Ce qui relie les lignes entre elles pour `raiseApproaches` : aires de
+ * carrefour et bouts soudés. Ne dépend pas des cotes : plusieurs relevages des
+ * mêmes tronçons le partagent.
+ */
+export function approachGraph(segments, weld = APPROACH_WELD_M) {
+  const offsets = new Int32Array(segments.length + 1);
+  for (let s = 0; s < segments.length; s++) offsets[s + 1] = offsets[s] + (segments[s]?.path?.length ?? 0);
+  const total = offsets[segments.length];
+  const owner = new Int32Array(total);
+  for (let s = 0; s < segments.length; s++) owner.fill(s, offsets[s], offsets[s + 1]);
+  const levelOf = (s, r) => segments[s].levels?.[r] ?? LEVEL_GROUND;
+  const isWork = (s, r) => (segments[s].works?.[r] ?? 0) !== 0;
+
+  // Les aires de carrefour sont des nœuds à part, après les lignes.
+  const members = new Map();
+  for (let s = 0; s < segments.length; s++) {
+    const junction = segments[s].junction;
+    if (!junction) continue;
+    for (let r = 0; r < junction.length; r++) {
+      if (junction[r] < 0) continue;
+      if (!members.has(junction[r])) members.set(junction[r], []);
+      members.get(junction[r]).push(offsets[s] + r);
+    }
+  }
+  // Les bouts de chaîne soudés aux lignes qu'ils touchent, au même niveau.
+  const welds = new Map();
+  const cell = Math.max(weld, 1) * 4;
+  const grid = new RoadGrid(total);
+  for (let s = 0; s < segments.length; s++) {
+    const path = segments[s].path;
+    for (let r = 0; r < path.length; r++) {
+      grid.add(Math.floor(path[r].x / cell), Math.floor(path[r].z / cell), offsets[s] + r);
+    }
+  }
+  const link = (a, b, w) => {
+    if (!welds.has(a)) welds.set(a, []);
+    if (!welds.has(b)) welds.set(b, []);
+    welds.get(a).push([b, w]);
+    welds.get(b).push([a, w]);
+  };
+  for (let s = 0; s < segments.length; s++) {
+    const path = segments[s].path;
+    for (const r of new Set([0, path.length - 1])) {
+      const p = path[r];
+      const cx = Math.floor(p.x / cell);
+      const cz = Math.floor(p.z / cell);
+      for (let i = -1; i <= 1; i++) {
+        for (let j = -1; j <= 1; j++) {
+          for (let entry = grid.first(cx + i, cz + j); entry >= 0; entry = grid.next[entry]) {
+            const node = grid.items[entry];
+            const s2 = owner[node];
+            if (s2 === s) continue;
+            const r2 = node - offsets[s2];
+            if (!isWork(s, r) && !isWork(s2, r2) && levelOf(s2, r2) !== levelOf(s, r)) continue;
+            const q = segments[s2].path[r2];
+            const d = Math.hypot(q.x - p.x, q.z - p.z);
+            // Un bout qui touche un autre bout n'est lié qu'une fois, depuis
+            // le tronçon de plus petit indice.
+            const endToEnd = r2 === 0 || r2 === segments[s2].path.length - 1;
+            if (d <= weld && !(endToEnd && s2 < s)) link(offsets[s] + r, node, d);
+          }
+        }
+      }
+    }
+  }
+
+  return { offsets, total, owner, members, welds };
+}
+
+/**
  * Tire le remblai d'accès des travées relevées sur le réseau des chaussées.
  *
  * Le relevage d'une travée se rattrape en `smoothstep` sur `rampLengthFor`
@@ -641,42 +712,20 @@ export const APPROACH_WELD_M = 1.5;
  * @param {number} [options.ramp] Longueur minimale du remblai.
  * @param {number} [options.weld]
  * @param {number} [options.direction] 1 pour remonter, -1 pour creuser.
+ * @param {Object|null} [options.graph] `approachGraph` de ces tronçons, s'il est déjà connu.
  * @returns {number} lignes relevées.
  */
 export function raiseApproaches(
   segments,
   abutments,
-  { centres = null, ramp = BRIDGE_RAMP_M, weld = APPROACH_WELD_M, direction = 1 } = {}
+  { centres = null, ramp = BRIDGE_RAMP_M, weld = APPROACH_WELD_M, direction = 1, graph = null } = {}
 ) {
-  if (!Array.isArray(segments) || !abutments?.length) return 0;
+  if (!Array.isArray(segments) || !abutments?.some(({ lift }) => lift > 0)) return 0;
 
-  const offsets = new Int32Array(segments.length + 1);
-  for (let s = 0; s < segments.length; s++) offsets[s + 1] = offsets[s] + (segments[s]?.path?.length ?? 0);
-  const total = offsets[segments.length];
-  const locate = (node) => {
-    let lo = 0;
-    let hi = segments.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (offsets[mid] <= node) lo = mid;
-      else hi = mid - 1;
-    }
-    return lo;
-  };
+  const { offsets, total, owner, members, welds } = graph ?? approachGraph(segments, weld);
   const levelOf = (s, r) => segments[s].levels?.[r] ?? LEVEL_GROUND;
   const isWork = (s, r) => (segments[s].works?.[r] ?? 0) !== 0;
 
-  // Les aires de carrefour sont des nœuds à part, après les lignes.
-  const members = new Map();
-  for (let s = 0; s < segments.length; s++) {
-    const junction = segments[s].junction;
-    if (!junction) continue;
-    for (let r = 0; r < junction.length; r++) {
-      if (junction[r] < 0) continue;
-      if (!members.has(junction[r])) members.set(junction[r], []);
-      members.get(junction[r]).push(offsets[s] + r);
-    }
-  }
   const hubOf = (area) => total + area;
   const hubCost = (s, r, area) => {
     const c = centres?.[area];
@@ -685,59 +734,15 @@ export function raiseApproaches(
     return Math.hypot(p.x - c.x, p.z - c.z);
   };
 
-  // Les bouts de chaîne soudés aux lignes qu'ils touchent, au même niveau.
-  const welds = new Map();
-  const cell = Math.max(weld, 1) * 4;
-  const buckets = new Map();
-  const key = (x, z) => `${Math.floor(x / cell)},${Math.floor(z / cell)}`;
-  for (let s = 0; s < segments.length; s++) {
-    const path = segments[s].path;
-    for (let r = 0; r < path.length; r++) {
-      const k = key(path[r].x, path[r].z);
-      if (!buckets.has(k)) buckets.set(k, []);
-      buckets.get(k).push(offsets[s] + r);
-    }
-  }
-  const link = (a, b, w) => {
-    if (!welds.has(a)) welds.set(a, []);
-    if (!welds.has(b)) welds.set(b, []);
-    welds.get(a).push([b, w]);
-    welds.get(b).push([a, w]);
-  };
-  for (let s = 0; s < segments.length; s++) {
-    const path = segments[s].path;
-    for (const r of new Set([0, path.length - 1])) {
-      const p = path[r];
-      const cx = Math.floor(p.x / cell);
-      const cz = Math.floor(p.z / cell);
-      for (let i = -1; i <= 1; i++) {
-        for (let j = -1; j <= 1; j++) {
-          for (const node of buckets.get(`${cx + i},${cz + j}`) ?? []) {
-            const s2 = locate(node);
-            if (s2 === s) continue;
-            const r2 = node - offsets[s2];
-            if (!isWork(s, r) && !isWork(s2, r2) && levelOf(s2, r2) !== levelOf(s, r)) continue;
-            const q = segments[s2].path[r2];
-            const d = Math.hypot(q.x - p.x, q.z - p.z);
-            // Un bout qui touche un autre bout n'est lié qu'une fois, depuis
-            // le tronçon de plus petit indice.
-            const endToEnd = r2 === 0 || r2 === segments[s2].path.length - 1;
-            if (d <= weld && !(endToEnd && s2 < s)) link(offsets[s] + r, node, d);
-          }
-        }
-      }
-    }
-  }
-
   const best = new Float32Array(total);
-  const distance = new Float64Array(total + (members.size ? Math.max(...members.keys()) + 1 : 0));
+  const distance = new Float64Array(total + (members.size ? Math.max(...members.keys()) + 1 : 0)).fill(Infinity);
 
   for (const { segment: s0, row: r0, lift, reach: localReach, followChain = false, widest = Infinity, level = direction * Infinity } of abutments) {
     if (!(lift > 0) || !segments[s0]) continue;
     const reach = localReach ?? rampLengthFor(lift, ramp);
     const start = offsets[s0] + r0;
-    distance.fill(Infinity);
     distance[start] = 0;
+    const reached = [start];
     const heap = new MinHeap();
     heap.push(0, start);
 
@@ -747,6 +752,7 @@ export function raiseApproaches(
       const visit = (next, w) => {
         const nd = d + w;
         if (nd < distance[next] && nd < reach) {
+          if (distance[next] === Infinity) reached.push(next);
           distance[next] = nd;
           heap.push(nd, next);
         }
@@ -754,14 +760,14 @@ export function raiseApproaches(
 
       if (node >= total) {
         for (const member of members.get(node - total) ?? []) {
-          const s = locate(member);
+          const s = owner[member];
           const r = member - offsets[s];
           if (!isWork(s, r)) visit(member, hubCost(s, r, node - total));
         }
         continue;
       }
 
-      const s = locate(node);
+      const s = owner[node];
       const r = node - offsets[s];
       if (segments[s].halfWidth > widest) continue;
       const f = 1 - d / reach;
@@ -781,10 +787,12 @@ export function raiseApproaches(
       const area = segments[s].junction?.[r] ?? -1;
       if (area >= 0 && !isWork(s, r)) visit(hubOf(area), hubCost(s, r, area));
       for (const [next, w] of welds.get(node) ?? []) {
-        const s2 = locate(next);
+        const s2 = owner[next];
         if (!isWork(s2, next - offsets[s2])) visit(next, w);
       }
     }
+    // Un accès n'atteint que quelques lignes : elles seules sont remises à zéro.
+    for (const node of reached) distance[node] = Infinity;
   }
 
   let raised = 0;

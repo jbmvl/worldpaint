@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { collectRoadSegments, cutIndexFor } from '../src/layers/roadNetwork.js';
-import { collectBridgeRails, collectCrossingRails, resolveTransportCrossings, stitchBridgeAccesses } from '../src/layers/transportCrossings.js';
+import { collectCrossingRails, resolveTransportCrossings, stitchBridgeAccesses } from '../src/layers/transportCrossings.js';
 import { TransportEarthworks } from '../src/terrain/transportEarthworks.js';
 import { createLocalFrame } from '../src/core/tileMath.js';
 import { TerrainBubble } from '../src/terrain/terrainBubble.js';
@@ -36,7 +36,7 @@ function fixture({ rail = false, motorway = false, bridge = true, dense = false,
   );
   if (reverse) features.reverse();
   const source = { forEachFeature(layer, tiles, visit) { if (layer === 'transportation') for (const f of features) visit(f.geometry, f.properties); } };
-  const rails = collectCrossingRails(source, [], frame, terrain);
+  const { rails } = collectCrossingRails(source, [], frame, terrain);
   const result = collectRoadSegments(source, [], { x: observer, z: 0 }, frame, terrain, 900, undefined, { railwaySegments: rails, bench: 6 });
   const earth = new TransportEarthworks([...result.segments, ...rails], { bench: 6 });
   return { ...result, rails, earth };
@@ -176,8 +176,8 @@ test('une route en tunnel sous un pont ferroviaire est un passage inférieur', (
     way({ class: 'minor' }, [[16, 0], [150, 0]]),
   ];
   const source = { forEachFeature(layer, tiles, visit) { if (layer === 'transportation') for (const f of features) visit(f.geometry, f.properties); } };
-  assert.equal(collectCrossingRails(source, [], frame, terrain).length, 0);
-  const railwayBridges = collectBridgeRails(source, [], frame, terrain);
+  const { rails, bridges: railwayBridges } = collectCrossingRails(source, [], frame, terrain);
+  assert.equal(rails.length, 0);
   assert.equal(railwayBridges.length, 1);
   const result = collectRoadSegments(source, [], { x: 0, z: 0 }, frame, terrain, 900, undefined, { railwayBridges, bench: 6 });
   const tunnel = result.segments.flatMap(s => s.tunnelStructures ?? [])[0];

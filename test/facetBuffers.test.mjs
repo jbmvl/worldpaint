@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GrowingArray, createFacetBuffer, indexFacetPairs } from '../src/layers/facetBuffers.js';
+import { GrowingArray, createFacetBuffer, pushFacetPan, settleFacets } from '../src/layers/facetBuffers.js';
 
 test('GrowingArray grandit sans perdre ce qui est déjà posé', () => {
   const array = new GrowingArray(Float32Array);
@@ -28,6 +28,11 @@ function facets(vertices) {
   return buffer;
 }
 
+function settled(buffer) {
+  settleFacets(buffer);
+  return { count: buffer.positions.length / 3, index: buffer.indices.data.subarray(0, buffer.indices.length) };
+}
+
 function triangles(buffer, count, index) {
   const p = buffer.positions.data;
   return [...index].map((v) => (v < count ? [p[v * 3], p[v * 3 + 1], p[v * 3 + 2]] : null));
@@ -36,7 +41,7 @@ function triangles(buffer, count, index) {
 test('un pan posé en deux triangles garde quatre sommets, et ses triangles', () => {
   const pan = [[0, 0, 0], [1, 1, 0], [1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]];
   const buffer = facets([...pan, [5, 5, 5], [6, 5, 5], [5, 6, 5]]);
-  const { count, index } = indexFacetPairs(buffer.positions.data, buffer.normals.data, buffer.colors.data, 9);
+  const { count, index } = settled(buffer);
   assert.equal(count, 7);
   assert.equal(index.length, 9);
   assert.deepEqual(triangles(buffer, count, index), [...pan, [5, 5, 5], [6, 5, 5], [5, 6, 5]]);
@@ -47,7 +52,7 @@ test('deux triangles de teintes différentes ne partagent aucun sommet', () => {
     [0, 0, 0, 0.2], [1, 1, 0, 0.2], [1, 0, 0, 0.2],
     [0, 0, 0, 0.8], [0, 1, 0, 0.8], [1, 1, 0, 0.8],
   ]);
-  const { count, index } = indexFacetPairs(buffer.positions.data, buffer.normals.data, buffer.colors.data, 6);
+  const { count, index } = settled(buffer);
   assert.equal(count, 6);
   assert.deepEqual([...index], [0, 1, 2, 3, 4, 5]);
 });
@@ -56,7 +61,27 @@ test('un triangle isolé avant un pan ne décale pas l’appariement', () => {
   const lone = [[9, 9, 9], [8, 9, 9], [9, 8, 9]];
   const pan = [[0, 0, 0], [1, 1, 0], [1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]];
   const buffer = facets([...lone, ...pan]);
-  const { count, index } = indexFacetPairs(buffer.positions.data, buffer.normals.data, buffer.colors.data, 9);
+  const { count, index } = settled(buffer);
   assert.equal(count, 7);
   assert.deepEqual(triangles(buffer, count, index), [...lone, ...pan]);
+});
+
+test('un pan posé indexé vaut ses deux triangles bruts, et indexe d’abord ce qui le précède', () => {
+  const lone = [[9, 9, 9], [8, 9, 9], [9, 8, 9]];
+  const raw = facets([...lone, [0, 0, 0], [1, 1, 0], [1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]]);
+  const direct = facets(lone);
+  pushFacetPan(direct, [0, 0, 0, 1, 1, 0, 1, 0, 0, 0, 1, 0], 0, 0, 1, [0.5, 0.5, 0.5], [0.5, 0.5, 0.5]);
+  const a = settled(raw);
+  const b = settled(direct);
+  assert.deepEqual([...b.index], [...a.index]);
+  for (const key of ['positions', 'normals', 'colors']) {
+    assert.deepEqual([...direct[key].data.subarray(0, direct[key].length)], [...raw[key].data.subarray(0, raw[key].length)], key);
+  }
+});
+
+test('la teinte du haut va aux coins hauts d’un pan', () => {
+  const buffer = createFacetBuffer();
+  pushFacetPan(buffer, [0, 0, 0, 1, 1, 0, 1, 0, 0, 0, 1, 0], 0, 0, 1, [0, 0, 0], [1, 1, 1]);
+  const { data } = buffer.colors;
+  for (let v = 0; v < 4; v++) assert.equal(data[v * 3], buffer.positions.data[v * 3 + 1] === 1 ? 65535 : 0);
 });

@@ -102,6 +102,7 @@ function close(actual, expected, eps = 1e-6, message = '') {
 
 test('la voie ferrée publie ses voies recousues, sans les voies de service', async () => {
   const { RailwayLayer, railProfileFor, catenaryWireProfile, RAILWAY_LIFT_M } = await import('../src/layers/railwayLayer.js');
+  const { KeptCut } = await import('../src/terrain/keptCut.js');
   const { tileXToLng, tileYToLat } = await import('../src/core/tileMath.js');
   const zoom = 14;
   const scale = 100;
@@ -117,7 +118,7 @@ test('la voie ferrée publie ses voies recousues, sans les voies de service', as
     [{ type: 'LineString', coordinates: [at(0, 0), at(300, 0)] }, { class: 'rail' }],
     [{ type: 'LineString', coordinates: [at(-100, 30), at(100, 30)] }, { class: 'rail', service: 'siding' }],
   ];
-  const source = { forEachFeature: (_layer, _tiles, fn) => features.forEach(([g, p]) => fn(g, p)) };
+  const source = { *forEachFeatureSteps(_layer, _tiles, fn) { for (const [g, p] of features) fn(g, p); } };
   // Sans canevas en Node : on saute la texture du ballast, seule la donnée publiée compte ici.
   const layer = Object.assign(Object.create(RailwayLayer.prototype), {
     THREE,
@@ -126,6 +127,7 @@ test('la voie ferrée publie ses voies recousues, sans les voies de service', as
     theme: (await import('../src/themes/default.js')).defaultTheme,
     railProfile: railProfileFor(),
     wireProfile: catenaryWireProfile(),
+    _cut: new KeptCut(),
     _apply() {},
     _applyCatenary() {},
   });
@@ -139,14 +141,20 @@ test('la voie ferrée publie ses voies recousues, sans les voies de service', as
 
 test('les poteaux de caténaire ne bougent ni avec les bouts de la voie ni avec son sens', async () => {
   const { catenaryMasts, CATENARY_SPAN_M } = await import('../src/layers/railwayLayer.js');
+  const { createLocalFrame } = await import('../src/core/tileMath.js');
+  const frame = createLocalFrame(4.83, 45.76, 14);
   const line = (from, to) => [{ x: from, z: 50 }, { x: from + (to - from) * 0.3, z: 60 }, { x: to, z: 50 }];
   const key = (m) => `${m.x.toFixed(6)},${m.z.toFixed(6)}`;
-  const short = catenaryMasts(line(-400, 400)).map(key);
-  const reversed = catenaryMasts(line(-400, 400).reverse()).map(key);
+  const short = catenaryMasts(line(-400, 400), frame).map(key);
+  const reversed = catenaryMasts(line(-400, 400).reverse(), frame).map(key).reverse();
   assert.deepEqual(reversed, short, 'même poteaux dans les deux sens');
 
-  const masts = catenaryMasts([{ x: -1000, z: 50 }, { x: 1000, z: 50 }]);
-  const inner = catenaryMasts([{ x: -300, z: 50 }, { x: 700, z: 50 }]);
-  for (const m of inner) assert.ok(masts.some((n) => Math.abs(n.x - m.x) < 1e-6), 'un poteau de la voie courte existe sur la longue');
-  for (let i = 1; i < masts.length; i++) close(masts[i].x - masts[i - 1].x, CATENARY_SPAN_M, 1e-6, 'portée régulière');
+  // Chargée plus loin, la voie garde ses poteaux dans les tuiles qu'elle traversait déjà en entier.
+  const tile = frame.scale;
+  const edge = (Math.ceil(frame.origin.x) - frame.origin.x) * tile;
+  const near = catenaryMasts([{ x: edge - tile, z: 50 }, { x: edge + tile, z: 50 }], frame);
+  const far = catenaryMasts([{ x: edge - 3 * tile, z: 50 }, { x: edge + 2 * tile, z: 50 }], frame);
+  assert.ok(near.length > 40);
+  for (const m of near) assert.ok(far.some((n) => Math.abs(n.x - m.x) < 1e-6), 'un poteau de la voie courte existe sur la longue');
+  for (let i = 1; i < near.length; i++) close(near[i].x - near[i - 1].x, CATENARY_SPAN_M, 2, 'portée régulière');
 });

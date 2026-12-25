@@ -370,6 +370,13 @@ function beyondPathEnd(path, p, reach) {
 }
 
 /**
+ * Jeu d'une coupe (m). Les arêtes d'une rue droite coupent toutes sur la même
+ * ligne : sans jeu, un sommet déjà posé dessus est dedans ou dehors selon
+ * l'arrondi du repère.
+ */
+const CUT_SLACK_M = 0.02;
+
+/**
  * Coupe un anneau par un demi-plan : ne garde que ce qui est du côté vers
  * lequel pointe `(nx, nz)` depuis `(ax, az)`. Sutherland–Hodgman.
  */
@@ -382,14 +389,17 @@ function clipRingByHalfPlane(ring, ax, az, nx, nz) {
     const da = (a.x - ax) * nx + (a.z - az) * nz;
     const db = (b.x - ax) * nx + (b.z - az) * nz;
 
-    if (da >= 0) out.push(a);
-    if ((da >= 0) !== (db >= 0)) {
+    if (da >= -CUT_SLACK_M) out.push(a);
+    if ((da >= -CUT_SLACK_M) !== (db >= -CUT_SLACK_M) && Math.max(da, db) > CUT_SLACK_M) {
       const t = da / (da - db);
       out.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
     }
   }
   return out;
 }
+
+/** Pente de la direction qui range les arêtes : oblique, pour que deux arêtes d'une rue droite n'y soient pas à égalité. */
+const EDGE_RANK_SLANT = 0.618034;
 
 /**
  * Retire d'une empreinte ce qui empiète sur une chaussée.
@@ -447,14 +457,30 @@ export function clipPolygonOutsideCorridor(
   const before = Math.abs(ringArea2(ring));
   let out = ring;
 
+  const edges = [];
   index.forEachNear(minX, minZ, maxX, maxZ, (segment, row) => {
-    if (!out || out.length < 3) return;
     const path = segment?.path;
     if (!path || row + 1 >= path.length) return;
     // Une ligne d'ouvrage ne touche pas le sol : un bâtiment sous un viaduc
     // n'a pas à être raboté.
     if (segment.works?.[row] && segment.works[row + 1]) return;
+    const a = path[row];
+    const b = path[row + 1];
+    // Une arête dont le gabarit (`cut`), même pris en diagonale, n'atteint pas la boîte ne coupe rien.
+    const far = 1.5 * (segment.halfWidth + margin + CORRIDOR_PUSH_CLEARANCE_M);
+    if ((a.x > b.x ? a.x : b.x) + far < minX || (a.x < b.x ? a.x : b.x) - far > maxX) return;
+    if ((a.z > b.z ? a.z : b.z) + far < minZ || (a.z < b.z ? a.z : b.z) - far > maxZ) return;
+    edges.push({ segment, row, rank: a.x + b.x + (a.z + b.z) * EDGE_RANK_SLANT });
+  });
+  // Chaque coupe change l'empreinte que la suivante examine : l'ordre vient du
+  // sol, pas des cases de l'index ni de l'arrivée des tuiles.
+  edges.sort((p, q) => p.rank - q.rank);
 
+  for (const { segment, row } of edges) cut(segment, row);
+
+  function cut(segment, row) {
+    if (!out || out.length < 3) return;
+    const path = segment.path;
     const a = path[row];
     const b = path[row + 1];
     let tx = b.x - a.x;
@@ -479,7 +505,7 @@ export function clipPolygonOutsideCorridor(
       if (!overlaps) {
         const along = (p.x - a.x) * tx + (p.z - a.z) * tz;
         // Dans le gabarit de l'arête : entre ses deux bouts, à moins d'une rive.
-        if (along >= -reach && along <= length + reach && Math.abs(across) < reach) overlaps = true;
+        if (along >= -reach && along <= length + reach && Math.abs(across) < reach - CUT_SLACK_M) overlaps = true;
       }
     }
     if (!overlaps) return;
@@ -494,11 +520,11 @@ export function clipPolygonOutsideCorridor(
     // au-delà du bout de la voie et hors de toute emprise — l'aile d'une arène
     // dont l'allée d'entrée s'arrête dans la cour.
     for (const p of out) {
-      if ((p.x - ox) * nx + (p.z - oz) * nz >= 0) continue;
+      if ((p.x - ox) * nx + (p.z - oz) * nz >= -CUT_SLACK_M) continue;
       if (beyondPathEnd(path, p, reach) && !index.covers(p.x, p.z, margin)) return;
     }
     out = clipRingByHalfPlane(out, ox, oz, nx, nz);
-  });
+  }
 
   if (!out || out.length < 3) return null;
   if (out === ring) return ring;

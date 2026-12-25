@@ -30,9 +30,32 @@ export class ScratchArrays {
     return array;
   }
 
+  /**
+   * Tableau de `Type` d'au moins `length` éléments sous `key`, contenu gardé :
+   * pour une liste dont la longueur ne se connaît qu'à la fin. Il double quand
+   * il est trop court ; le précédent ne doit alors plus servir.
+   */
+  atLeast(key, Type, length) {
+    const kept = this._arrays.get(key);
+    if (kept && kept.length >= length) return kept;
+    const array = new Type(Math.max(length, 2 * (kept?.length ?? 0)));
+    if (kept) array.set(kept);
+    this._arrays.set(key, array);
+    return array;
+  }
+
   /** Rend le tableau de `key`, devenu inutile. */
   drop(key) {
     this._arrays.delete(key);
+  }
+
+  /**
+   * Rend tous les tableaux et leur mémoire tout de suite, sans attendre le
+   * ramasse-miettes, qui ne passe guère dans un worker au repos.
+   */
+  free() {
+    for (const array of this._arrays.values()) array.buffer.transfer?.(0);
+    this._arrays.clear();
   }
 
   /** Rend tous les tableaux (au démontage). */

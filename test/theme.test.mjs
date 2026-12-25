@@ -303,6 +303,12 @@ const ALLOWED_MODULE_STATE = {
   // ni thème, ni scène, ni observateur —, elles sont en lecture seule une fois
   // dressées, et leur valeur est la même pour tout le monde.
   'core/region.js': ['anchors'],
+  // Réserve de calcul : les deux moitiés d'une empreinte, remises à neuf avant chaque hachage.
+  'terrain/cutFingerprint.js': ['hashA', 'hashB'],
+  // Réserve de calcul : les arêtes proches d'une emprise, réécrites à chaque façade choisie.
+  'layers/buildingLayer.js': ['streetEdges', 'streetEdgeCount'],
+  // Réserve de calcul : le contour de l'emprise examinée, réécrit à chaque emprise.
+  'terrain/roofCut.js': ['outline'],
 };
 
 function sourceFiles(dir, base = dir) {
@@ -618,7 +624,9 @@ test('une même bâtisse lue deux fois n’est extrudée qu’une fois', () => {
   const part = box(5, 10);
   const neighbour = box(30, 60);
   const kept = dropTwinFootprints([first, twin, part, neighbour]);
-  assert.deepEqual(kept, [first, part, neighbour]);
+  assert.deepEqual(kept, [twin, part, neighbour], 'la plus grande est gardée');
+  const reversed = dropTwinFootprints([neighbour, part, twin, first]);
+  assert.deepEqual(reversed, [neighbour, part, twin], 'l’ordre de lecture ne choisit pas la jumelle');
 });
 
 test('les parties empilées d’une tour ne sont pas des jumelles', () => {

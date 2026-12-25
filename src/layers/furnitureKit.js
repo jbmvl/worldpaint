@@ -2005,9 +2005,6 @@ const STONED_CACHE = new WeakMap();
 /** Tons du nuancier qui sont la pierre ou la roche du pays, donc teintés par sa géologie. */
 const STONE_TONES = ['stone', 'stoneDark', 'rock', 'rockPale', 'rockDark'];
 
-/** Formes du catalogue faites de pierre, par nuancier (`stoneFurnitureItems`). */
-const STONE_ITEMS_CACHE = new WeakMap();
-
 /**
  * Les formes du catalogue qui emploient un ton de pierre ou de roche : celles
  * que `furnitureColorsForStone` change. Relevées en construisant chaque forme
@@ -2015,26 +2012,22 @@ const STONE_ITEMS_CACHE = new WeakMap();
  * pierre suit la géologie sans qu'on y pense.
  *
  * @param {Object} [colors] Nuancier du thème.
+ * @param {string[]} [names] Formes à examiner ; toutes par défaut.
  * @returns {string[]}
  */
-export function stoneFurnitureItems(colors = defaultTheme.furniture.colors) {
-  let items = STONE_ITEMS_CACHE.get(colors);
-  if (!items) {
-    const tones = new Set(STONE_TONES);
-    items = Object.keys(FURNITURE_BUILDERS).filter((name) => {
-      let used = false;
-      const spy = new Proxy(colors, {
-        get(target, key) {
-          if (tones.has(key)) used = true;
-          return target[key];
-        },
-      });
-      FURNITURE_BUILDERS[name](spy);
-      return used;
+export function stoneFurnitureItems(colors = defaultTheme.furniture.colors, names = Object.keys(FURNITURE_BUILDERS)) {
+  const tones = new Set(STONE_TONES);
+  return names.filter((name) => {
+    let used = false;
+    const spy = new Proxy(colors, {
+      get(target, key) {
+        if (tones.has(key)) used = true;
+        return target[key];
+      },
     });
-    STONE_ITEMS_CACHE.set(colors, items);
-  }
-  return items;
+    FURNITURE_BUILDERS[name](spy);
+    return used;
+  });
 }
 
 /**
@@ -2157,9 +2150,10 @@ export function createLampGlassMaterial(THREE) {
  * balayées ouvertes (talus, câbles) n'ont pas d'intérieur, et le sens de
  * leur normale dépend d'un contour qu'on ne contrôle pas. Les pièces posées
  * à même un champ y suivent le grain low poly du sol par leur géométrie
- * (`setGroundGrain`) : un programme à part coûtait une compilation de plus.
+ * (`setGroundGrain`), ancré par `groundOrigin` (`TerrainMaterials.groundOrigin`) :
+ * un programme à part coûtait une compilation de plus.
  */
-export function createFurnitureMaterial(THREE, { foliage = false } = {}) {
+export function createFurnitureMaterial(THREE, { foliage = false, groundOrigin = null } = {}) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   material.name = 'furniture';
   // Vent du feuillage, pesé par sommet (`setWindSway`) : seules les plantes
@@ -2168,7 +2162,7 @@ export function createFurnitureMaterial(THREE, { foliage = false } = {}) {
   // `??=` : les faux matériaux des tests n'ont pas de `userData`.
   (material.userData ??= {}).wind = wind;
   material.onBeforeCompile = (shader) => {
-    installGroundGrain(shader, THREE, { perInstance: true });
+    installGroundGrain(shader, THREE, { perInstance: true, origin: groundOrigin });
     installFoliageWind(shader, wind, { weightAttribute: WIND_SWAY_ATTRIBUTE });
     if (foliage) installFoliageLighting(shader, THREE);
   };

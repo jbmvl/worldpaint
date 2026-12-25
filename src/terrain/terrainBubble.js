@@ -34,7 +34,8 @@ import { finishGeneration } from '../core/generationSteps.js';
  */
 
 import { meshSupport } from './meshSupport.js';
-import { markRockFill } from './rockFill.js';
+import { CutFingerprint } from './cutFingerprint.js';
+import { ROCK_FILL_FLAG, markRockFill } from './rockFill.js';
 import {
   createLocalFrame,
   tilesAround,
@@ -44,9 +45,10 @@ import {
   tileSizeMeters,
 } from '../core/tileMath.js';
 import { REACH_MARGIN, REACH_MARGIN_M, decorStepFor } from '../core/decorReach.js';
+import { drawVisibleBlocks, gridBlocks, gridBoxes, setBlocks } from '../layers/visibleBlocks.js';
 import { DEM_TILE_PIXELS } from '../core/elevationField.js';
 import { TerrainMaterialFactory } from './terrainMaterial.js';
-import { GridIndices } from './gridIndices.js';
+import { mouthsPierce } from './tunnelMouths.js';
 import { defaultTheme } from '../themes/default.js';
 import {
   cutElevationAt,
@@ -66,19 +68,42 @@ import {
  * dessinée en dernier, elle n'est calculée que là où rien ne la cache.
  */
 const TERRAIN_RENDER_ORDER = 20;
+/** Côté d'un bloc de dessin (`visibleBlocks`), en mailles : cinquante mètres sur la tuile centrale. */
+const BLOCK_CELLS = 12;
 
 /** Au-delà, l'approximation métrique du repère local dérive : on ré-ancre. */
 const REANCHOR_DISTANCE_M = 20000;
 /** Temps CPU par image accordé à la reconstruction d'une tuile en file. */
 const TERRAIN_REBUILD_BUDGET_MS = 4;
 
-
+/** En deçà, deux arêtes d'un même tracé sont à égale distance d'un point. */
+const EDGE_TIE_M = 0.01;
+/** Côté du carré de sommets dont l'altitude est gardée (`_vertexSample`) : une puissance de deux. */
+const VERTEX_SIDE = 64;
 /** Marque d'une arête remplacée par sa voisine plus proche (`_roadCutWithMask`). */
 const SKIPPED = -1e9;
 /** Réserves des lectures par point, lues aussitôt écrites : le terrain en fait cinq par sommet. */
 const WATER_AT = { elevation: 0, mask: 0, inWater: false };
 const EARTH_AT = { elevation: 0, mask: 0, supported: false };
 const CUT_AT = { elevation: 0, mask: 0 };
+
+/**
+ * L'arête la plus proche parmi celles d'un même tronçon, de `from` à `to` : le
+ * relevé les range à la suite (`RoadIndex.collect`). Au droit d'un sommet du
+ * tracé — là où chaque section de bordure lit le sol — deux arêtes sont à
+ * égale distance : la première du tracé l'emporte, sinon l'arrondi déciderait
+ * de la fenêtre où se lit le remblai.
+ */
+function nearestEdge({ rows, distances }, from, to) {
+  if (to - from === 1) return from;
+  let least = distances[from];
+  for (let j = from + 1; j < to; j++) if (distances[j] < least) least = distances[j];
+  let nearest = -1;
+  for (let j = from; j < to; j++) {
+    if (distances[j] <= least + EDGE_TIE_M && (nearest < 0 || rows[j] < rows[nearest])) nearest = j;
+  }
+  return nearest;
+}
 
 export class TerrainBubble {
   /**
@@ -123,7 +148,6 @@ export class TerrainBubble {
     this._demScale = Math.pow(2, elevation.zoom - zoom);
     this.blockSize = blockSize % 2 === 0 ? blockSize + 1 : blockSize;
     this.segmentsByRing = segmentsByRing;
-    this.gridIndices = new GridIndices(THREE);
     this.verticalScale = verticalScale;
     /** Portée du monde autour de l'observateur, en mètres (`createWorld({ reach })`, `setReach`). */
     this._reach = Number.isFinite(reach) && reach > 0 ? reach : Infinity;
@@ -132,6 +156,8 @@ export class TerrainBubble {
     /** Rayon fixe des objets, choisi par l'application (`detail.radius`) : le terrain n'y est pas borné. */
     this._detailRadius = Infinity;
     /** Disque de la portée autour du dernier centre, `null` sans portée : le déblai s'y limite. */
+    /** Résumé du déblai publié (`CutFingerprint`), fait à la première tuile creusée. */
+    this._fingerprint = null;
     this._reachDisc = null;
 
     this.group = new THREE.Group();
@@ -171,6 +197,20 @@ export class TerrainBubble {
       surfaces: theme.surfaces,
       streets: theme.streets,
     });
+
+    /** Bouches de tunnel publiées (`setTunnelMouths`). */
+    this._mouths = [];
+    // Fait compiler la matière percée avec le décor, dès qu'une bouche est publiée : sans tunnel,
+    // elle ne coûte pas un programme de plus au chargement.
+    const empty = new THREE.BufferGeometry();
+    for (const [name, size] of [['position', 3], ['normal', 3], ['roadMask', 1]]) {
+      empty.setAttribute(name, new THREE.BufferAttribute(new Float32Array(size * 3), size));
+    }
+    this._piercedWarm = new THREE.Mesh(empty, this.materials.piercedMaterial);
+    this._piercedWarm.name = 'terrain-pierced-warmup';
+    // `compile` prépare aussi les maillages cachés : aucun appel de dessin ensuite.
+    this._piercedWarm.visible = false;
+    this._piercedWarm.receiveShadow = true;
 
     /** Index des chaussées construites (`RoadIndex`), ou `null` — voir `setRoadCut`. */
     this._roadCut = null;
@@ -304,9 +344,10 @@ export class TerrainBubble {
    *        la file au lieu d'être maillées tout de suite — pour qui refait le
    *        décor aussitôt, dont le déblai les remaillerait de toute façon.
    * @param {number} [options.budgetMs] Temps CPU entre deux pauses.
+   * @param {Function} [options.pause] Façon de céder la main (`GenerationBudget`).
    * @returns {Promise<boolean>} vrai si la bulle a bougé.
    */
-  async setCenter(lng, lat, { meshes = true, budgetMs } = {}) {
+  async setCenter(lng, lat, { meshes = true, budgetMs, pause: pauseWith } = {}) {
     if (this.disposed) return false;
 
     const t = lngLatToTile(lng, lat, this.zoom);
@@ -379,7 +420,7 @@ export class TerrainBubble {
     // seule la finesse a changé garde la sienne et passe par la file.
     this._rebuildQueue.length = 0;
     this._cancelPendingBuild();
-    const budget = new GenerationBudget({ ...(budgetMs ? { milliseconds: budgetMs } : {}), gate: this.generation });
+    const budget = new GenerationBudget({ ...(budgetMs ? { milliseconds: budgetMs } : {}), ...(pauseWith ? { pause: pauseWith } : {}), gate: this.generation });
     for (const tile of this.tiles.values()) {
       if (!meshes) {
         this._rebuildQueue.push(tile.key);
@@ -469,6 +510,34 @@ export class TerrainBubble {
     return this.elevation.sampleTile(tx * this._demScale, ty * this._demScale, fallback);
   }
 
+  /**
+   * `_sample` au sommet (i, j) d'une maille à `n` cellules par tuile. Le décor
+   * relit les mêmes sommets d'un point au suivant et d'un calque à l'autre : les
+   * derniers lus sont gardés, en double précision, tant que le MNT n'a pas bougé.
+   */
+  _vertexSample(i, j, n, fallback) {
+    const tx = i / n, ty = j / n;
+    const { elevation } = this;
+    // Une source sans révision ne dit pas quand elle change.
+    if (elevation?.revision == null) return this._sample(tx, ty, fallback);
+    const known = (this._vertices ??= { source: null, revision: 0, at: new Float64Array(VERTEX_SIDE * VERTEX_SIDE * 3) });
+    if (known.source !== elevation || known.revision !== elevation.revision) {
+      known.at.fill(NaN);
+      known.source = elevation;
+      known.revision = elevation.revision;
+    }
+    const { at } = known;
+    const slot = ((j & (VERTEX_SIDE - 1)) * VERTEX_SIDE + (i & (VERTEX_SIDE - 1))) * 3;
+    if (at[slot] === tx && at[slot + 1] === ty) return at[slot + 2];
+    const height = this._sample(tx, ty, NaN);
+    // MNT absent : la réponse dépend de l'appelant, elle ne se garde pas.
+    if (height !== height) return fallback;
+    at[slot] = tx;
+    at[slot + 1] = ty;
+    at[slot + 2] = height;
+    return height;
+  }
+
   /** Altitude brute du MNT sous un point géographique, en mètres. */
   getElevation(lng, lat, fallback = 0) {
     const t = lngLatToTile(lng, lat, this.zoom);
@@ -495,10 +564,10 @@ export class TerrainBubble {
     const fx = gx - i0;
     const fy = gy - j0;
 
-    const a = this._sample(i0 / n, j0 / n, fallback);
-    const b = this._sample((i0 + 1) / n, j0 / n, fallback);
-    const c = this._sample(i0 / n, (j0 + 1) / n, fallback);
-    const d = this._sample((i0 + 1) / n, (j0 + 1) / n, fallback);
+    const a = this._vertexSample(i0, j0, n, fallback);
+    const b = this._vertexSample(i0 + 1, j0, n, fallback);
+    const c = this._vertexSample(i0, j0 + 1, n, fallback);
+    const d = this._vertexSample(i0 + 1, j0 + 1, n, fallback);
 
     const top = a + (b - a) * fx;
     const bottom = c + (d - c) * fx;
@@ -534,9 +603,9 @@ export class TerrainBubble {
    * plate-formes de chaussée passe par `naturalElevationAtLocal` : le
    * déblai dérive de la plate-forme, pas l'inverse.
    */
-  surfaceElevationAtLocal(x, z, fallback = 0) {
+  surfaceElevationAtLocal(x, z, fallback = 0, kept = null) {
     if (!this.frame) return fallback;
-    return this.cutElevation(x, z, this.rawSurfaceElevationAtLocal(x, z, fallback));
+    return this.cutElevation(x, z, this.rawSurfaceElevationAtLocal(x, z, fallback), kept);
   }
 
   /**
@@ -589,6 +658,8 @@ export class TerrainBubble {
     this._earthworks = earthworks;
     this._junctions = (index && areas) || null;
     this._cutGeneration++;
+    this._fingerprint?.settle();
+    this._fingerprint = null;
     for (const tile of this.tiles.values()) {
       if (tile.ring > ROAD_CUT_MAX_RING) continue;
       if (!this._rebuildQueue.includes(tile.key)) this._rebuildQueue.push(tile.key);
@@ -604,14 +675,28 @@ export class TerrainBubble {
    * @param {number} x Mètres locaux.
    * @param {number} z
    * @param {number} raw Altitude naturelle, en mètres (échelle du MNT).
+   * @param {Object|null} [kept] `KeptCut` ouvert sur un tracé, qui rend l'entaille déjà connue.
    */
-  cutElevation(x, z, raw) {
+  cutElevation(x, z, raw, kept = null) {
     // Le toit pris pour du relief d'abord : c'est la donnée qu'on corrige.
     const ground = this._roofCut ? this._roofCut.elevationAt(x, z, raw) : raw;
     const water = this._waterRelief?.sample(x, z, ground, WATER_AT);
     const level = water ? water.elevation : ground;
+    // Rangée même sous l'eau : le rang d'un point dans son tracé ne dépend pas de la nappe.
+    if (kept) return water?.inWater ? kept.skip(level) : kept.at(x, z, level);
     if (water?.inWater) return level;
     return this._roadCutAt(x, z, level);
+  }
+
+  /** L'entaille des chaussées au point, terrain naturel à `level` (`KeptCut`). */
+  roadCutAt(x, z, level) {
+    return this._roadCutAt(x, z, level);
+  }
+
+  /** Empreinte du déblai publié, ou `null` tant qu'aucune tuile ne l'a demandée ou si la portée a bougé depuis. */
+  get publishedCut() {
+    const cut = this._fingerprint;
+    return cut && cut.disc === this._reachDisc && cut.frame === this.frame ? cut : null;
   }
 
   _naturalAt(x, z, raw) {
@@ -685,6 +770,8 @@ export class TerrainBubble {
     // Au-delà de la portée, aucune chaussée n'est posée : rien à creuser.
     const disc = this._reachDisc;
     if (disc && (x - disc.x) ** 2 + (z - disc.z) ** 2 > disc.radius2) return out;
+    // La plupart des sommets n'ont rien à portée : l'empreinte le sait déjà.
+    if (this.publishedCut?.emptyAt(x, z)) return out;
     let supported = false;
     const ground = raw;
     if (this._earthworks) {
@@ -738,41 +825,44 @@ export class TerrainBubble {
     // qu'elle remplace, `NaN` ailleurs.
     // Un sommet ne prend le terrassement que du chemin le plus proche : celui
     // d'un lacet voisin, plus bas, creuserait sous ses pieds.
-    let path = -1;
+    let path = null, pathDistance = Infinity;
     for (let i = 0; i < count; i++) {
-      if (segments[i].paved === false && decks[i] === decks[i] && (path < 0 || distances[i] < distances[path])) path = i;
+      if (segments[i].paved === false && decks[i] === decks[i] && distances[i] < pathDistance) {
+        path = segments[i];
+        pathDistance = distances[i];
+      }
     }
     const natural = raw;
     const own = this._ownHits?.length >= count ? this._ownHits : (this._ownHits = new Float32Array(Math.max(32, count * 2)));
-    for (let i = 0; i < count; i++) {
-      own[i] = NaN;
-      const segment = segments[i];
+    // Les arêtes d'un même tronçon se suivent dans le relevé : un tronçon par tour.
+    for (let from = 0, to; from < count; from = to) {
+      const segment = segments[from];
+      for (to = from + 1; to < count && segments[to] === segment;) to++;
       const fills = segment.earthFill;
-      if (!fills || decks[i] !== decks[i]) continue;
-      if (segment.paved === false && i !== path) {
-        own[i] = SKIPPED;
-        continue;
-      }
-      let nearest = i;
-      for (let j = 0; j < count; j++) {
-        if (segments[j] === segment && (distances[j] < distances[nearest] || (distances[j] === distances[nearest] && j < nearest))) nearest = j;
-      }
+      const unpaved = segment.paved === false;
+      const replaced = !!fills && unpaved;
+      for (let i = from; i < to; i++) own[i] = replaced && decks[i] === decks[i] ? SKIPPED : NaN;
+      if (!fills || (unpaved && segment !== path)) continue;
+      const nearest = nearestEdge(index.found, from, to);
       const row = rows[nearest];
-      if (!(fills[row] || fills[Math.min(fills.length - 1, row + 1)])) continue;
-      const along = Math.abs(segment.path[rows[i]].distance - segment.path[row].distance);
-      if (i !== nearest) {
-        if (along <= segment.halfWidth + reach) own[i] = SKIPPED;
+      const filled = fills[row] || fills[Math.min(fills.length - 1, row + 1)];
+      if (unpaved) {
+        // Un chemin monte bien plus raide qu'une route : la cote la plus basse
+        // de la fenêtre le laisserait flotter. Sur une rampe régulière, la maille
+        // interpole exactement la cote prise au point le plus proche.
+        if (decks[nearest] === decks[nearest]) own[nearest] = filled ? decks[nearest] : NaN;
         continue;
       }
-      let level = decks[i];
-      // Un chemin monte bien plus raide qu'une route : la cote la plus basse
-      // de la fenêtre le laisserait flotter. Sur une rampe régulière, la maille
-      // interpole exactement la cote prise au point le plus proche.
-      for (let j = 0; j < count && segment.paved !== false; j++) {
-        if (segments[j] !== segment || decks[j] !== decks[j]) continue;
-        if (Math.abs(segment.path[rows[j]].distance - segment.path[row].distance) <= EARTH_ROAD_WINDOW_M) level = Math.min(level, decks[j]);
+      if (!filled) continue;
+      const at = segment.path[row].distance;
+      let level = decks[nearest];
+      for (let i = from; i < to; i++) {
+        if (decks[i] !== decks[i]) continue;
+        const along = Math.abs(segment.path[rows[i]].distance - at);
+        if (i !== nearest && along <= segment.halfWidth + reach) own[i] = SKIPPED;
+        if (along <= EARTH_ROAD_WINDOW_M) level = Math.min(level, decks[i]);
       }
-      own[i] = level;
+      if (decks[nearest] === decks[nearest]) own[nearest] = level;
     }
 
     // Le remblai d'abord : l'entaille de toute autre chaussée à portée le
@@ -932,6 +1022,55 @@ export class TerrainBubble {
     finishGeneration(this._buildMeshSteps(tile));
   }
 
+  /** Emprise d'une tuile dans le repère local. */
+  _tileBox(tile) {
+    const a = this.frame.tileToLocal(tile.x, tile.y);
+    const b = this.frame.tileToLocal(tile.x + 1, tile.y + 1);
+    return { minX: Math.min(a.x, b.x), minZ: Math.min(a.z, b.z), maxX: Math.max(a.x, b.x), maxZ: Math.max(a.z, b.z) };
+  }
+
+  /** Empreinte du déblai publié sur les tuiles creusées, faite à la première demande. */
+  _cutFingerprint(tile) {
+    const box = this._tileBox(tile);
+    const known = this._fingerprint;
+    if (known && known.disc === this._reachDisc && known.frame === this.frame && known.covers(box)) return known;
+    for (const other of this.tiles.values()) {
+      if (other.ring > ROAD_CUT_MAX_RING) continue;
+      const b = this._tileBox(other);
+      box.minX = Math.min(box.minX, b.minX);
+      box.minZ = Math.min(box.minZ, b.minZ);
+      box.maxX = Math.max(box.maxX, b.maxX);
+      box.maxZ = Math.max(box.maxZ, b.maxZ);
+    }
+    known?.settle();
+    return (this._fingerprint = new CutFingerprint({
+      box,
+      disc: this._reachDisc,
+      step: this._slopeStep * this.frame.scale,
+      bench: this.cutBenchM,
+      scale: this.verticalScale || 1,
+      frame: this.frame,
+      roads: this._roadCut,
+      junctions: this._junctions,
+      earthworks: this._earthworks,
+    }));
+  }
+
+  /**
+   * Cellules où l'entaille a changé depuis la maille affichée, si tout le reste
+   * — finesse, bords, MNT, eau, toits, thème — est resté le même ; `null` si la
+   * maille est à refaire en entier.
+   */
+  _cutChanges(tile, built) {
+    const before = tile.built;
+    if (!before?.cut || !built.cut || !tile.mesh) return null;
+    if (before.signature !== built.signature || before.source !== built.source || before.water !== built.water ||
+      before.roofs !== built.roofs || before.look !== built.look) return null;
+    const box = this._tileBox(tile);
+    if (!built.cut.comparable(before.cut) || !before.cut.covers(box) || !built.cut.covers(box)) return null;
+    return built.cut.changesFrom(before.cut);
+  }
+
   /** `_buildMesh` en étapes, une par ligne de sommets ; la tuile n'est touchée qu'à la dernière. */
   *_buildMeshSteps(tile) {
     const { THREE } = this;
@@ -945,6 +1084,25 @@ export class TerrainBubble {
     // Simple précision, comme le MNT lu : la première construction relit ce qu'elle a rangé, et le cache rend la même maille.
     const samples = cached ? tile.demCache.samples : new Float32Array(count * 5);
 
+    // Le déblai ne s'applique qu'aux tuiles proches (au-delà, la requête
+    // d'index ne rendrait rien).
+    const carving = !!this._roadCut && tile.ring <= ROAD_CUT_MAX_RING;
+    const look = this._rockLook ?? defaultTheme.terrain;
+    const built = {
+      signature, source: this.elevation, water: this._waterRelief, roofs: this._roofCut, look,
+      cut: carving ? this._cutFingerprint(tile) : null,
+    };
+    // Une relève republie surtout les mêmes chaussées : la maille ne refait que
+    // les sommets autour desquels l'entaille a changé.
+    const changes = cached ? this._cutChanges(tile, built) : null;
+    if (changes) {
+      const box = this._tileBox(tile);
+      if (!changes.touches(box.minX, box.minZ, box.maxX, box.maxZ)) {
+        this._stampTile(tile, built);
+        return;
+      }
+    }
+
     // Tampons neufs, même quand la géométrie est reprise : ceux de la tuile
     // affichée sont lus (appuis des plantes) tant que celle-ci n'est pas finie.
     // Pas de coordonnées de texture : la matière est projetée en coordonnées monde par le shader.
@@ -954,6 +1112,14 @@ export class TerrainBubble {
     // naturel — lue par `terrainMaterial.js` pour éteindre le grain low poly
     // sur ce qui vient d'être excavé pour elle (voir `roadCutMaskAt`).
     const roadMask = new Float32Array(count);
+    const shown = changes && tile.mesh.geometry;
+    const shownMask = shown && shown.getAttribute('roadMask').array;
+    if (shown) {
+      positions.set(shown.getAttribute('position').array);
+      normals.set(shown.getAttribute('normal').array);
+    }
+    // Dernière ligne dont une cote a été refaite.
+    let lastChanged = shown ? -Infinity : Infinity;
 
     const scale = this.frame.scale;
     const slopeStep = this._slopeStep;
@@ -962,9 +1128,6 @@ export class TerrainBubble {
     // pente : leur différence centrée suffit. Ailleurs, chaque sommet lit le
     // MNT à ce pas, comme un sommet de bord.
     const meshSlope = Math.abs(1 / n - slopeStep) < 1e-9;
-    // Le déblai ne s'applique qu'aux tuiles proches (au-delà, la requête
-    // d'index ne rendrait rien).
-    const carving = !!this._roadCut && tile.ring <= ROAD_CUT_MAX_RING;
     // Tranché une fois pour la tuile entière : sans ça, chaque sommet
     // interrogerait chaque index cinq fois pour rien, soit deux cent mille
     // requêtes inutiles par tuile.
@@ -994,6 +1157,12 @@ export class TerrainBubble {
       return atVertex;
     };
     const cut = (x, z, raw) => cutWithMask(x, z, raw).elevation;
+    // À deux pas de pente par maille, le point lu à l'est d'un sommet est celui
+    // que son voisin lirait à l'ouest, et celui du sud, au nord du suivant : un
+    // sommet intérieur n'en lit que deux. Les bords gardent leurs quatre
+    // lectures, pour s'accorder au bit près avec la tuile voisine.
+    const shared = !meshSlope && Math.abs(1 / n - 2 * slopeStep) < 1e-9;
+    const southOf = shared ? new Float64Array(n + 1) : null;
 
     const normalAt = (idx, hE, hW, hS, hN, spanX, spanZ) => {
       const nx = -(hE - hW) / spanX;
@@ -1016,18 +1185,37 @@ export class TerrainBubble {
       }
     };
 
+    const columnX = new Float64Array(n + 1);
+    for (let i = 0; i <= n; i++) columnX[i] = this.frame.tileToLocal(tile.x + i / n, tile.y).x;
+    let rowAbove = NaN, localZ = NaN;
     for (let j = 0; j <= n; j++) {
       const v = j / n;
       const ty = tile.y + v;
+      rowAbove = localZ;
+      localZ = this.frame.tileToLocal(tile.x, ty).z;
+      // Cotes à l'est du sommet précédent et, par colonne, au sud de la ligne
+      // précédente ; `NaN` derrière un sommet repris tel quel, à relire alors.
+      let eastOf = NaN;
       for (let i = 0; i <= n; i++) {
         const u = i / n;
         const tx = tile.x + u;
         const idx = j * (n + 1) + i;
         const border = i === 0 || i === n || j === 0 || j === n;
 
-        const local = this.frame.tileToLocal(tx, ty);
-        const localX = local.x;
-        const localZ = local.z;
+        const localX = columnX[i];
+        if (shown && !changes.at(localX, localZ)) {
+          // L'emprise sans la marque de roche, refaite sur la maille entière.
+          // Une fraction marquée a perdu ses derniers bits : elle se recalcule.
+          const mask = shownMask[idx];
+          const plain = mask >= ROCK_FILL_FLAG ? mask - ROCK_FILL_FLAG : mask;
+          if (plain === mask || plain === 0 || plain === 1) {
+            roadMask[idx] = plain;
+            if (shared) southOf[i] = eastOf = NaN;
+            continue;
+          }
+        }
+        if (shown) lastChanged = j;
+        const inner = shared && !border;
 
         // Bords recousus sur la résolution du voisin.
         if (!cached) {
@@ -1040,9 +1228,9 @@ export class TerrainBubble {
           samples[idx * 5] = raw;
           if (border || !meshSlope) {
             samples[idx * 5 + 1] = this._sample(tx + slopeStep, ty);
-            samples[idx * 5 + 2] = this._sample(tx - slopeStep, ty);
+            samples[idx * 5 + 2] = inner ? samples[idx * 5 - 4] : this._sample(tx - slopeStep, ty);
             samples[idx * 5 + 3] = this._sample(tx, ty + slopeStep);
-            samples[idx * 5 + 4] = this._sample(tx, ty - slopeStep);
+            samples[idx * 5 + 4] = inner ? samples[(idx - n - 1) * 5 + 3] : this._sample(tx, ty - slopeStep);
           }
         }
         const raw = samples[idx * 5];
@@ -1056,27 +1244,64 @@ export class TerrainBubble {
         roadMask[idx] = atVertex.mask;
 
         if (border || !meshSlope) {
-          const hE = cut(localX + stepMeters, localZ, samples[idx * 5 + 1]) * this.verticalScale;
-          const hW = cut(localX - stepMeters, localZ, samples[idx * 5 + 2]) * this.verticalScale;
-          const hS = cut(localX, localZ + stepMeters, samples[idx * 5 + 3]) * this.verticalScale;
-          const hN = cut(localX, localZ - stepMeters, samples[idx * 5 + 4]) * this.verticalScale;
+          const east = cut(localX + stepMeters, localZ, samples[idx * 5 + 1]);
+          const south = cut(localX, localZ + stepMeters, samples[idx * 5 + 3]);
+          let west, north;
+          if (inner) {
+            west = eastOf === eastOf ? eastOf : cut(columnX[i - 1] + stepMeters, localZ, samples[idx * 5 + 2]);
+            north = southOf[i] === southOf[i] ? southOf[i] : cut(localX, rowAbove + stepMeters, samples[idx * 5 + 4]);
+          } else {
+            west = cut(localX - stepMeters, localZ, samples[idx * 5 + 2]);
+            north = cut(localX, localZ - stepMeters, samples[idx * 5 + 4]);
+          }
+          if (shared) {
+            eastOf = east;
+            southOf[i] = south;
+          }
+          const hE = east * this.verticalScale, hW = west * this.verticalScale;
+          const hS = south * this.verticalScale, hN = north * this.verticalScale;
           normalAt(idx, hE, hW, hS, hN, 2 * stepMeters, 2 * stepMeters);
         }
       }
-      if (meshSlope && j >= 2) interiorNormals(j - 1);
-      yield;
+      if (meshSlope && j >= 2 && lastChanged >= j - 2) interiorNormals(j - 1);
+      if (lastChanged >= j) yield;
     }
 
-    markRockFill(positions, n, this._rockLook ?? defaultTheme.terrain, roadMask);
+    markRockFill(positions, n, look, roadMask);
     if (!cached && revision != null) tile.demCache = { signature, samples, source: this.elevation };
     const previousGeometry = tile.mesh?.geometry;
     const reuse = previousGeometry?.getAttribute('position').count === count;
+    const indices = reuse ? previousGeometry.index.array : new (count > 65535 ? Uint32Array : Uint16Array)(n * n * 6);
+    // Par blocs (`visibleBlocks`) : la tuile entoure la caméra, le champ n'en voit qu'un secteur.
+    const blocks = gridBlocks(n, BLOCK_CELLS);
+    const starts = new Uint32Array(blocks.length / 4 + 1);
+    let k = 0;
+    for (let q = 0; q < starts.length - 1; q++) {
+      const [i0, j0, i1, j1] = blocks.subarray(q * 4, q * 4 + 4);
+      starts[q + 1] = starts[q] + (i1 - i0) * (j1 - j0) * 6;
+      if (!reuse) for (let j = j0; j < j1; j++) {
+        for (let i = i0; i < i1; i++) {
+          const a = j * (n + 1) + i;
+          const b = a + 1;
+          const c = a + (n + 1);
+          const d = c + 1;
+          // Enroulement anti-horaire vu du dessus → normale géométrique vers +y.
+          indices[k++] = a;
+          indices[k++] = c;
+          indices[k++] = b;
+          indices[k++] = b;
+          indices[k++] = c;
+          indices[k++] = d;
+        }
+      }
+    }
+
     const geometry = reuse ? previousGeometry : new THREE.BufferGeometry();
     if (!reuse) {
-      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-      geometry.setAttribute('roadMask', new THREE.BufferAttribute(roadMask, 1));
-      geometry.setIndex(this.gridIndices.take(n));
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    geometry.setAttribute('roadMask', new THREE.BufferAttribute(roadMask, 1));
+    geometry.setIndex(new THREE.BufferAttribute(indices, 1));
     } else {
       geometry.getAttribute('position').array = positions;
       geometry.getAttribute('normal').array = normals;
@@ -1084,9 +1309,11 @@ export class TerrainBubble {
       for (const name of ['position', 'normal', 'roadMask']) geometry.getAttribute(name).needsUpdate = true;
     }
     geometry.computeBoundingSphere();
+    const { reachM, riseM } = this.materials.vertexReach;
+    setBlocks(geometry, { starts, boxes: gridBoxes(blocks, n + 1, positions, reachM, riseM) });
 
     if (tile.mesh) {
-      if (!reuse) this._disposeGeometry(tile);
+      if (!reuse) tile.mesh.geometry.dispose();
       tile.mesh.geometry = geometry;
     } else {
       const mesh = new THREE.Mesh(geometry, this.materials.material);
@@ -1097,9 +1324,11 @@ export class TerrainBubble {
       // Après la voirie et le bâti : le sol qu'ils cachent n'est pas calculé.
       mesh.renderOrder = TERRAIN_RENDER_ORDER;
       mesh.updateMatrix();
+      drawVisibleBlocks(THREE, mesh);
       tile.mesh = mesh;
       this.group.add(mesh);
     }
+    this._pierceTile(tile);
     // Une maille qui change de finesse déplace la surface ; un simple recreusement
     // non, sinon chaussées → entaille → surface → chaussées tourne sans fin.
     const previousEdge = tile.edgeSegments;
@@ -1112,11 +1341,36 @@ export class TerrainBubble {
     }
     tile.segments = n;
     tile.edgeSegments = edge;
+    tile.hadWater = watering;
+    tile.hadRoof = roofing;
+    this._stampTile(tile, built);
+  }
+
+  /** Bouches de tunnel que le sol laisse ouvertes (`BridgeLayer.tunnelMouths`). */
+  setTunnelMouths(mouths) {
+    this._mouths = mouths;
+    this.materials.setTunnelMouths(mouths);
+    if (mouths.length) this.group.add(this._piercedWarm);
+    for (const tile of this.tiles.values()) this._pierceTile(tile);
+  }
+
+  /** Seule une tuile qu'une bouche atteint porte la matière qui découpe. */
+  _pierceTile({ mesh }) {
+    if (!mesh) return;
+    let pierced = false;
+    if (this._mouths?.length) {
+      mesh.geometry.computeBoundingBox();
+      pierced = mouthsPierce(this._mouths, mesh.geometry.boundingBox);
+    }
+    mesh.material = pierced ? this.materials.piercedMaterial : this.materials.material;
+  }
+
+  /** Note ce dont la maille affichée est faite. */
+  _stampTile(tile, built) {
+    tile.built = built;
     tile.cutGeneration = this._cutGeneration;
     tile.waterGeneration = this._waterGeneration;
-    tile.hadWater = watering;
     tile.roofGeneration = this._roofGeneration;
-    tile.hadRoof = roofing;
     tile.edgeIncomplete = !this._neighboursLoaded(tile.x, tile.y);
   }
 
@@ -1127,15 +1381,11 @@ export class TerrainBubble {
 
   _disposeTile(tile) {
     tile.demCache = null;
+    tile.built = null;
     if (!tile.mesh) return;
     this.group.remove(tile.mesh);
-    this._disposeGeometry(tile);
-    tile.mesh = null;
-  }
-
-  _disposeGeometry(tile) {
-    this.gridIndices.release(tile.mesh.geometry, tile.segments);
     tile.mesh.geometry.dispose();
+    tile.mesh = null;
   }
 
   _clearTiles() {
@@ -1150,9 +1400,12 @@ export class TerrainBubble {
     this._abort.abort();
     this._roadCut = null;
     this._junctions = null;
+    this._fingerprint = null;
+    this._vertices = null;
     this._waterRelief = null;
     this._rebuildQueue.length = 0;
     this._clearTiles();
+    this._piercedWarm.geometry.dispose();
     this.materials.dispose();
     this.scene.remove(this.group);
   }

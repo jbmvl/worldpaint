@@ -89,7 +89,7 @@ function aim() {
   else { camera.position.set(state.x, 2, 0); camera.lookAt(state.x, 4, -100); }
   layer.update(state.x, 0, { force: true });
   if (state.detail === 'full') layer.group.traverse(mesh => {
-    if (mesh.isInstancedMesh) mesh.geometry = layer.prototypes[mesh.userData.treeVariant];
+    if (mesh.isInstancedMesh) mesh.geometry = layer.prototype(mesh.userData.treeVariant);
   });
   sun.position.set(camera.position.x - 300, 500, camera.position.z + 300);
   sun.target.position.set(camera.position.x, 0, camera.position.z);

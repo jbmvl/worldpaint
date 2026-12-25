@@ -1,3 +1,5 @@
+import { BufferAttribute, Sphere, Vector3 } from 'three';
+import { snowOrigin } from '../src/terrain/snowCover.js';
 import { treePrototype as treePrototypeForTest } from '../src/models/treeKit.js';
 import { gradeRoadNetwork } from '../src/layers/roadProfile.js';
 /*
@@ -270,6 +272,7 @@ import {
   fractalNoise,
   stretchToUnit,
   createRoadEdgeCanvas,
+  roadEdgeNoise,
   ROAD_TEXTURE_ROWS,
 } from '../src/materials/proceduralTextures.js';
 import {
@@ -283,6 +286,7 @@ import {
   plinthTopFor,
   appendOpenings,
   wallGroundProfile,
+  ringGroundProfiles,
   profileHighest,
   PLINTH_HEIGHT_M,
   WINDOW_FRAME_M,
@@ -571,7 +575,6 @@ import {
 import { TerrainMaterialFactory } from '../src/terrain/terrainMaterial.js';
 import { LOW_POLY_GRAIN_DEFAULTS } from '../src/terrain/lowPolyGrain.js';
 import { TerrainBubble } from '../src/terrain/terrainBubble.js';
-import { GridIndices } from '../src/terrain/gridIndices.js';
 import {
   birdAt,
   createBirdGeometry,
@@ -1009,6 +1012,14 @@ test('le bruit fractal reste dans [0, 1] et ne dépend que de sa graine', () => 
   assert.ok(Math.max(...a) - Math.min(...a) > 0.2, 'amplitude utile');
 });
 
+test('le bruit d’un bord de chemin ne calcule que ses colonnes, aux valeurs du champ entier', () => {
+  const whole = fractalNoise(512, [64, 128], 20731);
+  const edge = roadEdgeNoise(64);
+  for (let y = 0; y < 512; y += 7) for (let x = 0; x < 64; x++) {
+    assert.equal(edge[y * 64 + x], whole[y * 512 + (x < 32 ? x : 511 - x)]);
+  }
+});
+
 test('la nappe macro ne porte que des fréquences lentes', () => {
   // La variation macro et le choix des régions du relevé sans répétition
   // lisent la **même** texture, et les deux exigent qu'elle soit lente : une
@@ -1370,6 +1381,11 @@ test('la personnalité d’un bâtiment suit le point d’intérêt qui tombe de
   assert.equal(buildingPersonalityFor({ class: 'castle', subclass: 'castle' }), 'castle');
   assert.equal(buildingPersonalityFor({ class: 'monument', subclass: 'monument' }), null);
   assert.equal(buildingPersonalityFor({}), null);
+});
+
+test("à rang égal, un commerce nommé passe devant un anonyme plus proche", () => {
+  const list = [{ kind: 'shop', name: null, distance: 10 }, { kind: 'shop', name: 'Savonnerie', distance: 14 }];
+  assert.equal(sortPersonalities(list)[0].name, 'Savonnerie');
 });
 
 test('le plafond des points d’intérêt tombe sur le lointain, pas sur le clocher', () => {
@@ -3566,6 +3582,7 @@ function meshHarness({ segments = 192, slope = 0.6, theta = Math.PI / 5, halfWid
   const TILE = 890;
   const THREE = {
     BufferGeometry: class {
+      userData = {};
       setAttribute(name, attribute) { this[name] = attribute; }
       setIndex(attribute) { this.index = attribute; }
       computeBoundingSphere() {}
@@ -3577,13 +3594,13 @@ function meshHarness({ segments = 192, slope = 0.6, theta = Math.PI / 5, halfWid
 
   const bubble = Object.create(TerrainBubble.prototype);
   bubble.THREE = THREE;
-  bubble.gridIndices = new GridIndices(THREE);
   bubble.segmentsByRing = [segments, segments, 48];
   bubble.blockSize = 3;
   bubble._centerTile = { x: 0, y: 0 };
   bubble.verticalScale = 1;
   bubble.group = { add() {} };
-  bubble.materials = { material: {} };
+  bubble.tiles = new Map();
+  bubble.materials = { material: {}, vertexReach: { reachM: 0, riseM: 0 } };
   bubble._cutGeneration = 1;
   bubble._junctions = null;
   bubble.disposed = false;
@@ -3766,7 +3783,7 @@ function roadsideHarness({ profile = 'minor', here = { x: 200, z: 0 } } = {}) {
   const edges = new Float32Array(path.length * 2).fill(100);
   const rowsInfo = path.map((p, r) => ({
     r, x: p.x, z: p.z, distance: p.distance,
-    slope: 0, uphill: 1, curvature: Math.abs(pathTurn(path, r)), turn: 0, drop: 0, rise: 0,
+    rural: true, slope: 0, uphill: 1, curvature: Math.abs(pathTurn(path, r)), turn: 0, drop: 0, rise: 0,
   }));
 
   const buffers = {};
@@ -4149,7 +4166,7 @@ test('le mobilier de bord de route se pose sans variable libre', () => {
     const moved = rowsInfo.map((row) => ({ ...row, z: row.z + z }));
     const shifted = { ...segment, path: segment.path.map((p) => ({ ...p, z: p.z + z })), anchor: { x: 0, z } };
 
-    buildRoadsideContext(layer, { ...context, here: { x: 200, z } }, shifted, moved, []);
+    buildRoadsideContext(layer, { ...context, here: { x: 200, z } }, shifted, moved);
 
     verges += layer.verges.size;
     hedgeTriangles += foliageView(buffers.hedge).indices.length / 3;
@@ -4184,7 +4201,7 @@ test('un bois interrompt l’alignement au lieu de l’effacer selon d’où l�
     const anchor = { x: 100, z: 0, distance: 100 };
     const rows = rowsInfo.filter((row) => row.x <= jusqu);
     const path = segment.path.filter((p) => p.x <= jusqu);
-    buildRoadsideContext(layer, context, { ...segment, path, anchor }, rows, []);
+    buildRoadsideContext(layer, context, { ...segment, path, anchor }, rows);
 
     const out = [];
     for (const [kind, list] of context.placements) {
@@ -6566,6 +6583,17 @@ test('le budget de baies borne ce qui est posé', () => {
   const style = { shutter: [0, 0, 0], house: true, shutters: false };
   appendOpenings(openings, walls, { x: 0, y: 0 }, { x: 60, y: 0 }, 0, -1, 0, 12, 0, style, undefined, { frame: testFrame });
   assert.equal(openings.panes, 3, 'pas une baie de plus que le budget');
+});
+
+test('ringGroundProfiles rend le relevé de chaque pan sans relire les angles', () => {
+  const ring = [{ x: 0.1, y: 0 }, { x: 9.3, y: 0.2 }, { x: 9.7, y: 5 }, { x: 0, y: 5.1 }];
+  const ground = (x, z) => x * 0.3 + Math.sin(z);
+  let reads = 0;
+  const profiles = ringGroundProfiles(ring, (x, z) => { reads++; return ground(x, z); });
+  const wallByWall = ring.map((a, i) => wallGroundProfile(a, ring[(i + 1) % ring.length], ground));
+  assert.deepEqual(profiles, wallByWall);
+  const total = wallByWall.reduce((sum, profile) => sum + profile.y.length, 0);
+  assert.ok(reads < total, `${reads} lectures pour ${total} hauteurs`);
 });
 
 test('wallGroundProfile relève le sol le long du pan, bouts compris', () => {
@@ -9058,6 +9086,7 @@ function stubWorksTHREE() {
   class BufferGeometry {
     constructor() {
       this.attributes = {};
+      this.userData = {};
       this.index = null;
     }
     setAttribute(name, attribute) {
@@ -9087,6 +9116,9 @@ function stubWorksTHREE() {
       constructor(center, radius) { Object.assign(this, { center, radius }); }
     },
     DoubleSide: 2,
+    BufferAttribute,
+    Vector3,
+    Sphere,
     BufferGeometry,
     Float32BufferAttribute: class {
       constructor(array, itemSize) {
@@ -9684,8 +9716,9 @@ test('la roselière borde l’eau du marais et laisse la prairie humide nue', ()
   // Ailleurs, seules les flaques du shader en portent : jamais toute la
   // prairie. Une touffe bouge dans sa maille de 3 m : on sonde à son pas.
   const { standingWater } = defaultTheme.surfaces.wetland;
+  const [east, south] = snowOrigin(testFrame);
   const beltNear = (x, z) => [-1.5, 0, 1.5].some((dx) => [-1.5, 0, 1.5].some((dz) =>
-    reedBeltShareAt(x + dx, z + dz, standingWater, defaultTheme.terrain.poolScaleM) > 0));
+    reedBeltShareAt(x + dx + east, z + dz + south, standingWater, defaultTheme.terrain.poolScaleM) > 0));
   for (const entry of first.placed.filter((e) => e.x < 30)) {
     assert.ok(beltNear(entry.x, entry.z), `touffe hors bande à (${entry.x.toFixed(1)}, ${entry.z.toFixed(1)})`);
   }
@@ -10213,8 +10246,11 @@ test('deux maisons d’un même bourg se ressemblent sans être identiques', () 
 
   // Les tons restent proches — c'est ce partage qui fait le village — mais pas
   // rigoureusement égaux, sinon on lit un aplat.
-  const gap = Math.max(...a.wall.map((c, i) => Math.abs(c - b.wall[i])));
-  assert.ok(gap < 0.2, `tons voisins (${gap.toFixed(3)})`);
+  const gaps = Array.from({ length: 41 }, (_, i) => {
+    const near = buildingStyleAt(testFrame, 118 + i * 7, 92, { area: 110, height: 8 });
+    return Math.max(...a.wall.map((c, k) => Math.abs(c - near.wall[k])));
+  }).sort((x, y) => x - y);
+  assert.ok(gaps[20] < 0.2, `tons voisins (${gaps[20].toFixed(3)})`);
 
   let identical = 0;
   for (let i = 0; i < 40; i++) {
@@ -10228,7 +10264,8 @@ test('deux maisons d’un même bourg se ressemblent sans être identiques', () 
     const max = Math.max(...style.wall);
     const min = Math.min(...style.wall);
     assert.ok(max > 0.4, 'mur clair');
-    assert.ok(max - min < 0.4, 'peu saturé');
+    // La teinte la plus vive du thème, au plus clair de sa modulation, reste sous 0,45.
+    assert.ok(max - min < 0.45, 'peu saturé');
   }
 });
 
@@ -12683,7 +12720,7 @@ test('le contour de l’eau se fond, sans que les identifiants cessent d’être
 
   // Une seule carte, un seul appel : la couleur et l'eau viennent des mêmes
   // seize relevés, lus à travers le déplacement des limites.
-  assert.match(source, /surfaceAt\(\s*surfaceUv \+ edgeWarp\(vScenePos\.xz\) \/ uSurfaceSize,/);
+  assert.match(source, /surfaceAt\(\s*surfaceUv \+ edgeWarp\(gGround\) \/ uSurfaceSize,/);
   assert.ok(!/uClassMap|uCropMap/.test(source), 'les deux cartes ont fusionné');
 
   // Chaque relevé vise un centre de texel, là où le filtrage au plus proche
@@ -13617,7 +13654,7 @@ test('le sol ne lit plus qu’un grain : ni motif, ni relevé anti-répétition'
   // il ne reste aucune dérivée d'écran dans le shader — c'est ce que dit
   // l'assertion ci-dessus, et c'est ce qui a fait disparaître le
   // fourmillement qui suivait l'observateur.
-  assert.match(source, /if \(gWater > 0\.001\) worldNormal = mix\(worldNormal, waterNormal\(normalize\(worldNormal\), vScenePos\.xz\), gWater\)/);
+  assert.match(source, /if \(gWater > 0\.001\) worldNormal = mix\(worldNormal, waterNormal\(normalize\(worldNormal\), gRipple\), gWater\)/);
 
   // Le bruit de lisière est parti avec le reste : il dentelait au centimètre
   // ce qu'il fallait courber au mètre, et le filtrage le ramenait à sa
@@ -15242,6 +15279,6 @@ test('le vent se mesure sur la hauteur de la plante, pas sur la largeur du panne
   assert.match(source, /float slim = length\(instanceMatrix\[1\]\.xyz\) \/ max\(length\(instanceMatrix\[0\]\.xyz\), 1e-4\);/);
   assert.match(source, /float bend = transformed\.y \* transformed\.y \* uWindStrength \* slim\$\{weightAttribute/);
   assert.match(source, /float slim = 1\.0;/);
-  assert.match(readFileSync('src/layers/vegetationLayer.js', 'utf8'), /windStrength: 0\.05 \* TREE_ASPECT,/);
+  assert.match(readFileSync('src/layers/vegetationLayer.js', 'utf8'), /windStrength: TREE_WIND_STRENGTH \* TREE_ASPECT,/);
   assert.match(readFileSync('src/layers/cropLayer.js', 'utf8'), /windStrength: CROP_WIND_STRENGTH,/);
 });

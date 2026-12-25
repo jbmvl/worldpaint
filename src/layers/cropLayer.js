@@ -34,6 +34,7 @@ import {
   coverMassDensity,
   coverBandsRadius,
 } from './coverBands.js';
+import { setInstanceCount } from './instanceCount.js';
 
 /**
  * Les trois échelles d'un champ.
@@ -287,6 +288,7 @@ export class CropLayer {
       coverageRange: CROP_COVERAGE_RANGE,
       coverageGain: CROP_COVERAGE_GAIN,
       groundLowPoly: true,
+      groundOrigin: bubble?.materials?.groundOrigin,
       cacheKey: 'foliage-crop-cover-v4-lowpoly',
     });
     if (sightline) installSightlineClearing(this.material, sightline);
@@ -296,7 +298,7 @@ export class CropLayer {
     this.mesh = new THREE.InstancedMesh(this.geometry, this.material, count);
     this.mesh.name = 'crops';
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.mesh.count = 0;
+    setInstanceCount(this.mesh, 0);
     this.mesh.setColorAt(0, new THREE.Color());
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = true;
@@ -468,7 +470,7 @@ export class CropLayer {
 
     this._instanceCells.end();
     this.geometry.getAttribute(COVER_ATTRIBUTE).needsUpdate = true;
-    mesh.count = placed;
+    setInstanceCount(mesh, placed);
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     this.geometry.getAttribute(ATLAS_ATTRIBUTE).needsUpdate = true;

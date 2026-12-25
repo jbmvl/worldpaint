@@ -60,7 +60,9 @@ class Page {
   }
   async evaluate(fn, arg) {
     const call = arg === undefined ? '' : JSON.stringify(arg);
-    const r = await this.s.send('Runtime.evaluate', { expression: `(${fn})(${call})`, awaitPromise: true, returnByValue: true });
+    // Comme Playwright : une chaîne est une expression, une fonction s'appelle.
+    const expression = typeof fn === 'string' ? fn : `(${fn})(${call})`;
+    const r = await this.s.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
     return r.result.value;
   }

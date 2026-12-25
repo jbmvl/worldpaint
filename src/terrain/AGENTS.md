@@ -3,7 +3,6 @@
 | Fichier | Ce qu'il fait |
 | --- | --- |
 | `terrainBubble.js` | la bulle de terrain : maillage, anneaux, marche des falaises et déblai de la chaussée |
-| `gridIndices.js` | l'index des triangles d'une tuile, partagé par toutes celles de même découpage |
 | `farRelief.js` | le relief lointain : une nappe grossière au-delà de la bulle, une matière par sommet, en aplat aux lisières coupées dans les mailles, montée seulement là où le relief a de l'amplitude |
 | `farCover.js` | la matière de chaque sommet du lointain : occupation du sol des tuiles au zoom du MNT lointain, sinon le trou du pays par les règles de la carte du sol |
 | `reliefShadow.js` | l'ombre que le relief porte, sur toute l'étendue du lointain : pour chaque sommet de sa grille, la cote au-dessus de laquelle on voit le soleil, lue au fragment par `environment/sunShadowChunks.js` |
@@ -19,6 +18,8 @@
 | `waterLips.js` | la marche d'une retenue (lac à indice d'ouvrage) : où court son barrage |
 | `roofCut.js` | le sol rendu sous une emprise de bâtiment dont le MNT a gardé le toit |
 | `groundClassMap.js` | la carte des matières et des cultures, rasterisée pour toute la scène |
+| `groundClassFinish.js` | la finition de la carte relue : identifiants et signatures, bords réparés, lits et emprises reposés, contours. Sans three ni thème : il se charge aussi dans le worker |
+| `groundFinisher.js`, `groundFinishWorker.js` | cette finition hors du fil principal quand un worker est chargé, sur le fil sinon, au même résultat |
 | `surfaceContours.js` | les limites de la carte redessinées en traits : chaînes, simplification, distance au trait |
 | `surfaceClassification.js` | ce qu'une entité de tuile **dit** du sol |
 | `rockFill.js` | quels triangles de la bulle sont de la roche, triangle entier, par la pente de leur facette (et les facettes raides prises entre deux de roche) : marqués à la construction, passés au shader dans `roadMask` au-delà de 1 |

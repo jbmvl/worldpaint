@@ -80,6 +80,10 @@ export const LOW_POLY_GRAIN_DEFAULTS = {
  * Fonctions GLSL du bruit, du fondu et de la normale plate, à coller dans un
  * shader (`onBeforeCompile`).
  *
+ * L'uniforme `uGroundOrigin` ancre le réseau au monde : c'est l'objet
+ * `TerrainMaterials.groundOrigin`, à partager tel quel. Sans lui, la bosse
+ * change avec le point de départ.
+ *
  * - `lowPolyNoise(vec2 p)` — bruit sur réseau triangulaire, dans `[-1, 1]`.
  * - `lowPolyBump(vec3 posLocal, vec3 normal, float cellM, float amplitudeM)` —
  *   décalage le long de `normal`, à partir d'une position et d'une normale
@@ -121,7 +125,11 @@ export const LOW_POLY_GRAIN_DEFAULTS = {
  */
 
 export const LOW_POLY_GRAIN_GLSL = `
+uniform vec2 uGroundOrigin;
+
+// Le noeud est replié : loin de l'origine, fract() n'a plus de décimales.
 float lowPolyHash(vec2 p) {
+  p = mod(p, 256.0);
   p = fract(p * vec2(123.34, 456.21));
   p += dot(p, p + 45.32);
   return fract(p.x * p.y);
@@ -160,6 +168,7 @@ float lowPolyNoise(vec2 p) {
 // sol, zy sur une paroi orientée est-ouest, xy sur une paroi orientée nord-sud.
 float lowPolyBump(vec3 posLocal, vec3 normal, float cellM, float amplitudeM) {
   if (cellM <= 0.0 || amplitudeM <= 0.0) return 0.0;
+  posLocal.xz += uGroundOrigin;
   vec3 axis = abs(normal);
   vec2 uv = axis.y >= max(axis.x, axis.z)
     ? posLocal.xz

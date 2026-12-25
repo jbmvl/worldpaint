@@ -1,7 +1,7 @@
 /* Les protections suivent le danger de chaque rive, même sur une petite route. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { guardrailStyleFor, pathTurn } from '../src/layers/furniturePlacement.js';
+import { guardrailStyleFor, overhangDecides, pathTurn } from '../src/layers/furniturePlacement.js';
 import { buildParapets, buildRoadsideRelief, measureRoom } from '../src/layers/furniture/roadsideRelief.js';
 import { createProfileBuffer } from '../src/layers/ribbonGeometry.js';
 import { furnitureSpecsFor } from '../src/layers/furnitureKit.js';
@@ -143,4 +143,17 @@ test('la géométrie et les poteaux suivent le matériau choisi à chaque endroi
     assert.ok(b.context.placements.length > 0);
     assert.ok(b.context.placements.every(p => p.kind === (bois ? 'fencePostWood' : 'guardrailPost')));
   }
+});
+
+test('le sol des rives n’est lu que là où son surplomb décide du parapet', () => {
+  for (const profile of ['express', 'major', 'minor', 'lane', 'track', 'cycleway']) {
+    for (const climate of [null, 'alpine']) for (const slope of [0, .13, .14, .5, 1.2]) for (const curvature of [0, .008, .02]) {
+      const row = { profile, climate, slope, curvature, grade: 0 };
+      const varies = [0, curvature].some((bend) =>
+        new Set([-1, 0, .5, 1, 3].map((drop) => guardrailStyleFor({ ...row, curvature: bend, drop }))).size > 1);
+      assert.equal(overhangDecides(row), varies, JSON.stringify(row));
+    }
+  }
+  assert.equal(overhangDecides({ profile: 'major', slope: 0, curvature: .02, grade: 0 }), false, 'la courbe suffit');
+  assert.equal(overhangDecides({ profile: 'path', slope: 1.2, curvature: 0, grade: 2 }), false, 'paroi : jamais de rambarde');
 });

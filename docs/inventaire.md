@@ -1313,6 +1313,11 @@ s'éteignent dès qu'il pleut.
 
 ---
 
+La lune est celle de la date et du lieu : position et phase sont calculées
+(`moonDirection`, dans `environment/shadowFrame.js`), sans rien télécharger. Elle
+peut donc être un croissant, ou ne pas être levée du tout. En nuit américaine,
+c'est elle qui éclaire quand elle est assez haute.
+
 Le ciel nocturne porte des étoiles filantes fines et brèves, des satellites
 ponctuels à lumière constante et des avions lents à feux rouge/vert et doubles
 éclats blancs. `environment/nightTraffic.js` calcule leurs trajectoires sur la
@@ -1343,7 +1348,7 @@ la région, le repère ou la surface affichée du terrain ont changé, ou quand
 des tuiles nouvelles sont arrivées (`core/decorReach.js`). Chaque couche
 construit son détail sur au moins 800 m autour de ce point, et aucun plafond
 n'y retire rien en deçà ; la carte du sol est calée sur une grille de texels
-fixe. Une reconstruction redonne donc, à moins de 500 m de l'observateur, ce
+fixe dans le monde. Une reconstruction redonne donc, à moins de 500 m de l'observateur, ce
 qui y était déjà peint. Le banc `placeLab.walk()` le mesure.
 
 En ville, le détail se resserre. Avant chaque reconstruction, les murs bâtis

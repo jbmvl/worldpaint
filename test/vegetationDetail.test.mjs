@@ -16,10 +16,11 @@ test('le détail lointain réduit les facettes sans déplacer les sommets des lo
     assert.ok(medium.positions.length <= full.positions.length);
     assert.deepEqual(far.positions, treePrototype(variant, i, defaultTheme.trees.volume, 2).positions);
     for (const kit of [medium, far]) {
+      const normals = kit.toGeometry(THREE).attributes.normal.array;
       for (let j = 0; j < kit.positions.length; j += 3) {
         assert.ok(Math.abs(kit.positions[j]) <= .5 && Math.abs(kit.positions[j + 2]) <= .5);
         assert.ok(kit.positions[j + 1] >= 0 && kit.positions[j + 1] <= 1);
-        assert.ok(Math.hypot(...kit.normals.slice(j, j + 3)) > .99);
+        assert.ok(Math.hypot(...normals.slice(j, j + 3)) > .99);
       }
     }
     if (!['conifer', 'fern', 'marram', 'palm'].includes(variant.kind)) {
@@ -55,12 +56,12 @@ test('un aller-retour ne transfère ni matrices ni couleurs et restitue le volum
   const sphere = mesh.boundingSphere;
   layer.update(1500, 0, { force: true });
   assert.equal(mesh.userData.treeDetail, 2);
-  assert.equal(mesh.geometry, layer.detailPrototypes[2][0]);
+  assert.equal(mesh.geometry, layer.prototype(0, 2));
   assert.equal(mesh.instanceMatrix, matrix);
   assert.equal(mesh.instanceColor, color);
   assert.equal(mesh.boundingSphere, sphere);
   layer.update(0, 0, { force: true });
-  assert.equal(mesh.geometry, layer.prototypes[0]);
+  assert.equal(mesh.geometry, layer.prototype(0));
   layer.dispose();
 });
 
@@ -82,7 +83,34 @@ test('un bloc dont une plante reste proche garde son volume complet', () => {
 
 test('la destruction libère chacun des prototypes une seule fois', () => {
   const layer = new VegetationLayer({ THREE, scene: new THREE.Scene(), bubble: { frame: {} } });
-  const counts = layer.detailPrototypes.flat().map(g => { const c = { count: 0 }; g.addEventListener('dispose', () => c.count++); return c; });
+  const counts = [0, 1, 2].flatMap(detail => [layer.prototype(0, detail), layer.prototype(5, detail)]).map(g => { const c = { count: 0 }; g.addEventListener('dispose', () => c.count++); return c; });
   layer.dispose(); layer.dispose();
   assert.ok(counts.every(c => c.count === 1));
+});
+
+test('un bois semé avant l’arrivée de ses données finit comme semé d’un coup', () => {
+  /** Le bois est plein là où la donnée est arrivée, clairsemé ailleurs. */
+  const sow = (steps) => {
+    const layer = new VegetationLayer({ THREE, scene: new THREE.Scene(), bubble: { frame: testFrame, surfaceElevationAtLocal: () => 0 } });
+    let descriptions;
+    for (const { own, around } of steps) {
+      const tile = { key: 't', x: Math.floor(testFrame.origin.x), y: Math.floor(testFrame.origin.y) };
+      layer._knowledgeOf = ({ x, y }) => (x === tile.x && y === tile.y ? own : around);
+      layer.groundClass = { woodAt: (x, z) => {
+        const { origin, scale } = testFrame;
+        const inside = Math.floor(origin.x + x / scale) === tile.x && Math.floor(origin.y + z / scale) === tile.y;
+        return (inside ? own : around) >= 1 || Math.floor((x + z) / 30) % 3 === 0 ? 1 : 0;
+      }, coverAt: () => null };
+      layer._build(tile);
+      descriptions = layer._descriptions.get('t')?.map(({ x, z, height, variant }) => [x, z, height, variant].join(' ')).sort().join('\n');
+    }
+    layer.dispose();
+    return descriptions;
+  };
+  const complete = { own: 1, around: 1 };
+  const expected = sow([complete]);
+  assert.ok(expected.split('\n').length > 100);
+  assert.equal(sow([{ own: 0.4, around: 0.4 }]), undefined, 'un semis aveugle ne se retient pas');
+  assert.ok(expected === sow([{ own: 0.4, around: 0.4 }, complete]));
+  assert.ok(expected === sow([{ own: 1, around: 0.4 }, complete]), 'une voisine aveugle suffit');
 });

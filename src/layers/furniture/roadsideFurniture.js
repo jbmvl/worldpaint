@@ -28,7 +28,7 @@ import {
   signKindFor,
   streetLampKindFor,
   crossSlope,
-  contiguousRuns,
+  overhangDecides,
   profileTakesGuardrail,
   runsByValue,
 } from '../furniturePlacement.js';
@@ -131,75 +131,97 @@ export function* buildRoadsideSteps(layer, context, roadSegments, builtUp) {
 
   for (const segment of roadSegments) {
     yield;
-    const { path, platform, edges, probeSpan } = segment;
-    const rows = path.length;
-    if (rows < 4) continue;
-
-    const rowsInfo = [];
-    const frames = segment.frames ?? pathFrames(path);
-    for (let r = 0; r < rows; r++) {
-      if (r % 64 === 0) yield;
-      const { slope, uphill } = crossSlope(edges[r * 2], edges[r * 2 + 1], probeSpan);
-      // Terrain de part et d'autre, à quatre mètres au-delà de la rive : c'est
-      // lui qui dit jusqu'où monte le mur amont et jusqu'où descend l'aval.
-      const uphillGround = uphill > 0 ? edges[r * 2] : edges[r * 2 + 1];
-      const turn = pathTurn(path, r);
-      const offset = uphill * probeSpan / 2;
-      const dx = frames[r * 4 + 2] * offset, dz = frames[r * 4 + 3] * offset;
-      const highSupport = context.sampleElevation(path[r].x + dx, path[r].z + dz);
-      const lowSupport = context.sampleElevation(path[r].x - dx, path[r].z - dz);
-      const followsEarth = Math.abs(platform[r] - (segment.terrainPlatform?.[r] ?? platform[r])) < .001;
-      rowsInfo.push({
-        r,
-        terrainFill: followsEarth && (segment.terrainSupport?.[r] || (segment.crossingBase && Math.abs((segment.terrainPlatform?.[r] ?? platform[r]) - segment.crossingBase[r]) > 0.001)),
-        x: path[r].x,
-        z: path[r].z,
-        distance: path[r].distance,
-        rural: !pointInAreas(builtUp, path[r].x, path[r].z),
-        slope,
-        uphill,
-        // Courbure locale : c'est elle, autant que la pente, qui décide d'un
-        // parapet. Une glissière protège d'une sortie de route, et on sort de
-        // la route dans les virages. Le signe donne le côté extérieur, où se
-        // posent les balises.
-        curvature: Math.abs(turn),
-        // Pente en long, sur la ligne qui précède.
-        grade: r ? (platform[r] - platform[r - 1]) / Math.max(1e-3, path[r].distance - path[r - 1].distance) : 0,
-        turn: Math.sign(turn),
-        // Surplomb de la rive aval : c'est lui qui appelle le mur et la glissière.
-        drop: platform[r] - lowSupport,
-        // Surplomb de la rive **amont**. Négatif sur un versant — le terrain
-        // y domine la route —, positif quand la plate-forme est au-dessus du
-        // sol des deux côtés : ce n'est plus une route de versant, c'est un
-        // remblai en pleine terre.
-        perch: platform[r] - highSupport,
-        // Hauteur du terrain au-dessus de la plate-forme, côté amont : la
-        // tranchée que le déblai a creusée, et que le mur doit habiller.
-        rise: uphillGround - platform[r],
-        // Ouvrage d'art (`roadWorks.js`) : la plate-forme n'y est plus posée
-        // sur le terrain.
-        work: segment.works?.[r] || segment.supports?.[r] || 0,
-      });
-    }
-
-    // Une ligne d'ouvrage ne porte aucun mobilier de bord de route : ni
-    // falaise de déblai (on n'entaille pas la colline au-dessus d'un
-    // tunnel), ni mur de soutènement (il n'y a pas de terrain à retenir
-    // sous un tablier), ni haie, ni poteau, ni alignement d'arbres à
-    // cinquante mètres du sol. Le pont a ses propres garde-corps, posés par
-    // `bridgeLayer` avec son tablier.
-    const inReach = (row) =>
-      !row.work && Math.hypot(row.x - here.x, row.z - here.z) <= reachedRadius(FURNITURE_RADIUS_M, layer.bubble);
-    for (const near of contiguousRuns(rowsInfo, inReach, 4)) {
+    // Une chaîne traverse la bulle de part en part : ses lignes ne se lisent
+    // (dévers, sol des deux rives, emprises) que là où il y a de quoi poser.
+    const spans = reachedSpans(segment, here, reachedRadius(FURNITURE_RADIUS_M, layer.bubble));
+    if (!spans.length) continue;
+    const frames = segment.frames ?? pathFrames(segment.path);
+    for (const [first, end] of spans) {
+      const near = [];
+      for (let r = first; r < end; r++) {
+        if ((r - first) % 64 === 0) yield;
+        near.push(roadsideRow(layer, context, segment, frames, r, builtUp));
+      }
       yield;
       measureRoom(layer, segment, near);
       boundOverhang(context, segment, near);
       buildRoadsideRelief(layer, context, segment, near);
-      buildRoadsideContext(layer, context, segment, near, builtUp);
+      buildRoadsideContext(layer, context, segment, near);
     }
   }
 
   layer.counts.points = layer._countPlacements(placements);
+}
+
+/** Suites de lignes trop courtes pour porter du mobilier. */
+const ROADSIDE_MIN_ROWS = 4;
+
+/**
+ * Plages `[première, fin[` des lignes d'une chaussée à portée de l'observateur.
+ *
+ * Une ligne d'ouvrage ne porte aucun mobilier de bord de route : ni falaise de
+ * déblai (on n'entaille pas la colline au-dessus d'un tunnel), ni mur de
+ * soutènement (il n'y a pas de terrain à retenir sous un tablier), ni haie, ni
+ * poteau, ni alignement d'arbres à cinquante mètres du sol. Le pont a ses
+ * propres garde-corps, posés par `bridgeLayer` avec son tablier.
+ */
+function reachedSpans({ path, works, supports }, here, radius) {
+  const spans = [];
+  let first = -1;
+  for (let r = 0; r <= path.length; r++) {
+    const kept = r < path.length && !works?.[r] && !supports?.[r]
+      && Math.hypot(path[r].x - here.x, path[r].z - here.z) <= radius;
+    if (kept && first < 0) first = r;
+    else if (!kept && first >= 0) {
+      if (r - first >= ROADSIDE_MIN_ROWS) spans.push([first, r]);
+      first = -1;
+    }
+  }
+  return spans;
+}
+
+/** Ce que le bord de route lit à la ligne `r` d'une chaussée. */
+function roadsideRow(layer, context, segment, frames, r, builtUp) {
+  const { path, platform, edges, probeSpan, profile } = segment;
+  const { x, z, distance } = path[r];
+  const { slope, uphill } = crossSlope(edges[r * 2], edges[r * 2 + 1], probeSpan);
+  const uphillGround = uphill > 0 ? edges[r * 2] : edges[r * 2 + 1];
+  const turn = pathTurn(path, r);
+  const terrain = segment.terrainPlatform?.[r] ?? platform[r];
+  const followsEarth = Math.abs(platform[r] - terrain) < .001;
+  const row = {
+    r,
+    terrainFill: followsEarth && (segment.terrainSupport?.[r] || (segment.crossingBase && Math.abs(terrain - segment.crossingBase[r]) > 0.001)),
+    x,
+    z,
+    distance,
+    rural: !pointInAreas(builtUp, x, z),
+    slope,
+    uphill,
+    // Courbure locale : c'est elle, autant que la pente, qui décide d'un
+    // parapet. Une glissière protège d'une sortie de route, et on sort de
+    // la route dans les virages. Le signe donne le côté extérieur, où se
+    // posent les balises.
+    curvature: Math.abs(turn),
+    // Pente en long, sur la ligne qui précède.
+    grade: r ? (platform[r] - platform[r - 1]) / Math.max(1e-3, distance - path[r - 1].distance) : 0,
+    turn: Math.sign(turn),
+    // Surplombs de la rive aval et de la rive **amont**, absents là où aucun
+    // parapet n'en dépend. Le second est négatif sur un versant (le terrain y
+    // domine la route), positif sur un remblai en pleine terre.
+    drop: undefined,
+    perch: undefined,
+    // Hauteur du terrain au-dessus de la plate-forme, côté amont : la
+    // tranchée que le déblai a creusée, et que le mur doit habiller.
+    rise: uphillGround - platform[r],
+  };
+  if (overhangDecides({ profile, slope, curvature: row.curvature, grade: row.grade, climate: layer.climate })) {
+    const offset = uphill * probeSpan / 2;
+    const dx = frames[r * 4 + 2] * offset, dz = frames[r * 4 + 3] * offset;
+    row.perch = platform[r] - context.sampleElevation(x + dx, z + dz);
+    row.drop = platform[r] - context.sampleElevation(x - dx, z - dz);
+  }
+  return row;
 }
 
 /**
@@ -214,7 +236,7 @@ export function* buildRoadsideSteps(layer, context, roadSegments, builtUp) {
  * comptent depuis le nœud d'ancrage, pas depuis le début de la portion —, donc
  * traverser une limite d'agglomération ne décale rien.
  */
-export function buildRoadsideContext(layer, context, segment, rowsInfo, builtUp) {
+export function buildRoadsideContext(layer, context, segment, rowsInfo) {
   const { buffers, placements, sampleElevation, here } = context;
   const { platform, halfWidth, profile, startDistance, anchor } = segment;
   // Le côté de la haie et de la ligne téléphonique se tire au nœud
@@ -225,7 +247,7 @@ export function buildRoadsideContext(layer, context, segment, rowsInfo, builtUp)
   // Matérialisé plutôt que parcouru au fil de l'eau : `isSettlementEdge`
   // (plus bas) a besoin de connaître la portion **précédente** — voir sa
   // raison d'être au-dessus de `SIGN_PLACE_NAME_MIN_GAP_M`.
-  const runs = runsByValue(rowsInfo, (row) => pointInAreas(builtUp, row.x, row.z), 8);
+  const runs = runsByValue(rowsInfo, (row) => !row.rural, 8);
 
   for (let r = 0; r < runs.length; r++) {
     const run = runs[r];

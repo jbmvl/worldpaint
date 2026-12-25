@@ -1,7 +1,8 @@
-import { collectBridgeRails, collectCrossingRails } from './layers/transportCrossings.js';
+import { collectCrossingRails } from './layers/transportCrossings.js';
 import { GenerationGate } from './core/generationGate.js';
-import { GenerationBudget } from './core/generationBudget.js';
+import { GenerationBudget, pauseBetweenTasks } from './core/generationBudget.js';
 import { DECOR_STEP_M, DETAIL_WALL_BUDGET_M, REACH_MARGIN, REACH_MARGIN_M, budgetedRadius, reachedRadius } from './core/decorReach.js';
+import { KeptRead } from './core/keptRead.js';
 import { GenerationMetrics } from './inspect/generationMetrics.js';
 /*
  * worldComposer — l'orchestrateur du décor. Toutes les couches dépendent les
@@ -106,11 +107,12 @@ import { TrainLayer } from './layers/trainLayer.js';
 import { VectorTileSource, coveringTiles, VECTOR_ZOOM } from './core/vectorTileSource.js';
 import { lngLatToTile, tileSizeMeters } from './core/tileMath.js';
 import { landscapeAt } from './core/landscape.js';
-import { regionById, regionWithWord } from './core/region.js';
+import { regionAt, regionById, regionWithWord } from './core/region.js';
 import { planFaunaCrossing } from './layers/faunaCrossing.js';
 import { planCheer } from './layers/spectatorPlacement.js';
 import { defaultTheme } from './themes/default.js';
 import { hash32 } from './core/groundSeed.js';
+import { ShaderWarmup } from './materials/shaderWarmup.js';
 
 /** Part de bois sous l'observateur (min, max) qui le fait entrer en forêt. */
 const CANOPY_INSIDE_WOOD = [0.3, 0.7];
@@ -284,6 +286,10 @@ export class WorldComposer {
     // publiés par les chaussées, dont la plate-forme porte déjà les travées.
     this.bridges = new BridgeLayer({ THREE, scene, bubble, theme });
     this.waterSteps = new WaterSteps({ THREE, scene, theme });
+    // Ce que les relèves relisent à l'identique tant que ni les tuiles ni le MNT n'ont changé.
+    this._keptSettlement = new KeptRead();
+    this._keptRoofs = new KeptRead();
+    this._keptWater = new KeptRead();
 
     // La voie ferrée ne lit que les tuiles, comme l'eau, et ne dépend
     // d'aucune autre couche — voir `railwayLayer.js`.
@@ -397,6 +403,38 @@ export class WorldComposer {
       [this.bridges,'rebuild','ponts'], [this.railways,'rebuild','rails'],
       [this.streets,'rebuild','rues'], [this.gardens,'rebuild','jardins'],
     ]) this.metrics.watch(object,method,label);
+  }
+
+  /**
+   * Ce que tout lieu montre dès sa première image, dit avant d'être bâti : de
+   * quoi occuper le GPU jusqu'aux premiers maillages, le plus lourd d'abord.
+   * @returns {import('./materials/shaderWarmup.js').ShaderSample[]}
+   */
+  shaderSamples() {
+    const { vegetation, buildings, roadMaterials } = this;
+    return [
+      { material: this.bubble.materials.material },
+      { material: vegetation.material, instanced: true, depthMaterial: vegetation.depthMaterial },
+      { material: buildings.material, shadow: true },
+      { material: roadMaterials.byProfile.major },
+      { material: roadMaterials.byProfile.path },
+      { material: roadMaterials.markings },
+    ];
+  }
+
+  /** Lance la compilation des shaders — voir `World.warmShaders`. */
+  warmShaders(renderer, camera, { hidden = false } = {}) {
+    if (this.disposed) return;
+    const first = !this._warmup;
+    this._warmup ??= new ShaderWarmup(this.THREE);
+    const extra = first ? this._warmup.carriers(this.shaderSamples()) : [];
+    this._warmup.start({ renderer, scene: this._scene, camera, extra, hidden });
+  }
+
+  /** Voir `World.shadersReady`. */
+  async shadersReady(renderer, camera) {
+    this.warmShaders(renderer, camera);
+    await this._warmup?.ready(renderer);
   }
 
   /** Repère local de la bulle, ou `null` avant le premier centrage. */
@@ -538,10 +576,12 @@ export class WorldComposer {
    */
   async mountAt(lng, lat, { budgetMs = MOUNT_BUDGET_MS } = {}) {
     if (this._refreshTask) await this._refreshTask;
+    const pause = pauseBetweenTasks;
+    this._prefetchTiles(lng, lat);
     // Les tuiles attendent le déblai, qui les remaillerait de toute façon.
-    await this._center(lng, lat, { meshes: false, budgetMs });
-    const built = await this.refresh(lng, lat, { force: true, budgetMs });
-    const budget = new GenerationBudget({ milliseconds: budgetMs, gate: this.generation });
+    await this._center(lng, lat, { meshes: false, budgetMs, pause });
+    const built = await this.refresh(lng, lat, { force: true, budgetMs, pause });
+    const budget = new GenerationBudget({ milliseconds: budgetMs, gate: this.generation, pause });
     while (!this.disposed && this.bubble.processRebuildQueue(budgetMs)) await budget.checkpoint();
     while (!this.disposed && this.vegetation.pending) {
       await budget.checkpoint();
@@ -549,6 +589,16 @@ export class WorldComposer {
     }
     this._syncFar();
     return built;
+  }
+
+  /**
+   * Demande les tuiles vectorielles pendant que le relief se charge : `_refresh`
+   * les retrouve en vol ou en cache. Rien hors des régions couvertes, comme lui.
+   */
+  _prefetchTiles(lng, lat) {
+    if (this.disposed || this.generation?.paused || !this.vectorTiles) return;
+    if (!this.regionOverride && !regionAt(lng, lat)) return;
+    for (const t of this._wantedTiles(lng, lat)) this.vectorTiles.load(t.x, t.y);
   }
 
   /** Le relief lointain n'accompagne que la bulle entière : une portée le retire de l'image. */
@@ -631,13 +681,13 @@ export class WorldComposer {
     return task;
   }
 
-  async _refresh(lng, lat, { force = false, budgetMs } = {}) {
+  async _refresh(lng, lat, { force = false, budgetMs, pause } = {}) {
     await this.generation?.wait();
     if (this.disposed) return false;
     if (this._reachChanged && !this.disposed) {
       this._reachChanged = false;
       // Les tuiles gagnées attendent le déblai, qui les remaillerait de toute façon.
-      await this._center(lng, lat, { meshes: false, budgetMs });
+      await this._center(lng, lat, { meshes: false, budgetMs, pause });
     }
     while (this._centerTask) await this._centerTask;
     if (this.disposed || this._refreshing || this._superseded || !this.vectorTiles || !this.bubble.frame) return false;
@@ -707,7 +757,8 @@ export class WorldComposer {
       const cover = splitEntityView(this.vectorTiles, wanted, CLASS_SOURCE_LAYERS);
       const budgetOptions = {
         gate: this.generation,
-        ...(budgetMs ? { milliseconds: budgetMs } : {}),
+        ...(budgetMs ? { milliseconds: budgetMs } : { followImage: force }),
+        ...(pause ? { pause } : {}),
         onPause: ms => this.metrics?.record('attenteGeneration', ms),
       };
       const budget = new GenerationBudget(budgetOptions);
@@ -735,6 +786,8 @@ export class WorldComposer {
               this.metrics.record(`${label}Etape`, ms);
             }
             if (result.done) return true;
+            // Une étape confiée à un worker : le fil principal est libre jusqu'à sa réponse.
+            if (result.value instanceof Promise) { await result.value; budget.resume(); }
           }
         } finally {
           steps.return?.();
@@ -754,7 +807,9 @@ export class WorldComposer {
       //    piétonnes jetées, voies redondantes absorbées). Lu une seule fois
       //    ici, puis passé à la voirie et au mobilier, qui posaient la même
       //    question chacun de leur côté.
-      const { builtUp, builtUpClasses, places, greens, urban, roadUrban } = readSettlement(this.vectorTiles, wanted, this.bubble.frame);
+      const settled = KeptRead.inputs(this.vectorTiles, wanted, frame);
+      const { builtUp, builtUpClasses, places, greens, urban, roadUrban } = this._keptSettlement.recall(settled) ??
+        this._keptSettlement.keep(settled, readSettlement(this.vectorTiles, wanted, frame));
       // Et « sommes-nous au bord de la mer ? » : la mouette y remplace tout autre oiseau.
       this.life.setSeaDistance(seaDistanceAt(this.vectorTiles, wanted, this.bubble.frame, here));
       this.metrics?.record('preparationLieu', performance.now() - placeStart);
@@ -763,26 +818,34 @@ export class WorldComposer {
 
       // 0 bis. Toits que le MNT a pris pour du relief — avant l'eau, qui lit
       //    le relief corrigé.
-      const roofCut = new RoofCut({
-        frame,
-        elevationAt: (x, z) => this.bubble._sample(frame.origin.x + x / frame.scale, frame.origin.y + z / frame.scale, NaN),
-      });
-      if (!await rebuild(roofCut, 'toits', this.vectorTiles, near)) return false;
-      this.bubble.setRoofCut?.(roofCut.count ? roofCut : null);
+      const elevation = this.bubble.elevation;
+      const demElevationAt = (x, z) => this.bubble._sample(frame.origin.x + x / frame.scale, frame.origin.y + z / frame.scale, NaN);
+      const roofed = KeptRead.inputs(this.vectorTiles, near, frame, elevation, elevation?.revision);
+      if (!this._keptRoofs.recall(roofed)) {
+        const roofCut = new RoofCut({ frame, elevationAt: demElevationAt });
+        if (!await rebuild(roofCut, 'toits', this.vectorTiles, near)) return false;
+        this.bubble.setRoofCut?.(roofCut.count ? roofCut : null);
+        this._keptRoofs.keep(roofed, roofCut);
+      }
 
       // Les cotes d’eau précèdent les routes et tout ce qui prend appui au sol.
       const waterStart = performance.now();
-      const waterRelief = new WaterRelief({
-        source: this.vectorTiles, tiles: wanted, frame,
-        waterways: this.theme.water.waterways,
-        benchM: this.bubble.cutBenchM,
-        elevationAt: (x, z) => this.bubble._sample(
-          frame.origin.x + x / frame.scale, frame.origin.y + z / frame.scale, NaN),
-      });
-      this.bubble.setWaterRelief(waterRelief.count ? waterRelief : null);
-      // Les bords de lac qui tombent : barrages et cascades, sur la cote qui vient d'être publiée.
       const steps = this.waterSteps;
-      const lips = steps && waterRelief.lakes.length ? findWaterLips(waterRelief, readLipHints(this.vectorTiles, wanted, frame)) : [];
+      const watered = KeptRead.inputs(this.vectorTiles, wanted, frame, elevation, elevation?.revision, this.theme, this.bubble.cutBenchM);
+      let water = this._keptWater.recall(watered);
+      if (!water) {
+        const relief = new WaterRelief({
+          source: this.vectorTiles, tiles: wanted, frame,
+          waterways: this.theme.water.waterways,
+          benchM: this.bubble.cutBenchM,
+          elevationAt: demElevationAt,
+        });
+        this.bubble.setWaterRelief(relief.count ? relief : null);
+        // Les bords de lac qui tombent : barrages et cascades, sur la cote qui vient d'être publiée.
+        const lips = steps && relief.lakes.length ? findWaterLips(relief, readLipHints(this.vectorTiles, wanted, frame)) : [];
+        water = this._keptWater.keep(watered, { relief, lips });
+      }
+      const { lips } = water;
       if (lips.length || steps?.lips.length) steps.rebuild(lips, {
         groundAt: (x, z) => this.bubble.surfaceElevationAtLocal(x, z, NaN) * this.bubble.verticalScale,
         verticalScale: this.bubble.verticalScale, frame,
@@ -796,9 +859,10 @@ export class WorldComposer {
         roadUrban,
         builtUp,
         elevationAt: (x, z) => this.bubble.surfaceElevationAtLocal(x, z, NaN),
-        demElevationAt: (x, z) => this.bubble._sample(frame.origin.x + x / frame.scale, frame.origin.y + z / frame.scale, NaN),
+        demElevationAt,
         roadTiles: near,
         roadRadius: reachedRadius(ROAD_RADIUS_M, this.bubble),
+        offload: true,
       })) return false;
       this.bubble.materials.syncGroundClass();
       const classArrived = !wasReady && this.groundClass.ready;
@@ -809,6 +873,7 @@ export class WorldComposer {
       //    Les profils ferroviaires naturels participent aux franchissements ;
       //    le terrain corrigé est publié avant toute pose du décor.
       const naturalElevation = (x, z) => this.bubble.naturalElevationAtLocal(x, z, 0) * this.bubble.verticalScale;
+      const crossing = collectCrossingRails(this.vectorTiles, near, frame, naturalElevation);
       if (!await rebuild(this.roads, 'routes', this.vectorTiles, near, here, {
         urban,
         roadUrban,
@@ -816,9 +881,9 @@ export class WorldComposer {
           const surface = this.groundClass.coverAt(x, z);
           return surface ? SURFACE_KINDS.indexOf(surface) + 1 : 0;
         },
-        waterAt: waterRelief.count ? (x, z) => waterRelief.sample(x, z, 0, WATER_PROBE).inWater : null,
-        railwaySegments: collectCrossingRails(this.vectorTiles, near, this.bubble.frame, naturalElevation),
-        railwayBridges: collectBridgeRails(this.vectorTiles, near, this.bubble.frame, naturalElevation),
+        waterAt: water.relief.count ? (x, z) => water.relief.sample(x, z, 0, WATER_PROBE).inWater : null,
+        railwaySegments: crossing.rails,
+        railwayBridges: crossing.bridges,
       })) return false;
 
       if (!await checkpoint()) return false;
@@ -834,7 +899,7 @@ export class WorldComposer {
       if (!await rebuild(this.bridges, 'ponts', this.roads.roadSegments, here, {
         earthworks: this.roads.earthworks, areas: this.roads.junctionAreas, roadIndex: this.roads.elevationIndex,
       })) return false;
-      this.bubble.materials.setTunnelMouths?.(this.bridges.tunnelMouths ?? []);
+      this.bubble.setTunnelMouths?.(this.bridges.tunnelMouths ?? []);
 
       if (!await checkpoint()) return false;
 
@@ -1287,6 +1352,7 @@ export class WorldComposer {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this._warmup?.dispose();
     this.generation?.dispose();
     this.life.dispose();
     this.fauna.dispose();

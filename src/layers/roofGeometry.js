@@ -67,7 +67,8 @@ export function orientedBox(ring) {
     }
 
     const area = (maxU - minU) * (maxV - minV);
-    if (!best || area < best.area) {
+    // Les côtés d'un rectangle sont à égalité : le premier du contour l'emporte, pas le bruit de calcul.
+    if (!best || area < best.area * (1 - 1e-6)) {
       best = { area, ux, uz, minU, maxU, minV, maxV };
     }
   }
@@ -80,7 +81,7 @@ export function orientedBox(ring) {
   const spanV = maxV - minV;
 
   // Le grand côté porte le faîtage.
-  const alongU = spanU >= spanV;
+  const alongU = spanU >= spanV - 1e-4;
   const angle = alongU ? Math.atan2(uz, ux) : Math.atan2(ux, -uz);
 
   return {

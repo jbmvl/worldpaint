@@ -59,7 +59,7 @@ const mod = (a, n) => ((a % n) + n) % n;
  */
 const WEAVES = {
   gores: (u) => Math.floor(u / 2) % 2,
-  bands: (u, v) => ([4, 5, 8, 9].includes(Math.floor(v)) || v >= 13 ? 1 : 0),
+  bands: (u, v) => ((v >= 4 && v < 6) || (v >= 8 && v < 10) || v >= 13 ? 1 : 0),
   spiral: (u, v) => (mod(u - v, 16) < 8 ? 0 : 1),
   zigzag: (u, v) => {
     const row = v - Math.abs(mod(u, 8) - 4);
@@ -88,32 +88,33 @@ function strut(k, from, to, thickness, color) {
 function envelope(k, { radius, height, colors, pattern }) {
   const weave = WEAVES[pattern] || WEAVES.gores;
   const slices = BALLOON_GORES * 2;
-  const rings = RINGS.map((t) =>
-    Array.from({ length: slices }, (_, s) => {
-      const a = (s / slices) * Math.PI * 2;
-      const r = balloonRadiusAt(t) * radius * (s % 2 === 0 ? SEAM_INSET : 1);
-      return [Math.cos(a) * r, t * height, Math.sin(a) * r];
-    })
-  );
+  const turns = Array.from({ length: slices }, (_, s) => {
+    const a = (s / slices) * Math.PI * 2;
+    return [Math.cos(a), Math.sin(a), s % 2 === 0 ? SEAM_INSET : 1];
+  });
+  const rings = RINGS.map((t) => {
+    const reach = balloonRadiusAt(t) * radius;
+    return turns.map(([cos, sin, inset]) => [cos * (reach * inset), t * height, sin * (reach * inset)]);
+  });
   const skirt = shade(colors[0], 0.55);
   const last = rings.length - 2;
+  // Jupe sombre à la bouche, calotte unie au sommet.
+  const paint = (band, s, u, v) => (band === 0 ? skirt : band >= last - 1 ? colors[0] : colors[weave(s + u, band + v)]);
 
   for (let band = 0; band <= last; band++) {
     const low = rings[band];
     const high = rings[band + 1];
     for (let s = 0; s < slices; s++) {
       const n = (s + 1) % slices;
-      // Jupe sombre à la bouche, calotte unie au sommet.
-      const paint = (u, v) => (band === 0 ? skirt : band >= last - 1 ? colors[0] : colors[weave(s + u, band + v)]);
       if (band === last) {
         k.tri(low[s], high[s], low[n], colors[0]);
       } else if (pattern === 'zigzag' && s % 8 < 4) {
         // La branche descendante du chevron coupe la facette dans l'autre sens.
-        k.tri(low[s], high[s], low[n], paint(1 / 3, 1 / 3));
-        k.tri(low[n], high[s], high[n], paint(2 / 3, 2 / 3));
+        k.tri(low[s], high[s], low[n], paint(band, s, 1 / 3, 1 / 3));
+        k.tri(low[n], high[s], high[n], paint(band, s, 2 / 3, 2 / 3));
       } else {
-        k.tri(low[s], high[s], high[n], paint(1 / 3, 2 / 3));
-        k.tri(low[s], high[n], low[n], paint(2 / 3, 1 / 3));
+        k.tri(low[s], high[s], high[n], paint(band, s, 1 / 3, 2 / 3));
+        k.tri(low[s], high[n], low[n], paint(band, s, 2 / 3, 1 / 3));
       }
     }
   }

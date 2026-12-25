@@ -3,7 +3,59 @@
  * vertical, la bande qui suit la pente, le quadrilatère quelconque. Partagé par
  * tout ce qui se bâtit en façades (`buildingLayer`, `gardenLayer`).
  */
-import { pushValues } from './facetBuffers.js';
+import { pushFacetPan, pushValues } from './facetBuffers.js';
+
+// Les quatre coins d'un pan, le temps de les verser (`pushFacetPan`).
+const CORNERS = new Float64Array(12);
+
+/** Pan vertical entre `a` et `b`, écrit déjà indexé dans un accumulateur à facettes. */
+function pushVerticalPan(buffer, a, b, bottomA, bottomB, topA, topB, nx, nz, low, high) {
+  CORNERS[0] = a.x; CORNERS[1] = bottomA; CORNERS[2] = a.y;
+  CORNERS[3] = b.x; CORNERS[4] = topB; CORNERS[5] = b.y;
+  CORNERS[6] = b.x; CORNERS[7] = bottomB; CORNERS[8] = b.y;
+  CORNERS[9] = a.x; CORNERS[10] = topA; CORNERS[11] = a.y;
+  pushFacetPan(buffer, CORNERS, nx, 0, nz, low, high);
+}
+
+/**
+ * Pousse un quadrilatère quelconque (les quatre coins peuvent porter chacun
+ * leur propre hauteur), normale déduite du sens de parcours — `pushPanel` ne
+ * sait faire que du vertical, ce qui ne couvre pas un pan penché comme un
+ * auvent.
+ *
+ * @param {{positions:number[], normals:number[], colors:number[]}} buffer
+ * @param {{x:number,y:number,z:number}} p0
+ * @param {{x:number,y:number,z:number}} p1
+ * @param {{x:number,y:number,z:number}} p2
+ * @param {{x:number,y:number,z:number}} p3
+ * @param {number[]} color
+ */
+export function pushFacetQuad(buffer, p0, p1, p2, p3, color) {
+  const ux = p1.x - p0.x, uy = p1.y - p0.y, uz = p1.z - p0.z;
+  const vx = p2.x - p0.x, vy = p2.y - p0.y, vz = p2.z - p0.z;
+  let nx = uy * vz - uz * vy;
+  let ny = uz * vx - ux * vz;
+  let nz = ux * vy - uy * vx;
+  const len = Math.hypot(nx, ny, nz) || 1;
+  nx /= len;
+  ny /= len;
+  nz /= len;
+  if (buffer.indices) {
+    CORNERS[0] = p2.x; CORNERS[1] = p2.y; CORNERS[2] = p2.z;
+    CORNERS[3] = p0.x; CORNERS[4] = p0.y; CORNERS[5] = p0.z;
+    CORNERS[6] = p1.x; CORNERS[7] = p1.y; CORNERS[8] = p1.z;
+    CORNERS[9] = p3.x; CORNERS[10] = p3.y; CORNERS[11] = p3.z;
+    pushFacetPan(buffer, CORNERS, nx, ny, nz, color, color);
+    return;
+  }
+  for (const [a, b, c] of [[p0, p1, p2], [p0, p2, p3]]) {
+    for (const p of [a, b, c]) {
+      buffer.positions.push(p.x, p.y, p.z);
+      buffer.normals.push(nx, ny, nz);
+      buffer.colors.push(color[0], color[1], color[2]);
+    }
+  }
+}
 
 // Les dix-huit valeurs d'un pan, versées d'un appel par attribut (`pushFrom`).
 const PANEL = new Float64Array(18);
@@ -52,6 +104,7 @@ function setPanelColors(low, high) {
  * @param {number[]} high Couleur du haut.
  */
 export function pushPanel(buffer, a, b, bottom, top, nx, nz, low, high) {
+  if (buffer.indices) return pushVerticalPan(buffer, a, b, bottom, bottom, top, top, nx, nz, low, high);
   pushValues(buffer.positions, setPanelPositions(a, b, bottom, bottom, top, top));
   pushValues(buffer.normals, setPanelNormals(nx, nz));
   pushValues(buffer.colors, setPanelColors(low, high));
@@ -63,39 +116,8 @@ export function pushPanel(buffer, a, b, bottom, top, nx, nz, low, high) {
  * mur, la normale ne change donc pas.
  */
 export function pushBand(buffer, a, b, bottomA, bottomB, topA, topB, nx, nz, color) {
+  if (buffer.indices) return pushVerticalPan(buffer, a, b, bottomA, bottomB, topA, topB, nx, nz, color, color);
   pushValues(buffer.positions, setPanelPositions(a, b, bottomA, bottomB, topA, topB));
   pushValues(buffer.normals, setPanelNormals(nx, nz));
   pushValues(buffer.colors, setPanelColors(color, color));
-}
-
-/**
- * Pousse un quadrilatère quelconque (les quatre coins peuvent porter chacun
- * leur propre hauteur), normale déduite du sens de parcours — `pushPanel` ne
- * sait faire que du vertical, ce qui ne couvre pas un pan penché comme un
- * auvent.
- *
- * @param {{positions:number[], normals:number[], colors:number[]}} buffer
- * @param {{x:number,y:number,z:number}} p0
- * @param {{x:number,y:number,z:number}} p1
- * @param {{x:number,y:number,z:number}} p2
- * @param {{x:number,y:number,z:number}} p3
- * @param {number[]} color
- */
-export function pushFacetQuad(buffer, p0, p1, p2, p3, color) {
-  const ux = p1.x - p0.x, uy = p1.y - p0.y, uz = p1.z - p0.z;
-  const vx = p2.x - p0.x, vy = p2.y - p0.y, vz = p2.z - p0.z;
-  let nx = uy * vz - uz * vy;
-  let ny = uz * vx - ux * vz;
-  let nz = ux * vy - uy * vx;
-  const len = Math.hypot(nx, ny, nz) || 1;
-  nx /= len;
-  ny /= len;
-  nz /= len;
-  for (const [a, b, c] of [[p0, p1, p2], [p0, p2, p3]]) {
-    for (const p of [a, b, c]) {
-      buffer.positions.push(p.x, p.y, p.z);
-      buffer.normals.push(nx, ny, nz);
-      buffer.colors.push(color[0], color[1], color[2]);
-    }
-  }
 }

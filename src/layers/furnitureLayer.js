@@ -68,7 +68,6 @@ import { ObstacleLights } from './obstacleLights.js';
 import { CemeteryGhosts } from './cemeteryGhosts.js';
 import {
   Kit,
-  FURNITURE_BUILDERS,
   createFurnitureGeometries,
   createFurnitureMaterial,
   createFurnitureRotorMaterial,
@@ -101,7 +100,6 @@ import {
   MARKET_CHALET_ITEMS,
   GROUND_GRAIN_ITEMS,
   WIND_SWAY_ITEMS,
-  ON_DEMAND_ITEMS,
   PLANTED_TREE,
 } from './furniture/catalog.js';
 import { buildRoadsideSteps } from './furniture/roadsideFurniture.js';
@@ -137,6 +135,10 @@ import {
 import { buildDomesticFauna } from './furniture/domesticFauna.js';
 import { buildGardenSnowmen } from './furniture/winterFurniture.js';
 import { buildFlamingoColonies, buildOpenPastureFaunaSteps } from './furniture/parcelFauna.js';
+import { drawVisibleBlocks, drawVisibleInstances, setBlocksInOrder, setInstanceBlocks } from './visibleBlocks.js';
+
+/** Pièces que le shader déplace (rotor, vent, grain du sol) : tirées entières, leur volume n'est pas celui de la géométrie. */
+const MOVING_ITEMS = new Set(['windTurbine', ...WIND_SWAY_ITEMS.keys(), ...GROUND_GRAIN_ITEMS]);
 
 /** Pierres posées au sol : elles portent la neige comme les houppes (`rockMaterial`). */
 const SNOW_CAPPED_ITEMS = new Set(['rockSmall', 'rockBoulder', 'rockOutcrop']);
@@ -227,42 +229,48 @@ export class FurnitureLayer {
     this.group.name = 'furniture';
     scene.add(this.group);
 
-    this.material = createFurnitureMaterial(THREE);
+    const groundOrigin = bubble?.materials?.groundOrigin;
+    this.material = createFurnitureMaterial(THREE, { groundOrigin });
     // L'effacement sur la ligne de mire passe par un `discard`, qui prive le GPU
     // (Apple surtout) de l'élimination des pixels cachés pour tout le maillage :
     // seuls les maillages proches de la ligne le portent (`updateSightline`).
     this.sightline = sightline;
     this.clearingMaterial = null;
-    this.foliageMaterial = createFurnitureMaterial(THREE, { foliage: true });
+    this.foliageMaterial = createFurnitureMaterial(THREE, { foliage: true, groundOrigin });
     // Haies et rangs de vigne portent la neige comme les houppes.
     const snow = bubble?.materials?.surfaceUniforms?.snow ?? null;
     installFoliageSnow(this.foliageMaterial, snow);
     // Les pierres portent une calotte sur leurs faces au ciel, sans la lumière du feuillage.
     this._snowLayer = snow ? snowLook(theme.terrain?.snow) : null;
-    this.rockMaterial = createFurnitureMaterial(THREE);
+    this.rockMaterial = createFurnitureMaterial(THREE, { groundOrigin });
     installFoliageSnow(this.rockMaterial, snow, false, this._snowLayer);
     this.rockClearingMaterial = null;
     this.foliageClearingMaterial = null;
     if (sightline) {
-      this.clearingMaterial = createFurnitureMaterial(THREE);
+      this.clearingMaterial = createFurnitureMaterial(THREE, { groundOrigin });
       this.clearingMaterial.name = 'furniture-sightline';
       installSightlineClearing(this.clearingMaterial, sightline);
-      // Compilé avec le décor, pas au premier passage de la caméra.
-      const warm = new THREE.Mesh(new THREE.BufferGeometry(), this.clearingMaterial);
-      warm.name = 'furniture-sightline-warmup';
-      warm.frustumCulled = false;
-      this.group.add(warm);
-      this._sightWarm = warm;
-      this.foliageClearingMaterial = createFurnitureMaterial(THREE, { foliage: true });
+      this.foliageClearingMaterial = createFurnitureMaterial(THREE, { foliage: true, groundOrigin });
       installSightlineClearing(this.foliageClearingMaterial, sightline);
       installFoliageSnow(this.foliageClearingMaterial, snow);
-      this._foliageWarm = new THREE.Mesh(warm.geometry, this.foliageClearingMaterial);
-      this._foliageWarm.name = 'furniture-foliage-sightline-warmup';
-      this._foliageWarm.frustumCulled = false;
-      this.group.add(this._foliageWarm);
-      this.rockClearingMaterial = createFurnitureMaterial(THREE);
+      this.rockClearingMaterial = createFurnitureMaterial(THREE, { groundOrigin });
       installSightlineClearing(this.rockClearingMaterial, sightline);
       installFoliageSnow(this.rockClearingMaterial, snow, false, this._snowLayer);
+      // Compilés avec le décor (`renderer.compile`), pas au premier passage de la caméra :
+      // porteurs jamais dessinés, faits comme les vrais (sommets, instances), dont dépend
+      // le programme. Dans leur groupe, `updateSightline` ne les rhabille pas.
+      const vertex = new THREE.BufferGeometry();
+      for (const name of ['position', 'normal', 'color']) vertex.setAttribute(name, new THREE.Float32BufferAttribute(3, 3));
+      this._sightWarm = new THREE.Group();
+      this._sightWarm.name = 'furniture-sightline-warmup';
+      this._sightWarm.visible = false;
+      this._sightWarm.add(
+        new THREE.Mesh(vertex, this.clearingMaterial),
+        new THREE.InstancedMesh(vertex, this.clearingMaterial, 1),
+        new THREE.Mesh(vertex, this.foliageClearingMaterial),
+        new THREE.InstancedMesh(vertex, this.rockClearingMaterial, 1),
+      );
+      this.group.add(this._sightWarm);
       this._sightSphere = new THREE.Sphere();
     }
     // Matériau à part pour la seule pièce qui tourne — voir son en-tête dans
@@ -287,13 +295,8 @@ export class FurnitureLayer {
     /** Placements publiés et ce que leur reconstruction a lu du lieu : de quoi y ajouter un point d'eau sans tout refaire. */
     this._placements = null;
     this._extraSite = null;
-    this.geometries = createFurnitureGeometries(
-      THREE,
-      theme.furniture.colors,
-      Object.keys(FURNITURE_BUILDERS).filter((name) => !ON_DEMAND_ITEMS.has(name)),
-      this._placeNameSign,
-      theme.furniture
-    );
+    /** Formes déjà fabriquées, chacune à sa première pose (`_geometry`). */
+    this.geometries = {};
     /** Nuancier dont les formes en pierre de `geometries` sont faites (`setRegion`). */
     this._stoneColors = theme.furniture.colors;
 
@@ -461,17 +464,24 @@ export class FurnitureLayer {
     this.specs = furnitureSpecsFor(colors);
     if (colors === this._stoneColors || this.disposed) return;
     this._stoneColors = colors;
-    const stoned = createFurnitureGeometries(
-      this.THREE,
-      colors,
-      stoneFurnitureItems(this.theme.furniture.colors)
-    );
-    for (const [item, geometry] of Object.entries(stoned)) {
-      this.geometries[item]?.dispose();
-      this.geometries[item] = this._snowCapped(item, geometry);
+    // Le nuancier du pays ne change que les tons de pierre : les autres formes restent.
+    for (const item of stoneFurnitureItems(this.theme.furniture.colors, Object.keys(this.geometries))) {
+      this.geometries[item].dispose();
+      delete this.geometries[item];
       const mesh = this.instanced.get(item);
-      if (mesh) mesh.geometry = geometry;
+      if (mesh) mesh.geometry = this._geometry(item);
     }
+  }
+
+  /** La géométrie d'une forme, dans la pierre du pays : fabriquée à sa première pose. */
+  _geometry(item) {
+    return (this.geometries[item] ??= this._snowCapped(item, createFurnitureGeometries(
+      this.THREE,
+      this._stoneColors,
+      [item],
+      this._placeNameSign,
+      this.theme.furniture
+    )[item]));
   }
 
   /**
@@ -1180,6 +1190,7 @@ export class FurnitureLayer {
   *_applyLinearSteps(kind, buffer) {
     const { THREE } = this;
     const geometry = yield* coloredProfileGeometrySteps(THREE, buffer, { flat: FLAT_SHADED_LINEAR_KINDS.has(kind), packed: true });
+    if (geometry) setBlocksInOrder(geometry);
     const existing = this.linear.get(kind);
 
     if (!geometry) {
@@ -1198,6 +1209,7 @@ export class FurnitureLayer {
     }
 
     const mesh = new THREE.Mesh(geometry, FOLIAGE_LINEAR_KINDS.has(kind) ? this.foliageMaterial : this.material);
+    drawVisibleBlocks(THREE, mesh);
     mesh.name = `furniture-${kind}`;
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
@@ -1241,12 +1253,12 @@ export class FurnitureLayer {
             : SNOW_CAPPED_ITEMS.has(item)
               ? this.rockMaterial
               : this.material;
-      this.geometries[item] ??= this._snowCapped(item, createFurnitureGeometries(THREE, this.theme.furniture.colors, [item])[item]);
-      mesh = new THREE.InstancedMesh(this.geometries[item], material, capacity);
+      mesh = new THREE.InstancedMesh(this._geometry(item), material, capacity);
       mesh.name = `furniture-${item}`;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       // La géométrie est partagée entre toutes les instances ; la sphère
       // englobante de l'ensemble se recalcule après écriture des matrices.
+      if (!MOVING_ITEMS.has(item)) drawVisibleInstances(THREE, mesh);
       this.group.add(mesh);
       this.instanced.set(item, mesh);
     }
@@ -1268,6 +1280,8 @@ export class FurnitureLayer {
     mesh.count = list.length;
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
+    // Seule la neige soulève une pièce : l'épaisseur de sa couche, au plus.
+    if (!MOVING_ITEMS.has(item)) setInstanceBlocks(mesh, { reach: this._snowLayer?.layerM ?? 0 });
     // Le verre allumé ne naît qu'à la première nuit : de jour, son programme se compilerait pour rien.
     if (this.lampGlassGeometries[item] && (this.lampGlassMeshes.has(item) || this.lampGlassMaterial.opacity > 0)) this._applyLampGlass(item, mesh);
   }
@@ -1324,6 +1338,8 @@ export class FurnitureLayer {
       // profondeur doit passer par-dessus la scène, jamais l'inverse.
       this.glowMesh.renderOrder = 8;
       this.glowMesh.frustumCulled = false;
+      // Éteint, il ne demande pas son programme : la nuit le montre (`setNight`).
+      this.glowMesh.visible = this.lampGlassMaterial.opacity > 0.01;
       this.group.add(this.glowMesh);
     }
 
@@ -1368,6 +1384,8 @@ export class FurnitureLayer {
       // Après la chaussée, avant les halos : la nappe se pose sur le sol, le
       // halo par-dessus tout.
       this.poolMesh.renderOrder = 7;
+      // Éteint, il ne demande pas son programme : la nuit le montre (`setNight`).
+      this.poolMesh.visible = this.lampGlassMaterial.opacity > 0.01;
       this.group.add(this.poolMesh);
     }
 
@@ -1724,7 +1742,6 @@ export class FurnitureLayer {
     this.foliageClearingMaterial?.dispose();
     this.rockMaterial.dispose();
     this.rockClearingMaterial?.dispose();
-    this._sightWarm?.geometry.dispose();
     this.rotorMaterial.dispose();
     this.greenhouseMaterial.dispose();
     this._turbines = [];

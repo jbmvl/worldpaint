@@ -98,43 +98,59 @@ const ROOM_RAY_STEP_M = 0.5;
  */
 export function measureRoom(layer, segment, rows) {
   const frames = segment.frames ?? pathFrames(segment.path);
-  const areas = layer._areas;
-  const own = (other) => other === segment;
-  // L'axe d'une branche court jusqu'au nœud, sous la dalle : ce bout-là n'est
-  // pas un ruban mais la dalle, déjà comptée comme aire.
-  const underSlab = (other, r) => (other.junction?.[r] ?? -1) >= 0 && (other.junction?.[r + 1] ?? -1) >= 0;
-  for (const row of rows) {
-    const px = frames[row.r * 4 + 2];
-    const pz = frames[row.r * 4 + 3];
-    const level = segment.levels?.[row.r] ?? LEVEL_GROUND;
-    const at = (side, beyond) => {
-      const offset = side * (segment.halfWidth + beyond);
-      return { x: row.x + px * offset, z: row.z + pz * offset };
-    };
+  const rule = {
+    roadIndex: layer._roadIndex,
+    areas: layer._areas,
+    level: LEVEL_GROUND,
+    ignore: (other) => other === segment,
+    // L'axe d'une branche court jusqu'au nœud, sous la dalle : ce bout-là n'est
+    // pas un ruban mais la dalle, déjà comptée comme aire.
+    ignoreRow: (other, r) => (other.junction?.[r] ?? -1) >= 0 && (other.junction?.[r + 1] ?? -1) >= 0,
+    reach: RELIEF_ROOM_REACH_M,
+  };
+  for (const row of rows) row.room = new FreeRoom(segment, frames, rule, row);
+}
+
+/**
+ * Place libre des deux rives d'une ligne, mesurée à la première lecture : la
+ * plupart des lignes ne portent aucun ouvrage et ne la demandent jamais.
+ */
+class FreeRoom {
+  constructor(segment, frames, rule, row) {
+    this._segment = segment;
+    this._frames = frames;
+    this._rule = rule;
+    this._row = row;
+    this._left = -1;
+    this._right = -1;
+  }
+
+  get '1'() {
+    return this._left < 0 ? (this._left = this._measure(1)) : this._left;
+  }
+
+  get '-1'() {
+    return this._right < 0 ? (this._right = this._measure(-1)) : this._right;
+  }
+
+  _measure(side) {
+    const { _segment: segment, _frames: frames, _rule: rule, _row: { r, x, z } } = this;
+    const { areas } = rule;
+    const px = frames[r * 4 + 2];
+    const pz = frames[r * 4 + 3];
+    rule.level = segment.levels?.[r] ?? LEVEL_GROUND;
+    let offset = side * (segment.halfWidth + ROOM_PROBE_M);
+    const room = edgeClearance(x + px * offset, z + pz * offset, rule);
+    if (!(room > 0) || !areas || areas.length === 0) return room;
     // `edgeClearance` ne voit une dalle que s'il est dedans : le long de la
     // normale, la dalle d'en face borne aussi la place.
-    const freeAlong = (side, from, room) => {
-      if (!areas || areas.length === 0) return room;
-      for (let beyond = from + ROOM_RAY_STEP_M; beyond - from <= room; beyond += ROOM_RAY_STEP_M) {
-        const p = at(side, beyond);
-        const hit = areas.indexAt(p.x, p.z, level);
-        if (hit >= 0) return Math.max(0, beyond - from - ROOM_RAY_STEP_M);
+    for (let beyond = ROOM_PROBE_M + ROOM_RAY_STEP_M; beyond - ROOM_PROBE_M <= room; beyond += ROOM_RAY_STEP_M) {
+      offset = side * (segment.halfWidth + beyond);
+      if (areas.indexAt(x + px * offset, z + pz * offset, rule.level) >= 0) {
+        return Math.max(0, beyond - ROOM_PROBE_M - ROOM_RAY_STEP_M);
       }
-      return room;
-    };
-    row.room = {};
-    for (const side of [1, -1]) {
-      const probe = at(side, ROOM_PROBE_M);
-      row.room[side] = edgeClearance(probe.x, probe.z, {
-        roadIndex: layer._roadIndex,
-        areas,
-        level,
-        ignore: own,
-        ignoreRow: underSlab,
-        reach: RELIEF_ROOM_REACH_M,
-      });
-      if (row.room[side] > 0) row.room[side] = freeAlong(side, ROOM_PROBE_M, row.room[side]);
     }
+    return room;
   }
 }
 
@@ -142,12 +158,13 @@ export function measureRoom(layer, segment, rows) {
  * Ramène le surplomb d'une rive à ce qu'il vaut au bout de sa place libre.
  * `drop` et `perch` sont lus à la sonde de dévers, qui enjambe une chaussée
  * voisine : entre deux voies d'un faisceau, le vide qu'elle trouve au-delà
- * n'est pas celui de cette rive.
+ * n'est pas celui de cette rive. Une ligne sans surplomb n'en a pas besoin.
  */
 export function boundOverhang(context, segment, rows) {
   const frames = segment.frames ?? pathFrames(segment.path);
   const probe = segment.probeSpan / 2 - segment.halfWidth;
   for (const row of rows) {
+    if (row.drop === undefined) continue;
     for (const side of [1, -1]) {
       const room = row.room?.[side];
       if (!(room < probe - ROOM_PROBE_M)) continue;
@@ -462,6 +479,7 @@ export function buildParapets(layer, context, segment, rowsInfo) {
   const { buffers, placements, sampleElevation } = context;
   const { platform, halfWidth, profile } = segment;
 
+  const mountain = surfaceForMatrix(layer.region?.matrix) === 'alpine';
   const styleOf = (row, side) => guardrailStyleFor({
     profile,
     slope: row.slope,
@@ -471,48 +489,52 @@ export function buildParapets(layer, context, segment, rowsInfo) {
     grade: row.grade,
     climate: layer.climate,
     rural: row.rural,
-    mountain: surfaceForMatrix(layer.region?.matrix) === 'alpine',
+    mountain,
   });
 
   // Un tronçon par matière : mélanger acier et bois sur la même longueur
   // produirait un raccord au milieu de la courbe, qu'on ne voit nulle part.
-  for (const side of [-1, 1]) for (const family of ['steel', 'wood']) {
-    const fits = (row) => styleOf(row, side) === family && roomOn(row, side) >= RELIEF_MIN_ROOM_M;
-    // Le pas varie dans les arcs : six lignes ne mesurent pas une longueur.
-    for (const run of contiguousRuns(rowsInfo, fits, isPathProfile(profile) ? PATH_RAIL_MIN_ROWS : 2)) {
-      const origin = run[0].distance;
-      const runPath = run.map((row) => ({ x: row.x, z: row.z, distance: row.distance - origin }));
-      const deck = new Float32Array(run.map((row) => platform[row.r]));
-      const offset = side * (halfWidth + 0.35);
+  for (const side of [-1, 1]) {
+    const styles = rowsInfo.map((row) => styleOf(row, side));
+    for (const family of ['steel', 'wood']) {
+      if (!styles.includes(family)) continue;
+      const fits = (row, i) => styles[i] === family && roomOn(row, side) >= RELIEF_MIN_ROOM_M;
+      // Le pas varie dans les arcs : six lignes ne mesurent pas une longueur.
+      for (const run of contiguousRuns(rowsInfo, fits, isPathProfile(profile) ? PATH_RAIL_MIN_ROWS : 2)) {
+        const origin = run[0].distance;
+        const runPath = run.map((row) => ({ x: row.x, z: row.z, distance: row.distance - origin }));
+        const deck = new Float32Array(run.map((row) => platform[row.r]));
+        const offset = side * (halfWidth + 0.35);
 
-      const rails = family === 'steel' ? ['guardrailBeam'] : ['woodRail', 'woodRailTop'];
-      for (const rail of rails) {
-        appendProfile(buffers[rail], {
-          path: runPath,
-          profile: layer.specs.profiles[rail],
-          sampleElevation,
-          offset,
-          baseHeights: deck,
-          frames: reliefFrames(segment, run),
-          smoothRadius: 0,
-          closed: true,
-        });
-      }
+        const rails = family === 'steel' ? ['guardrailBeam'] : ['woodRail', 'woodRailTop'];
+        for (const rail of rails) {
+          appendProfile(buffers[rail], {
+            path: runPath,
+            profile: layer.specs.profiles[rail],
+            sampleElevation,
+            offset,
+            baseHeights: deck,
+            frames: reliefFrames(segment, run),
+            smoothRadius: 0,
+            closed: true,
+          });
+        }
 
-      const post = family === 'steel' ? 'guardrailPost' : 'fencePostWood';
-      const spacing = family === 'steel' ? 4 : 2.4;
-      for (const p of spacedAlongPath(runPath, spacing, { margin: 1 })) {
-        // Le poteau se pose sur la plate-forme, pas sur le terrain : la rive
-        // aval surplombe le vide, et un poteau posé au sol pendrait sous la
-        // lisse.
-        const row = Math.min(deck.length - 1, Math.max(0, p.fromRow ?? p.row));
-        layer._place(placements, post, {
-          x: p.x + p.tz * offset,
-          z: p.z - p.tx * offset,
-          y: deck[row] * (1 - (p.t ?? 0)) + deck[Math.min(deck.length - 1, row + 1)] * (p.t ?? 0),
-          yaw: roadsideYaw(p.tx, p.tz, offset),
-          exactY: true,
-        });
+        const post = family === 'steel' ? 'guardrailPost' : 'fencePostWood';
+        const spacing = family === 'steel' ? 4 : 2.4;
+        for (const p of spacedAlongPath(runPath, spacing, { margin: 1 })) {
+          // Le poteau se pose sur la plate-forme, pas sur le terrain : la rive
+          // aval surplombe le vide, et un poteau posé au sol pendrait sous la
+          // lisse.
+          const row = Math.min(deck.length - 1, Math.max(0, p.fromRow ?? p.row));
+          layer._place(placements, post, {
+            x: p.x + p.tz * offset,
+            z: p.z - p.tx * offset,
+            y: deck[row] * (1 - (p.t ?? 0)) + deck[Math.min(deck.length - 1, row + 1)] * (p.t ?? 0),
+            yaw: roadsideYaw(p.tx, p.tz, offset),
+            exactY: true,
+          });
+        }
       }
     }
   }

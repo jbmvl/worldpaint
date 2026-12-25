@@ -14,8 +14,11 @@
  * (pas depuis le tronçon découpé, qui bouge avec l'observateur).
  */
 
+import { CROP_KINDS, CROP_ID_STEP } from '../core/cropKinds.js';
 import { cellRandomAt, randomAt, randomStream } from '../core/groundSeed.js';
 import { HERD_KINDS, cropForFarming, plantationForFarming, sharesFor } from '../core/regionInterpretation.js';
+
+export { CROP_KINDS, CROP_ID_STEP };
 
 /**
  * Répartit des points à pas constant le long d'une polyligne ré-échantillonnée.
@@ -393,28 +396,6 @@ export function orchardPlantationFor(farming, variant) {
 export const ROW_CROPS = new Set(['vineyard', 'orchard', 'lavender', 'greenhouse']);
 
 /**
- * Les cultures, dans l'ordre de leur identifiant (`indice + 1`, zéro = aucune
- * culture). Peint dans la carte des cultures (`groundClassMap`) et relu par
- * le shader de terrain et `cropLayer` — l'ordre est gravé, le changer repeint
- * des champs d'une autre culture.
- */
-export const CROP_KINDS = [
-  'wheat',
-  'maize',
-  'sunflower',
-  'plough',
-  'vineyard',
-  'orchard',
-  'lavender',
-  'rapeseed',
-  'rice',
-  'wheatStubble',
-  'wheatSprouts',
-  'sunflowerResidue',
-  'coverCrop',
-];
-
-/**
  * États d'une culture entre deux saisons (chaume, levée, résidus) : chacun a
  * son identifiant, donc son albédo et ses tiges, mais reste la culture de sa
  * parcelle pour qui raisonne en culture (`cropOf`) — clôture, serre,
@@ -426,23 +407,18 @@ export const CROP_STAGE_OF = {
   sunflowerResidue: 'sunflower',
 };
 
-/**
- * Pas entre deux identifiants dans le canal vert : treize cultures tiennent à
- * 19 (13 × 19 = 247), avec huit de marge à l'arrondi de la texture. Un
- * quatorzième identifiant exige de baisser le pas.
- */
-export const CROP_ID_STEP = 19;
-
 /** Identifiant d'une culture dans la carte, ou 0. Fonction pure. */
 export function cropId(crop) {
   const index = CROP_KINDS.indexOf(crop);
   return index < 0 ? 0 : index + 1;
 }
 
-/** Culture ou état de culture porté par une valeur du canal vert, ou `null`. Fonction pure. */
+/** Culture de chaque octet du canal vert : lue à chaque point semé, elle ne se recalcule pas. */
+const CROP_OF_GREEN = Array.from({ length: 256 }, (_, green) => CROP_KINDS[Math.round(green / CROP_ID_STEP) - 1] || null);
+
+/** Culture ou état de culture porté par un octet du canal vert, ou `null`. Fonction pure. */
 export function cropFromId(green) {
-  const index = Math.round(green / CROP_ID_STEP) - 1;
-  return CROP_KINDS[index] || null;
+  return CROP_OF_GREEN[green] ?? null;
 }
 
 /** La culture d'une parcelle, état de saison ôté (`CROP_STAGE_OF`). Fonction pure. */
@@ -1203,6 +1179,17 @@ export function guardrailStyleFor({ profile = 'minor', slope = 0, curvature = 0,
   return null;
 }
 
+/**
+ * Vrai si le surplomb d'une rive peut changer la réponse de
+ * `guardrailStyleFor` : ailleurs, le sol n'a pas à être lu.
+ */
+export function overhangDecides({ profile, slope, curvature, grade, climate }) {
+  const styleOver = (bend, drop) => guardrailStyleFor({ profile, slope, curvature: bend, drop, grade, climate });
+  // Un virage ne compte que sur sa rive extérieure : l'autre se juge sans lui.
+  return styleOver(0, Infinity) !== styleOver(0, -Infinity)
+    || styleOver(curvature, Infinity) !== styleOver(curvature, -Infinity);
+}
+
 /** Surplomb minimal de la rive aval pour qu'un parapet ait une raison d'être. */
 export const GUARDRAIL_MIN_DROP_M = 0.9;
 /**
@@ -1388,16 +1375,57 @@ export function ringCentroid(ring) {
   return { x: x / ring.length, z: z / ring.length };
 }
 
+/** L'arête a → b coupe-t-elle le rayon lancé de (x, z) vers les x croissants ? */
+function crossesRay(a, b, x, z) {
+  if (a.z > z === b.z > z) return false;
+  const t = (z - a.z) / (b.z - a.z || 1);
+  return x < a.x + t * (b.x - a.x);
+}
+
 /** Test d'appartenance à un anneau, par lancer de rayon. Fonction pure. */
 export function pointInRing(ring, x, z) {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const zi = ring[i].z;
-    const zj = ring[j].z;
-    if (zi > z !== zj > z) {
-      const t = (z - zi) / (zj - zi || 1);
-      if (x < ring[i].x + t * (ring[j].x - ring[i].x)) inside = !inside;
-    }
+    if (crossesRay(ring[i], ring[j], x, z)) inside = !inside;
+  }
+  return inside;
+}
+
+/** Garde de l'élagage en x : très au-dessus de l'arrondi de l'intersection. */
+const RING_EDGE_MARGIN_M = 1;
+
+/**
+ * Arêtes de l'anneau qu'un rayon lancé depuis l'un des `points` peut couper, à
+ * plat (a, b, a, b…). `pointInEdges` y répond comme `pointInRing` sur l'anneau
+ * entier, pour ces points-là seulement : de quoi sonder un rang sans relire
+ * tout le contour à chaque pas. Fonction pure.
+ */
+export function ringEdgesNear(ring, points) {
+  let minX = Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const p of points) {
+    minX = Math.min(minX, p.x);
+    minZ = Math.min(minZ, p.z);
+    maxZ = Math.max(maxZ, p.z);
+  }
+  const behind = minX - RING_EDGE_MARGIN_M;
+  const edges = [];
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i];
+    const b = ring[j];
+    // Bornes asymétriques, comme le `>` de `crossesRay`.
+    if ((a.z > maxZ && b.z > maxZ) || (a.z <= minZ && b.z <= minZ) || (a.x < behind && b.x < behind)) continue;
+    edges.push(a, b);
+  }
+  return edges;
+}
+
+/** Test d'appartenance sur les arêtes rendues par `ringEdgesNear`. Fonction pure. */
+export function pointInEdges(edges, x, z) {
+  let inside = false;
+  for (let i = 0; i < edges.length; i += 2) {
+    if (crossesRay(edges[i], edges[i + 1], x, z)) inside = !inside;
   }
   return inside;
 }

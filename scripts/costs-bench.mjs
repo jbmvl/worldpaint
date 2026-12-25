@@ -6,11 +6,19 @@
  *   node scripts/costs-bench.mjs [--root <dépôt>] [--lieu station-montreuil-bellay]
  *        [--runs 3] [--out reports/costs.json] [--lng … --lat …] [--move 0]
  *        [--latence 100 --debit 20] [--cpu 3] [--near 0] [--detail 375] [--saison automne|hiver]
- *        [--court] [--avant <dépôt>]
+ *        [--court] [--jeu] [--avant <dépôt>]
  *
  * `--court` : une passe, un quart de tour et 400 m de trajet, une vingtaine de
  * secondes. Il suffit à voir une régression franche ; un écart de quelques
  * pour cent ne se juge qu'au banc long, trois passes.
+ *
+ * `--jeu` : les réglages d'une course de 1230 bornes — objets bornés à 375 m, abords
+ * montés à 150 m puis élargis, bloc de 3 tuiles, 10 m/s sur 1 200 m jamais visités.
+ * C'est lui qui juge un changement ; sans lui, le banc mesure les défauts du moteur.
+ *
+ * CPU par km : le temps occupé du fil principal (`TaskDuration`, tour sur place
+ * compris), rendu exclu. Le mur par km y ajoute les attentes du minuteur entre
+ * deux images, environ 4 ms chacune : il ne se lit que d'une version à l'autre.
  *
  * `--avant <dépôt>` mesure les deux versions dans la même commande, passes
  * alternées (avant, après, avant…) pour que l'état de la machine pèse autant
@@ -55,7 +63,8 @@ const port = Number(process.env.PORT) || 4300 + Math.floor(Math.random() * 500);
 if (root !== here) {
   cpSync(join(here, 'demo/lab/costs.html'), join(root, 'demo/lab/costs.html'));
   if (!existsSync(join(root, 'demo/lab/suncalc-global.js'))) cpSync(join(here, 'demo/lab/suncalc-global.js'), join(root, 'demo/lab/suncalc-global.js'));
-  if (!existsSync(join(root, 'demo/lab/places', lieu))) cpSync(join(here, 'demo/lab/places', lieu), join(root, 'demo/lab/places', lieu), { recursive: true });
+  // Le manifeste est suivi par git, pas les tuiles : un dossier sans relief mesurerait un monde plat.
+  if (!existsSync(join(root, 'demo/lab/places', lieu, 'dem'))) cpSync(join(here, 'demo/lab/places', lieu), join(root, 'demo/lab/places', lieu), { recursive: true });
   if (!existsSync(join(root, 'node_modules'))) symlinkSync(join(here, 'node_modules'), join(root, 'node_modules'));
 }
 
@@ -136,20 +145,24 @@ try {
         await cdp.send('HeapProfiler.collectGarbage');
         return (await cdp.send('Runtime.getHeapUsage')).usedSize;
       };
-      const query = new URLSearchParams({ lieu, ...(lng ? { lng } : {}), ...(lat ? { lat } : {}), ...(flag('precompile', null) ? { precompile: flag('precompile') } : {}), ...(flag('near', null) ? { near: flag('near') } : {}), ...(flag('detail', null) ? { detail: flag('detail') } : {}), ...(flag('budget', null) ? { budget: flag('budget') } : {}), ...(flag('render-every', null) ? { renderEvery: flag('render-every') } : {}), ...(flag('saison', null) ? { saison: flag('saison') } : {}) });
+      await cdp.send('Performance.enable');
+      const busyMs = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration').value * 1000;
+      const query = new URLSearchParams({ lieu, ...(args.includes('--jeu') ? { jeu: '1' } : {}), ...(lng ? { lng } : {}), ...(lat ? { lat } : {}), ...(flag('precompile', null) ? { precompile: flag('precompile') } : {}), ...(flag('near', null) ? { near: flag('near') } : {}), ...(flag('detail', null) ? { detail: flag('detail') } : {}), ...(flag('budget', null) ? { budget: flag('budget') } : {}), ...(flag('render-every', null) ? { renderEvery: flag('render-every') } : {}), ...(flag('saison', null) ? { saison: flag('saison') } : {}) });
       await page.goto(`http://localhost:${port}/demo/lab/costs.html?${query}`);
       await page.waitForFunction(() => window.costsLabReady, null, { timeout: 120000 });
       const baseline = { heap: await heapAfterGc(), pss: pss(pid) };
       peak = 0;
       const mount = await page.evaluate(() => window.costsLab.mount());
       mount.pssPeakBytes = peak;
-      console.error(`  première image ${Math.round(mount.totalMs)} ms (mountAt ${Math.round(mount.mountMs)} ms), bulle complète ${Math.round(mount.fullMs ?? mount.totalMs)} ms`);
+      console.error(`  première image ${Math.round(mount.totalMs)} ms (mountAt ${Math.round(mount.mountMs)} ms), scène complète ${Math.round(mount.fullMs ?? mount.totalMs)} ms`);
       mount.heapRetainedBytes = await heapAfterGc();
       mount.pssBytes = pss(pid);
       let move = null;
       if (withMove) {
         peak = 0;
+        const busyBefore = await busyMs();
         move = await page.evaluate((options) => window.costsLab.move(options), short ? { turnFrames: 60, runFrames: 400 } : {});
+        move.cpuPerKm = (await busyMs() - busyBefore - move.drawMs) / move.km;
         move.pssPeakBytes = peak;
         move.heapRetainedBytes = await heapAfterGc();
         move.pssBytes = pss(pid);
@@ -189,6 +202,7 @@ return {
     tasPicTrajetMo: MB(pick((p) => p.move.heapPeakBytes)),
     pssPicTrajetMo: MB(pick((p) => p.move.pssPeakBytes)),
     geometrieMo: MB(pick((p) => p.mount.bufferBytes)),
+    geometrieApresTrajetMo: MB(pick((p) => p.move.bufferBytes)),
   },
   generation: {
     totalMs: Math.round(pick((p) => p.mount.totalMs)),
@@ -196,7 +210,7 @@ return {
     mountAtMs: Math.round(pick((p) => p.mount.mountMs)),
     filesMs: Math.round(pick((p) => p.mount.queuesMs)),
     premiereImageMs: Math.round(pick((p) => p.mount.firstFrameMs)),
-    bulleCompleteMs: Math.round(pick((p) => p.mount.fullMs ?? p.mount.totalMs)),
+    sceneCompleteMs: Math.round(pick((p) => p.mount.fullMs ?? p.mount.totalMs)),
     elargissementImageP95Ms: ms(pick((p) => p.mount.widen?.p95)),
     elargissementImagesPlusDe50Ms: pick((p) => p.mount.widen?.over50),
     passesMs: passes.map((p) => Math.round(p.mount.totalMs)),
@@ -208,7 +222,8 @@ return {
     imagesPlusDe16Ms: pick((p) => p.move[k].frame.over16), imagesPlusDe50Ms: pick((p) => p.move[k].frame.over50),
     advanceP95Ms: ms(pick((p) => p.move[k].advance.p95)), renderP95Ms: ms(pick((p) => p.move[k].render.p95)),
   }])),
-  scene: { appels: pick((p) => p.mount.calls), triangles: pick((p) => p.mount.triangles), maillages: pick((p) => p.mount.meshes), recentrages: pick((p) => p.move.recenters), relevesFaites: pick((p) => p.move.refreshDone) },
+  trajet: { cpuParKmMs: ms(pick((p) => p.move.cpuPerKm)), murParKmMs: ms(pick((p) => p.move.wallPerKm)), generationParKmMs: ms(pick((p) => p.move.generationPerKm)) },
+  scene: { appelsTrajet: ms(pick((p) => p.move.meanCalls)), appels: pick((p) => p.mount.calls), triangles: pick((p) => p.mount.triangles), maillages: pick((p) => p.mount.meshes), recentrages: pick((p) => p.move.recenters), relevesFaites: pick((p) => p.move.refreshDone) },
   erreurs: [...new Set(passes.flatMap((p) => p.errors))],
   tuilesManquantes: [...new Set(passes.flatMap((p) => p.missing))],
 };
@@ -235,11 +250,19 @@ async function compare(beforeRoot) {
     ['RAM', 'tas retenu après montage (Mo)', (s) => s.ram.tasRetenuApresMontageMo],
     ['RAM', 'pic du tas au montage (Mo)', (s) => s.ram.tasPicMontageMo],
     ['RAM', 'pic du tas au trajet (Mo)', (s) => s.ram.tasPicTrajetMo],
+    ['RAM', 'tas retenu après trajet (Mo)', (s) => s.ram.tasRetenuApresTrajetMo],
     ['RAM', 'PSS pic (Mo, Linux seulement)', (s) => s.ram.pssPicMontageMo],
     ['RAM', 'géométrie (Mo)', (s) => s.ram.geometrieMo],
     ['génération', 'première image (ms)', (s) => s.generation.totalMs],
     ['génération', 'mountAt (ms)', (s) => s.generation.mountAtMs],
-    ['génération', 'bulle complète (ms)', (s) => s.generation.bulleCompleteMs],
+    ['génération', 'scène complète (ms)', (s) => s.generation.sceneCompleteMs],
+    ['génération', "images > 50 ms à l'élargissement", (s) => s.generation.elargissementImagesPlusDe50Ms],
+    ['CPU', 'relèves du décor au trajet', (s) => s.scene.relevesFaites],
+    ['CPU', 'fil principal occupé par km (ms)', (s) => s.trajet.cpuParKmMs],
+    ['CPU', 'mur par km, attentes comprises (ms)', (s) => s.trajet.murParKmMs],
+    ['CPU', 'génération par km (ms)', (s) => s.trajet.generationParKmMs],
+    ['GPU', 'appels de dessin, trajet', (s) => s.scene.appelsTrajet],
+    ['GPU', 'appels de dessin, montage', (s) => s.scene.appels],
     ['fluidité', 'trajet p95 (ms)', (s) => s.fluidite.trajet.imageP95Ms],
     ['fluidité', 'trajet p99 (ms)', (s) => s.fluidite.trajet.imageP99Ms],
     ['fluidité', 'trajet max (ms)', (s) => s.fluidite.trajet.imageMaxMs],

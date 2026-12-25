@@ -12,7 +12,7 @@
  * deux tuiles. Pose des plus proches aux plus lointains, jusqu'au plafond.
  */
 
-import { cellRandomAt, randomAt } from '../../core/groundSeed.js';
+import { cellRandomAt, randomAt, worldCellAt } from '../../core/groundSeed.js';
 import { lngToTileX, latToTileY } from '../../core/tileMath.js';
 import { WATERWAY_SOURCE_LAYER } from '../../terrain/groundClassMap.js';
 import { resamplePath } from '../ribbonGeometry.js';
@@ -65,8 +65,11 @@ export function buildWatersideTrees(layer, context, builtUp) {
           if (cellRandomAt(frame, p.x, p.z, WATERSIDE_PRESENCE_CELL_M, bank > 0 ? 311 : 313) >= WATERSIDE_SHARE) continue;
           const x = p.x - (dz / length) * offset * bank;
           const z = p.z + (dx / length) * offset * bank;
-          const key = `${Math.floor(x / WATERSIDE_SPACING_M)},${Math.floor(z / WATERSIDE_SPACING_M)}`;
-          if (spots.has(key)) continue;
+          const cell = worldCellAt(frame, x, z, WATERSIDE_SPACING_M);
+          const key = `${cell.id},${cell.row}`;
+          // Le plus à l'ouest de la maille : l'ordre des tuiles ne choisit pas.
+          const known = spots.get(key);
+          if (known && (known.x < x || (known.x === x && known.z <= z))) continue;
           spots.set(key, { x, z, distance: Math.hypot(x - here.x, z - here.z) });
         }
       }

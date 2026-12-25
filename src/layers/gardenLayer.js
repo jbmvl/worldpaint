@@ -16,15 +16,16 @@
  * le compositeur les transmet au rendu commun de végétation.
  */
 
+import { finishGeneration } from '../core/generationSteps.js';
 import { randomAt } from '../core/groundSeed.js';
 import { pushPanel } from './panelGeometry.js';
 import { srgb } from '../core/color.js';
 import { defaultTheme } from '../themes/default.js';
 import { inCorridor } from './roadCorridor.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
-import { finishGeneration } from '../core/generationSteps.js';
-import { createFacetBuffer, facetGeometrySteps } from './facetBuffers.js';
+import { createFacetBuffer, facetBufferSize, facetGeometrySteps, pushValues } from './facetBuffers.js';
 import { createFurnitureMaterial } from './furnitureKit.js';
+import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
 
 /** Portée des jardins autour du point de reconstruction, en mètres. */
 export const GARDEN_RADIUS_M = DECOR_STABLE_RADIUS_M;
@@ -189,20 +190,28 @@ function blend(a, b, t) {
  * plantés sur une pente et doit la suivre.
  */
 function pushSlopedPanel(buffer, a, b, thickness, nx, nz, color) {
-  const corners = [
-    [a.x, a.bottom, a.z],
-    [b.x, b.bottom + thickness, b.z],
-    [b.x, b.bottom, b.z],
-    [a.x, a.bottom, a.z],
-    [a.x, a.bottom + thickness, a.z],
-    [b.x, b.bottom + thickness, b.z],
-  ];
-  for (const [x, y, z] of corners) {
-    buffer.positions.push(x, y, z);
-    buffer.normals.push(nx, 0, nz);
-    buffer.colors.push(color[0], color[1], color[2]);
+  // Une lisse par piquet : le pan part en trois versements, sans un tableau par sommet.
+  const p = PANEL_POSITIONS, n = PANEL_NORMALS, c = PANEL_COLORS;
+  p[0] = p[9] = p[12] = a.x;
+  p[2] = p[11] = p[14] = a.z;
+  p[1] = p[10] = a.bottom;
+  p[13] = a.bottom + thickness;
+  p[3] = p[6] = p[15] = b.x;
+  p[5] = p[8] = p[17] = b.z;
+  p[7] = b.bottom;
+  p[4] = p[16] = b.bottom + thickness;
+  for (let i = 0; i < 18; i += 3) {
+    n[i] = nx; n[i + 2] = nz;
+    c[i] = color[0]; c[i + 1] = color[1]; c[i + 2] = color[2];
   }
+  pushValues(buffer.positions, p);
+  pushValues(buffer.normals, n);
+  pushValues(buffer.colors, c);
 }
+
+const PANEL_POSITIONS = new Array(18).fill(0);
+const PANEL_NORMALS = new Array(18).fill(0);
+const PANEL_COLORS = new Array(18).fill(0);
 
 /** Pousse un triangle et sa normale de face dans un accumulateur. */
 function pushTriangle(buffer, a, b, c, color, normal = null) {
@@ -225,11 +234,10 @@ function pushTriangle(buffer, a, b, c, color, normal = null) {
     ny /= length;
     nz /= length;
   }
-  for (const p of [a, b, c]) {
-    buffer.positions.push(p[0], p[1], p[2]);
-    buffer.normals.push(nx, ny, nz);
-    buffer.colors.push(color[0], color[1], color[2]);
-  }
+  buffer.positions.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+  buffer.normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+  const [red, green, blue] = color;
+  buffer.colors.push(red, green, blue, red, green, blue, red, green, blue);
 }
 
 /**
@@ -309,10 +317,11 @@ export class GardenLayer {
    */
   rebuild(...args) { return finishGeneration(this.rebuildSteps(...args)); }
 
+  /** `rebuild` en étapes : une par jardin, maillage et buissons publiés à la fin. */
   *rebuildSteps(houses, here, pavement = null) {
     if (this.disposed || !this.bubble?.frame) return false;
 
-    const buffer = createFacetBuffer(this._bufferValues);
+    const buffer = createFacetBuffer(this._bufferSize);
     const trees = [];
     let built = 0;
 
@@ -326,7 +335,6 @@ export class GardenLayer {
     const clear = (x, z) => !inCorridor(index, x, z) && !pavement?.covers(x, z, 0);
 
     for (const { house } of near) {
-      yield;
       if (randomAt(this.bubble.frame, house.x, house.z, 211) >= GARDEN_SHARE) continue;
 
       const drawn =
@@ -338,13 +346,12 @@ export class GardenLayer {
 
       this._appendGarden(buffer, trees, house, margin);
       built++;
+      yield;
     }
 
-    const geometry = buffer.positions.length ? yield* facetGeometrySteps(this.THREE, buffer) : null;
-    if (geometry) this._bufferValues = buffer.positions.length;
-    this.trees = trees;
     this.count = built;
-    this._apply(geometry);
+    this.trees = trees;
+    yield* this._applySteps(buffer);
     return built > 0;
   }
 
@@ -470,12 +477,16 @@ export class GardenLayer {
   }
 
   /** (Ré)alimente le maillage fusionné. */
-  _apply(geometry) {
+  *_applySteps(buffer) {
     const { THREE } = this;
-    if (!geometry) {
+    if (buffer.positions.length === 0) {
       this._clearMesh();
       return;
     }
+
+    const geometry = yield* facetGeometrySteps(THREE, buffer);
+    this._bufferSize = facetBufferSize(buffer);
+    if (geometry) setBlocksInOrder(geometry);
 
     if (this.mesh) {
       this.geometry.dispose();
@@ -487,6 +498,7 @@ export class GardenLayer {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.updateMatrix();
+      drawVisibleBlocks(THREE, mesh);
       this.scene.add(mesh);
       this.mesh = mesh;
     }

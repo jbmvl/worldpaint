@@ -20,6 +20,10 @@ que la résolution, les coutures et la révision du DEM restent identiques.
 Une reconstruction du déblai recalcule le déblai, pas les relevés inchangés.
 Les buffers GPU de même taille sont réutilisés. Le cache est libéré avec la
 tuile ; une source d'altitude externe sans `revision` ne l'utilise pas.
+Sur l'anneau dont la maille fait deux pas de pente (96 pour 192), un sommet
+intérieur reprend à l'ouest et au nord les cotes lues par ses voisins : deux
+lectures de pente au lieu de quatre. Les bords gardent les leurs, pour
+s'accorder au bit près avec la tuile voisine.
 
 L’herbe conserve les instances
 des mailles communes à deux fenêtres ; les arbres proches et les fleurs
@@ -84,10 +88,21 @@ chaque pas de 250 m de l'observateur ou à l'arrivée de données nouvelles
 de murs bâtis (60 km) et le pas de relève se resserre avec lui : le coût d'une
 reconstruction suit la densité du lieu, pas sa seule étendue. Une tentative de téléchargement sans nouvelle donnée
 ne relance pas la génération. Le compositeur cède après un
-budget CPU de 8 ms, entre couches et entre étapes des routes, bâtiments et
-familles de mobilier. Les étapes publient les maillages à la fin de leur
+budget CPU de 8 ms, entre couches et entre étapes des routes, bâtiments, jardins et
+familles de mobilier. Une vue entière à rebâtir (`refresh({ force: true })`,
+changement de portée) suit ce que l'image laisse libre, entre 8 et 12 ms
+(`ImageRoom`), et jusqu'à l'image d'après quand 8 ms font déjà manquer la
+suivante ; un recentrage garde 8 ms, car une image manquée s'y voit plus
+que l'attente. Les étapes publient les maillages à la fin de leur
 couche ; les semis par image attendent la fin de la génération.
 Les couches gardent aussi leur méthode synchrone `rebuild`.
+Le long des voies ferrées, l'entaille des chaussées est gardée d'une relève à
+l'autre (`terrain/keptCut.js`, 16 octets par point, environ 150 ko en gare) :
+elle n'est refaite que si le tracé, le terrain naturel ou le déblai alentour ont
+changé.
+Au montage (`mountAt`), que personne ne regarde encore, la cession rend la main
+aux événements sans attendre l'image suivante (`pauseBetweenTasks`), et les
+tuiles vectorielles se demandent en même temps que le relief.
 Le budget est un seuil de cession, pas une durée maximale garantie : la
 collecte/décodage des entités, le graphe routier ou une famille de mobilier
 peuvent encore le dépasser. Un recentrage attend la reconstruction en cours ;
@@ -146,6 +161,19 @@ page avec la version précédente, allocations échantillonnées par
 coûts varie de plusieurs dizaines de mégaoctets d'une passe à l'autre selon
 le moment des collectes : le volume alloué est le chiffre qui se compare.
 
+## Ce qui se fait hors du fil principal
+
+La finition de la carte du sol (`groundClassFinish.js`) passe par un worker,
+piloté par `GroundFinisher`. Les pixels partent et reviennent par transfert, et
+les tableaux de travail ne vivent que d'un côté. Trois règles :
+
+- rien n'attend le chargement du worker : tant qu'il n'a pas dit `ready`, ou
+  s'il disparaît, le même code finit sur le fil principal ;
+- seul le composeur demande `offload: true` : une étape rend alors une promesse,
+  que `rebuild` attend. `finishGeneration` (tests, Node) ne doit jamais en voir ;
+- le worker n'importe que des modules relatifs et légers : un import nu ne s'y
+  résout pas sans bundler, et chaque module y pèse une seconde fois.
+
 ## Le coût d'une image
 
 `node scripts/frame-bench.mjs --lieu lyon` mesure ce que le GPU dessine depuis
@@ -156,7 +184,7 @@ appels et triangles par couche (passe d'ombre à part) et temps gagné en
 d'un pixel : `finish()` ne bloque pas quand le rendu vit dans un autre
 processus. Un Mac n'est pas un téléphone : on y lit des proportions.
 
-Trois règles en sortent, à ne pas défaire :
+Quatre règles en sortent, à ne pas défaire :
 
 - **Le sol se dessine après ce qui le cache, le ciel en dernier.** La matière
   du sol est la plus chère de l'image, et une rue la couvre presque partout :
@@ -175,6 +203,24 @@ Trois règles en sortent, à ne pas défaire :
   bâti et la voirie de rue, quelques centaines de milliers de triangles
   chacun, ne partent au GPU que pour les cases dans le champ, et dans le carré
   de la carte d'ombres.
+- **Un maillage dont l'ordre compte se dessine par plages**
+  (`layers/visibleBlocks.js`) : sol, lointain, voirie, rail, ouvrages, jardins
+  et mobilier gardent un seul maillage, et ne tirent que les blocs dans le
+  champ. Quatre appels au plus par maillage, et un trou de moins de 700
+  triangles se dessine : un appel coûte plus que lui. Un bloc de végétation
+  lourd range ses plantes par cases d'une trentaine de mètres, deux appels au
+  plus, et le sous-étage s'y éclaircit case par case.
+- **La carte d'ombres ne reçoit que les projeteurs utiles**
+  (`environment/shadowCasters.js`) : un bloc dont l'ombre ne peut tomber sur
+  rien de visible n'est pas dessiné. Sa cible de couleur, jamais lue, tient
+  sur un seul canal.
+- **Un index tient sur 16 bits jusqu'à 65 535 sommets** : une couche qui bâtit
+  son index choisit le tableau selon le nombre de sommets.
+- **Pas de `discard` dans une matière opaque qui couvre l'image**, pas même
+  derrière un test qui ne passe jamais : sa seule présence dans le programme
+  prive un GPU à tuiles du rejet des fragments cachés. Le sol percé par les
+  bouches de tunnel a donc sa propre matière (`terrain-pierced`), portée par
+  les seules tuiles qu'une bouche atteint (`mouthsPierce`).
 
 Relevé de Lyon (Presqu'île, 2560 × 1600, Apple M4 Pro, moyenne de huit caps,
 plancher du banc de 2,5 ms compris) : 6,8 → 3,2 ms par image, 1,30 M → 0,79 M
@@ -203,16 +249,37 @@ RAM y est lue par le protocole DevTools (`HeapProfiler.collectGarbage` puis
 fluidité est le temps du fil principal par image, sur un trajet cadencé par le
 banc pour que la trajectoire soit la même d'une version à l'autre.
 
-Les shaders compilent dans le processus GPU, et three.js ne bloque qu'au
-premier usage d'un programme (`getProgramInfoLog`). La démo appelle donc
-`renderer.compile(scene, camera)` toutes les 200 ms pendant `mountAt` : les
-maillages déjà publiés partent compiler pendant que le reste se construit, au
-lieu d'attendre la première image. Une application qui monte le monde
-derrière un écran de chargement a intérêt à faire de même.
+Les shaders compilent dans le processus GPU, l'un après l'autre, et three.js
+ne bloque qu'au premier usage d'un programme (`getProgramInfoLog`). Sur un
+appareil qui découvre le décor, c'est le gros de l'attente : ce qui compte est
+le nombre de programmes demandés avant la première image, pas l'heure où on
+les lance. La démo appelle donc `world.warmShaders` dès `createWorld` puis
+toutes les 200 ms pendant `mountAt`, et `world.shadersReady` avant la première
+image (`materials/shaderWarmup.js`) : seulement ce que la scène montre, ombres
+comprises ; le reste compile pendant l'élargissement (`hidden`). Un maillage
+instancié vide est masqué (`layers/instanceCount.js`), car three.js installe
+son programme même à zéro instance.
+
+Compilé n'est pas encore prêt : au premier dessin d'un programme, Metal
+fabrique son état de pipeline, propre aussi aux attributs du maillage et au
+format de la cible (de 10 à 180 ms chacun, près de 0,9 s sur la première image).
+`materials/pipelineWarmup.js` dessine donc d'avance un triangle réduit à un
+point par combinaison, dans une cible d'un pixel, pendant que le montage laisse
+le GPU libre. Un dessin n'est demandé que lorsque le précédent est fini, et
+`shadersReady` n'attend pas ceux qui restent : les vider avant la première image
+allonge le total, parfois de plus d'une seconde.
+
+Ce coût ne se mesure que sur un vrai GPU et sans cache de shaders : le
+navigateur garde les programmes déjà vus, SwiftShader les compile en parallèle.
 
 `--cpu 3` ralentit le processeur par le protocole DevTools : la génération y
 prend à peu près ce qu'un iPhone en économie d'énergie met à monter le même
 lieu. `--near 0` monte la bulle d'un trait au lieu du proche d'abord.
+`--jeu` prend les réglages d'une course de 1230 bornes (portée, tranches de
+montage, cadence) : c'est lui qui juge un gain destiné au jeu.
+
+Le tas mesuré est celui du fil principal : la mémoire du worker de la carte
+du sol (une trentaine de Mo pendant une relecture) n'y figure sans doute pas.
 
 ### Le proche d'abord
 
@@ -295,5 +362,6 @@ rayon de 375 m :
 
 Fluidité au mouvement (fil principal, campagne) inchangée : p95 11,9 → 12,4 ms,
 p99 26,4 → 24,4 ms. Le gain de génération suit ce que le lieu a d'objets au-delà
-du rayon (forêts surtout) ; ce qui reste est fixe : pauses de la génération
-coopérative (2,2 à 2,8 s), terrain (0,9 s), carte du sol (0,4 s).
+du rayon (forêts surtout) ; ce qui reste est fixe : terrain (0,9 s), carte du
+sol (0,4 s), et les pauses de la génération coopérative, que seule une relève
+paie à la cadence de l'image.

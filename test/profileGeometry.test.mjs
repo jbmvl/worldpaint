@@ -29,23 +29,15 @@ for (const flat of [false, true]) for (const packed of [false, true]) {
     assert.deepEqual(actual.boundingSphere, expected.boundingSphere);
   });
 }
-for (const [cas, change] of [
-  ['une couleur au-delà de un', (d) => { d.colors[4500 * 3 + 1] = 1.7; }],
-  ['une couleur négative', (d) => { d.colors[7] = -0.2; }],
-  ['des faces sans surface', (d) => { d.indices.push(5, 5, 5, 8, 9, 8); }],
-]) {
-  test(`faces plates au format final : ${cas} donne les mêmes tableaux`, () => {
-    const data = buffer(5011);
-    change(data);
-    const expected = packColoredGeometry(THREE, toColoredGeometry(THREE, data, { flat: true }));
-    const actual = finishGeneration(coloredProfileGeometrySteps(THREE, data, { flat: true, packed: true }));
-    for (const key of ['position', 'color', 'normal']) {
-      assert.equal(actual.attributes[key].normalized, expected.attributes[key].normalized, key);
-      assert.deepEqual(actual.attributes[key].array, expected.attributes[key].array, key);
-    }
-    assert.deepEqual(actual.boundingSphere, expected.boundingSphere);
-  });
-}
+test('facettes encodées : une couleur hors de [0, 1] reste en flottants', () => {
+  const data = buffer(5011);
+  data.colors[data.colors.length - 1] = 1.5;
+  const expected = packColoredGeometry(THREE, toColoredGeometry(THREE, data, { flat: true }));
+  const actual = finishGeneration(coloredProfileGeometrySteps(THREE, data, { flat: true, packed: true }));
+  assert.ok(actual.attributes.color.array instanceof Float32Array);
+  assert.deepEqual(actual.attributes.normal.array, expected.attributes.normal.array);
+  assert.deepEqual(actual.attributes.position.array, expected.attributes.position.array);
+});
 test('une grande géométrie rend la main avant de publier un résultat', () => {
   const steps = coloredProfileGeometrySteps(THREE, buffer(12000), { flat:true, packed:true });
   let turns = 0, result;
