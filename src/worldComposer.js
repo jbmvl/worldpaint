@@ -1,4 +1,4 @@
-import { collectBridgeRails, collectCrossingRails } from './layers/transportCrossings.js';
+import { collectCrossingRails } from './layers/transportCrossings.js';
 import { GenerationGate } from './core/generationGate.js';
 import { GenerationBudget, pauseBetweenTasks } from './core/generationBudget.js';
 import { DECOR_STEP_M, DETAIL_WALL_BUDGET_M, REACH_MARGIN, REACH_MARGIN_M, budgetedRadius, reachedRadius } from './core/decorReach.js';
@@ -845,6 +845,7 @@ export class WorldComposer {
       //    Les profils ferroviaires naturels participent aux franchissements ;
       //    le terrain corrigé est publié avant toute pose du décor.
       const naturalElevation = (x, z) => this.bubble.naturalElevationAtLocal(x, z, 0) * this.bubble.verticalScale;
+      const crossing = collectCrossingRails(this.vectorTiles, near, frame, naturalElevation);
       if (!await rebuild(this.roads, 'routes', this.vectorTiles, near, here, {
         urban,
         roadUrban,
@@ -853,8 +854,8 @@ export class WorldComposer {
           return surface ? SURFACE_KINDS.indexOf(surface) + 1 : 0;
         },
         waterAt: water.relief.count ? (x, z) => water.relief.sample(x, z, 0, WATER_PROBE).inWater : null,
-        railwaySegments: collectCrossingRails(this.vectorTiles, near, this.bubble.frame, naturalElevation),
-        railwayBridges: collectBridgeRails(this.vectorTiles, near, this.bubble.frame, naturalElevation),
+        railwaySegments: crossing.rails,
+        railwayBridges: crossing.bridges,
       })) return false;
 
       if (!await checkpoint()) return false;

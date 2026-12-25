@@ -11,6 +11,9 @@
  * Module pur : aucun `three`.
  */
 
+/** Jeu sur la distance d'une cellule à un segment : l'arrondi n'en écarte jamais une à tort. */
+const ALONG_SLACK_M = 1e-3;
+
 const grown = (array, size) => {
   const next = new Int32Array(size);
   next.set(array);
@@ -71,6 +74,32 @@ export class RoadGrid {
     this._tail[slot] = entry + 1;
   }
 
+  /**
+   * Ajoute `item` aux cellules à moins de `reach` d'un segment, et non à toute
+   * sa boîte : une longue arête en biais y remplirait des centaines de cellules
+   * qu'elle ne touche pas.
+   */
+  addAlong(ax, az, bx, bz, reach, cell, item) {
+    const margin = reach + ALONG_SLACK_M;
+    const minX = Math.min(ax, bx);
+    const maxX = Math.max(ax, bx);
+    const slope = maxX > minX ? (bz - az) / (bx - ax) : 0;
+    const lastX = Math.floor((maxX + margin) / cell);
+    for (let cx = Math.floor((minX - margin) / cell); cx <= lastX; cx++) {
+      let low = Math.min(az, bz);
+      let high = Math.max(az, bz);
+      if (maxX > minX) {
+        // La part du segment en regard de cette colonne élargie.
+        const from = az + (Math.min(maxX, Math.max(minX, cx * cell - margin)) - ax) * slope;
+        const to = az + (Math.max(minX, Math.min(maxX, (cx + 1) * cell + margin)) - ax) * slope;
+        low = Math.max(low, Math.min(from, to));
+        high = Math.min(high, Math.max(from, to));
+      }
+      const lastZ = Math.floor((high + margin) / cell);
+      for (let cz = Math.floor((low - margin) / cell); cz <= lastZ; cz++) this.add(cx, cz, item);
+    }
+  }
+
   _rehash() {
     const { _cx: cxs, _cz: czs, _head: heads, _tail: tails, _used: used } = this;
     this._table((this._mask + 1) * 2);
@@ -90,12 +119,14 @@ export class RoadGrid {
     return this._head[this._slot(cx, cz)] - 1;
   }
 
-  /** Rangs des cellules occupées, à relire par `cellAt`. */
-  *cells() {
-    for (let slot = 0; slot < this._head.length; slot++) if (this._head[slot] !== 0) yield slot;
+  /** Rang, après `slot`, de la prochaine cellule qui a au moins deux entrées, ou -1. */
+  nextShared(slot = -1) {
+    const { _head: heads, _tail: tails } = this;
+    for (let i = slot + 1; i < heads.length; i++) if (heads[i] !== tails[i]) return i;
+    return -1;
   }
 
-  /** Cellule et première entrée d'un rang rendu par `cells`. */
+  /** Cellule et première entrée d'un rang rendu par `nextShared`. */
   cellAt(slot) {
     return { cx: this._cx[slot], cz: this._cz[slot], first: this._head[slot] - 1 };
   }

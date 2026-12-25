@@ -46,35 +46,46 @@ const smoothstep = (t) => t * t * (3 - 2 * t);
  * @returns {Float32Array} valeurs dans [0, 1], longueur size².
  */
 export function tileableValueNoise(size, lattice, seed) {
+  return addValueNoise(new Float32Array(size * size), allColumns(size), size, lattice, seed, 1);
+}
+
+const allColumns = (size) => Int32Array.from({ length: size }, (_, x) => x);
+
+/** Ajoute une octave à `out`, qui ne porte que les colonnes du champ citées dans `columns`. */
+function addValueNoise(out, columns, size, lattice, seed, amplitude) {
+  const width = columns.length;
   const random = randomStream(seed);
   const grid = new Float32Array(lattice * lattice);
   for (let i = 0; i < grid.length; i++) grid[i] = random();
 
-  const out = new Float32Array(size * size);
   const step = lattice / size;
+  const left = new Int32Array(width);
+  const right = new Int32Array(width);
+  const across = new Float64Array(width);
+  for (let i = 0; i < width; i++) {
+    const gx = columns[i] * step;
+    const x0 = Math.floor(gx);
+    across[i] = smoothstep(gx - x0);
+    left[i] = x0 % lattice;
+    right[i] = (x0 + 1) % lattice;
+  }
 
   for (let y = 0; y < size; y++) {
     const gy = y * step;
     const y0 = Math.floor(gy);
     const fy = smoothstep(gy - y0);
-    const y0w = y0 % lattice;
-    const y1w = (y0 + 1) % lattice;
+    const upper = (y0 % lattice) * lattice;
+    const lower = ((y0 + 1) % lattice) * lattice;
+    const row = y * width;
 
-    for (let x = 0; x < size; x++) {
-      const gx = x * step;
-      const x0 = Math.floor(gx);
-      const fx = smoothstep(gx - x0);
-      const x0w = x0 % lattice;
-      const x1w = (x0 + 1) % lattice;
-
-      const a = grid[y0w * lattice + x0w];
-      const b = grid[y0w * lattice + x1w];
-      const c = grid[y1w * lattice + x0w];
-      const d = grid[y1w * lattice + x1w];
-
-      const top = a + (b - a) * fx;
-      const bottom = c + (d - c) * fx;
-      out[y * size + x] = top + (bottom - top) * fy;
+    for (let i = 0; i < width; i++) {
+      const a = grid[upper + left[i]];
+      const c = grid[lower + left[i]];
+      const fx = across[i];
+      const top = a + (grid[upper + right[i]] - a) * fx;
+      const bottom = c + (grid[lower + right[i]] - c) * fx;
+      // `fround` : l'octave garde la précision d'une nappe rangée en Float32.
+      out[row + i] += Math.fround(top + (bottom - top) * fy) * amplitude;
     }
   }
   return out;
@@ -85,15 +96,15 @@ export function tileableValueNoise(size, lattice, seed) {
  * @param {number} size      Côté de la texture.
  * @param {number[]} lattices Tailles de grille (doivent diviser `size`).
  * @param {number} seed
+ * @param {Int32Array} [columns] Colonnes calculées, toutes par défaut.
  */
-export function fractalNoise(size, lattices, seed) {
-  const out = new Float32Array(size * size);
+export function fractalNoise(size, lattices, seed, columns = allColumns(size)) {
+  const out = new Float32Array(size * columns.length);
   let amplitude = 1;
   let total = 0;
 
   lattices.forEach((lattice, index) => {
-    const octave = tileableValueNoise(size, lattice, seed + index * 7919);
-    for (let i = 0; i < out.length; i++) out[i] += octave[i] * amplitude;
+    addValueNoise(out, columns, size, lattice, seed + index * 7919, amplitude);
     total += amplitude;
     amplitude *= 0.5;
   });
@@ -150,8 +161,8 @@ export function macroNoiseField(size = 128, seed = 40213) {
   return { size, data: stretchToUnit(fractalNoise(size, [1, 2, 4], seed)) };
 }
 
-export function createMacroCanvas(size = 128, seed = 40213) {
-  const { data: noise } = macroNoiseField(size, seed);
+/** @param {{size:number,data:Float32Array}} [field] `macroNoiseField`, s'il est déjà calculé. */
+export function createMacroCanvas({ size, data: noise } = macroNoiseField()) {
   const canvas = createCanvas(size, size);
   const ctx = canvas.getContext('2d');
   const image = ctx.createImageData(size, size);
@@ -180,18 +191,21 @@ export function createWaterNormalCanvas(size = 256, seed = 33107) {
 
   // Amplitude modeste : des rides trop marquées donnent une tôle ondulée.
   const strength = 2.6;
-  const at = (x, y) => height[((y + size) % size) * size + ((x + size) % size)];
+  const { data } = image;
 
   for (let y = 0; y < size; y++) {
+    const row = y * size;
+    const above = ((y + size - 1) % size) * size;
+    const below = ((y + 1) % size) * size;
     for (let x = 0; x < size; x++) {
-      const dx = (at(x + 1, y) - at(x - 1, y)) * strength;
-      const dy = (at(x, y + 1) - at(x, y - 1)) * strength;
-      const length = Math.hypot(-dx, -dy, 1);
-      const i = (y * size + x) * 4;
-      image.data[i] = Math.round(((-dx / length) * 0.5 + 0.5) * 255);
-      image.data[i + 1] = Math.round(((-dy / length) * 0.5 + 0.5) * 255);
-      image.data[i + 2] = Math.round((1 / length) * 0.5 * 255 + 127.5);
-      image.data[i + 3] = 255;
+      const dx = (height[row + (x + 1) % size] - height[row + (x + size - 1) % size]) * strength;
+      const dy = (height[below + x] - height[above + x]) * strength;
+      const length = Math.sqrt(dx * dx + dy * dy + 1);
+      const i = (row + x) * 4;
+      data[i] = Math.round(((-dx / length) * 0.5 + 0.5) * 255);
+      data[i + 1] = Math.round(((-dy / length) * 0.5 + 0.5) * 255);
+      data[i + 2] = Math.round((1 / length) * 0.5 * 255 + 127.5);
+      data[i + 3] = 255;
     }
   }
 
@@ -549,6 +563,19 @@ export const ROAD_TEXTURE_LENGTH = 12;
 export const ROAD_TEXTURE_ROWS = 512;
 
 /**
+ * Bruit d'un masque de bord. Le champ est lu à l'endroit d'un côté, à l'envers
+ * de l'autre : les deux bords d'un même chemin ne doivent pas se répondre.
+ * Seules ces colonnes se calculent.
+ */
+export function roadEdgeNoise(width, seed = 20731) {
+  const columns = Int32Array.from({ length: width }, (_, x) => (x * 2 < width ? x : ROAD_TEXTURE_ROWS - 1 - x));
+  // Deux octaves : le premier fait les plaques, le second leur donne un bord
+  // irrégulier. Un octave seul rendrait des taches toutes de la même taille,
+  // posées sur la grille de sa maille.
+  return fractalNoise(ROAD_TEXTURE_ROWS, [64, 128], seed, columns);
+}
+
+/**
  * Section de chaussée, dessinée d'après une description en mètres — la
  * largeur du profil est aussi celle du ruban, donc l'échelle est juste sur
  * toutes les classes de route. Axe horizontal en travers, vertical le long
@@ -634,18 +661,15 @@ export function createRoadCanvas(profile, roads = defaultTheme.roads) {
  * @param {number} profile.width     Largeur du ruban, en mètres.
  * @param {number} profile.ragged    Profondeur rongée depuis chaque bord, en mètres.
  * @param {number} [profile.texture] Côté horizontal, en pixels.
+ * @param {Float32Array} [field]     `roadEdgeNoise`, commun aux profils de même texture.
  */
-export function createRoadEdgeCanvas({ width: meters, ragged, texture = 64 }, seed = 20731) {
+export function createRoadEdgeCanvas({ width: meters, ragged, texture = 64 }, field = roadEdgeNoise(texture)) {
   const width = texture;
   const height = ROAD_TEXTURE_ROWS;
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext('2d');
   const image = ctx.createImageData(width, height);
 
-  // Deux octaves : le premier fait les plaques, le second leur donne un bord
-  // irrégulier. Un octave seul rendrait des taches toutes de la même taille,
-  // posées sur la grille de sa maille.
-  const field = fractalNoise(height, [64, 128], seed);
   // Profondeur rongée, en pixels, et jamais moins d'un : un masque sans un
   // seul texel de jeu ne rongerait rien.
   const depth = Math.max(1, (ragged / meters) * width);
@@ -653,9 +677,7 @@ export function createRoadEdgeCanvas({ width: meters, ragged, texture = 64 }, se
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const edge = Math.min(x, width - 1 - x) + 0.5;
-      // Le champ est lu à l'endroit d'un côté, à l'envers de l'autre : les deux
-      // bords d'un même chemin ne doivent pas se répondre.
-      const noise = x * 2 < width ? field[y * height + x] : field[y * height + (height - 1 - x)];
+      const noise = field[y * width + x];
       const value = noise < Math.min(1, edge / depth) ? 255 : 0;
       const i = (y * width + x) * 4;
       image.data[i] = value;

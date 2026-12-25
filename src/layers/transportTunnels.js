@@ -11,25 +11,29 @@ import { finishGeneration } from '../core/generationSteps.js';
 import { WORK_TUNNEL, workRuns, raiseApproaches, BRIDGE_CLEARANCE_M } from './roadWorks.js';
 import { intersection } from './transportCrossings.js';
 import { RoadIndex } from './roadGraph.js';
-import { lngToTileX, latToTileY } from '../core/tileMath.js';
+import { lngToTileX, latToTileY, tileXToLng, tileYToLat } from '../core/tileMath.js';
 import { pointInAreas } from './settlement.js';
 import { worksStyleAt } from './townStyle.js';
 import { vaultProfile, PORTAL_CLEARANCE_M, TUNNEL_COVER_M, PORTAL_COVER_ZONE_M } from './tunnelGeometry.js';
 import { defaultTheme } from '../themes/default.js';
 import { ROAD_MAX_GRADE } from './roadProfile.js';
 
-/** Jeu des boîtes d'emprise, en mètres : l'arrondi de la projection ne les fait jamais écarter à tort. */
-const BOX_SLACK_M = 1e-3;
+/** Jeu du point ramené en coordonnées géographiques, en degrés (~1 cm) : son arrondi n'écarte jamais une emprise à tort. */
+const BOX_SLACK_DEG = 1e-7;
 
 /**
  * Le bâti des tuiles, interrogé pour quelques milieux de tunnel seulement : les
- * emprises restent en coordonnées géographiques, tassées, et ne se projettent
- * que si leur boîte contient le point.
+ * emprises restent en coordonnées géographiques, à plat, et ne se projettent
+ * que si leur boîte contient le point — ramené, lui, dans leur repère.
  */
 export class TunnelBuildings {
   constructor(frame) {
     this._frame = frame;
-    this._polygons = [];
+    this._coords = new Float64Array(1 << 14);
+    this._length = 0;
+    // Boîtes : ouest, est, sud, nord. Contours : le début de chacun dans `_coords`, puis la fin du dernier.
+    this._boxes = [];
+    this._rings = [];
   }
 
   _x(lng) { return (lngToTileX(lng, this._frame.zoom) - this._frame.origin.x) * this._frame.scale; }
@@ -39,42 +43,57 @@ export class TunnelBuildings {
   /** @param {Array<Array<[number, number]>>} rings Contour extérieur puis cours, en `[lng, lat]`. */
   add(rings) {
     let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
-    for (const [lng, lat] of rings[0]) {
-      if (lng < west) west = lng;
-      if (lng > east) east = lng;
-      if (lat < south) south = lat;
-      if (lat > north) north = lat;
+    const bounds = [];
+    for (let r = 0; r < rings.length; r++) {
+      const ring = rings[r];
+      const start = this._length;
+      const end = start + ring.length * 2;
+      if (end > this._coords.length) {
+        const grown = new Float64Array(Math.max(end, this._coords.length * 2));
+        grown.set(this._coords);
+        this._coords = grown;
+      }
+      bounds.push(start);
+      for (let i = 0, k = start; i < ring.length; i++) {
+        const point = ring[i], lng = point[0], lat = point[1];
+        this._coords[k++] = lng;
+        this._coords[k++] = lat;
+        if (r) continue;
+        if (lng < west) west = lng;
+        if (lng > east) east = lng;
+        if (lat < south) south = lat;
+        if (lat > north) north = lat;
+      }
+      this._length = end;
     }
-    this._polygons.push({
-      minX: this._x(west) - BOX_SLACK_M, maxX: this._x(east) + BOX_SLACK_M,
-      minZ: this._z(north) - BOX_SLACK_M, maxZ: this._z(south) + BOX_SLACK_M,
-      rings: rings.map(packRing),
-    });
+    bounds.push(this._length);
+    this._boxes.push(west, east, south, north);
+    this._rings.push(bounds);
   }
 
   /** Vrai si `(x, z)`, en mètres locaux, tombe dans une emprise et hors de ses cours. */
   covers(x, z) {
-    return this._polygons.some(({ minX, maxX, minZ, maxZ, rings }) => {
-      if (x < minX || x > maxX || z < minZ || z > maxZ) return false;
-      const [outer, ...courts] = rings.map(ring => this._project(ring));
-      return pointInAreas([outer], x, z) && !pointInAreas(courts, x, z);
-    });
+    const { origin, scale, zoom } = this._frame;
+    const lng = tileXToLng(origin.x + x / scale, zoom), lat = tileYToLat(origin.y + z / scale, zoom);
+    const boxes = this._boxes;
+    for (let i = 0; i < this._rings.length; i++) {
+      if (lng < boxes[i * 4] - BOX_SLACK_DEG || lng > boxes[i * 4 + 1] + BOX_SLACK_DEG ||
+        lat < boxes[i * 4 + 2] - BOX_SLACK_DEG || lat > boxes[i * 4 + 3] + BOX_SLACK_DEG) continue;
+      const [outer, ...courts] = this._project(this._rings[i]);
+      if (pointInAreas([outer], x, z) && !pointInAreas(courts, x, z)) return true;
+    }
+    return false;
   }
 
-  _project(ring) {
-    const points = [];
-    for (let i = 0; i < ring.length; i += 2) points.push({ x: this._x(ring[i]), z: this._z(ring[i + 1]) });
-    return points;
+  _project(bounds) {
+    const rings = [];
+    for (let r = 1; r < bounds.length; r++) {
+      const points = [];
+      for (let k = bounds[r - 1]; k < bounds[r]; k += 2) points.push({ x: this._x(this._coords[k]), z: this._z(this._coords[k + 1]) });
+      rings.push(points);
+    }
+    return rings;
   }
-}
-
-function packRing(ring) {
-  const packed = new Float64Array(ring.length * 2);
-  for (let i = 0; i < ring.length; i++) {
-    packed[i * 2] = ring[i][0];
-    packed[i * 2 + 1] = ring[i][1];
-  }
-  return packed;
 }
 
 export function collectTunnelBuildings(...args) { return finishGeneration(collectTunnelBuildingsSteps(...args)); }

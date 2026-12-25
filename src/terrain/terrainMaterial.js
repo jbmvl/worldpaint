@@ -140,6 +140,7 @@ import {
   PAVEMENT_ID,
   CLASS_PIXELS,
   CROP_LABEL_BASE,
+  DEFAULT_POOL_FIELD,
   FARMLAND_ID,
   POOL_NOISE_STRETCH,
   POOL_SCALE_RATIO,
@@ -221,7 +222,7 @@ export class TerrainMaterialFactory {
       return texture;
     };
 
-    this.macroTexture = repeated(createMacroCanvas());
+    this.macroTexture = repeated(createMacroCanvas(DEFAULT_POOL_FIELD));
     // Sans retournement : `poolShareAt` (groundClassMap.js) relit le même
     // champ côté CPU pour savoir où tombent les flaques, et les deux lectures
     // ne peuvent tomber sur le même texel que si aucune des deux n'inverse

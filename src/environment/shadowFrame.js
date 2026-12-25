@@ -1,5 +1,5 @@
 /*
- * shadowFrame — position du soleil et cadrage de la carte d'ombres.
+ * shadowFrame — position du soleil et de la lune, cadrage de la carte d'ombres.
  * ------------------------------------------------------------------
  * Séparé de `sceneEnvironment.js` pour deux raisons : c'est de la géométrie
  * pure, donc testable sans navigateur, et `sceneEnvironment` dépend des
@@ -20,12 +20,11 @@ export const SHADOW_MIN_SUN_Y = 0.08;
 export const SHADOW_FADE_SUN_Y = 0.2;
 
 /**
- * Direction du soleil dans le repère de la scène (x est, y haut, z sud).
+ * Direction d'un astre dans le repère de la scène (x est, y haut, z sud).
  * SunCalc donne azimut (depuis le sud, positif vers l'ouest) et altitude en
  * radians ; d'où x = -cos(alt)·sin(az), y = sin(alt), z = cos(alt)·cos(az).
  */
-export function sunDirection(date, lat, lng) {
-  const { altitude, azimuth } = SunCalc.getPosition(date, lat, lng);
+function skyDirection({ altitude, azimuth }) {
   const cosAlt = Math.cos(altitude);
   return {
     x: -cosAlt * Math.sin(azimuth),
@@ -33,6 +32,20 @@ export function sunDirection(date, lat, lng) {
     z: cosAlt * Math.cos(azimuth),
     altitude,
   };
+}
+
+export function sunDirection(date, lat, lng) {
+  return skyDirection(SunCalc.getPosition(date, lat, lng));
+}
+
+/** Direction de la lune à cette date : sous l'horizon une bonne partie des nuits. */
+export function moonDirection(date, lat, lng) {
+  return skyDirection(SunCalc.getMoonPosition(date, lat, lng));
+}
+
+/** Part éclairée du disque lunaire, de 0 (nouvelle lune) à 1 (pleine lune). */
+export function moonIllumination(sunDir, moonDir) {
+  return (1 - (sunDir.x * moonDir.x + sunDir.y * moonDir.y + sunDir.z * moonDir.z)) / 2;
 }
 
 /**

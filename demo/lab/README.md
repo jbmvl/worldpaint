@@ -16,6 +16,8 @@ Bancs sans réseau, pilotables depuis la console ou par script. Règles d'emploi
   un bois) ; `swallows: 'perched' | <secondes après l'envol>` des hirondelles
   sur une ligne aérienne ; `aim` (`'bats'`, `'fireflies'`, `'starlings'`,
   `'swallowsPerched'`, `'swallowsFlying'`) vise leur centre.
+  `date: '2026-12-26T21:00Z'` impose l'instant à la place de `sunDeg`, donc la
+  phase et la place de la lune ; `aim: 'moon'` la vise, `fov` resserre le champ.
   `balloons: { distance, y, count, first }` aligne les montgolfières, une par
   motif.
 - `demo/lab/roads.html` — chaussées, ponts, carrefours et falaises construits

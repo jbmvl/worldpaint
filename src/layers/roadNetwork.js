@@ -167,6 +167,7 @@ import {
   ROAD_TEXTURE_LENGTH,
   createRoadCanvas,
   createRoadEdgeCanvas,
+  roadEdgeNoise,
 } from '../materials/proceduralTextures.js';
 import { defaultTheme } from '../themes/default.js';
 import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
@@ -325,6 +326,7 @@ export function createRoadMaterials(THREE, roads = defaultTheme.roads) {
     junctions[surface] = material;
   }
 
+  const edgeNoise = new Map(); // un même bruit ronge tous les chemins
   for (const [key, profile] of Object.entries(roads.profiles)) {
     const texture = new THREE.CanvasTexture(createRoadCanvas(profile, roads));
     texture.colorSpace = THREE.SRGBColorSpace;
@@ -341,7 +343,9 @@ export function createRoadMaterials(THREE, roads = defaultTheme.roads) {
     // le masque le découpe au seuil plutôt que de le fondre.
     let edge = null;
     if (profile.ragged > 0) {
-      edge = new THREE.CanvasTexture(createRoadEdgeCanvas(profile));
+      const side = profile.texture ?? 64;
+      if (!edgeNoise.has(side)) edgeNoise.set(side, roadEdgeNoise(side));
+      edge = new THREE.CanvasTexture(createRoadEdgeCanvas(profile, edgeNoise.get(side)));
       edge.colorSpace = THREE.NoColorSpace; // un masque, pas une couleur
       edge.wrapS = THREE.ClampToEdgeWrapping;
       edge.wrapT = THREE.RepeatWrapping;
@@ -586,7 +590,7 @@ export function gradeUnpavedNetwork(segments, onPaved) {
  *
  * @param {Array<Object>} roads Tronçons routiers à entailler (vide : aucun).
  * @param {RoadIndex} roadIndex Leur index déjà construit, repris tel quel : la voie ferrée a son propre index, combiné à lui.
- * @param {Array<Object>} rails Profils de `collectCrossingRails`, franchissements résolus.
+ * @param {Array<Object>} rails Profils `rails` de `collectCrossingRails`, franchissements résolus.
  * @param {number} margin Portée du déblai, raccord compris.
  */
 export function cutIndexFor(roads, roadIndex, rails, margin) {
