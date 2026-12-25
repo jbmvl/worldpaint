@@ -9,6 +9,7 @@
  * relevé, ni sur l'emprise d'une route, ni contre un bâtiment.
  */
 
+import { lotOf } from '../../core/decorLot.js';
 import { randomAt, worldCellsAround } from '../../core/groundSeed.js';
 import { reachedRadius } from '../../core/decorReach.js';
 import { pickShare } from '../furniturePlacement.js';
@@ -66,7 +67,7 @@ export function buildGapTrees(layer, context, builtUp) {
     const tree = gapTreeIn(frame, cell, chance, mix);
     if (!tree) continue;
     const { x, z } = tree;
-    if (Math.hypot(x - here.x, z - here.z) > radius) continue;
+    if (!lotOf(layer.bubble).covers(x, z) || Math.hypot(x - here.x, z - here.z) > radius) continue;
     if (!ground.hasDataAt?.(x, z) || ground.surfaceAt(x, z) !== null) continue;
     if (ground.steepGapAt?.(x, z)) continue;
     if (pointInAreas(builtUp, x, z) || layer._onRoad(x, z)) continue;

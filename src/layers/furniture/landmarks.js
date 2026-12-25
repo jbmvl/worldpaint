@@ -1,3 +1,4 @@
+import { lotOf } from '../../core/decorLot.js';
 import { finishGeneration } from '../../core/generationSteps.js';
 /*
  * landmarks — les repères : ce qu'un bourg porte (moulin, château d'eau), les
@@ -121,7 +122,7 @@ export function buildVillageLandmarks(layer, context, builtUp) {
   for (const ring of builtUp) {
     if (!Array.isArray(ring) || ring.length < 3) continue;
     const centre = ringCentroid(ring);
-    if (Math.hypot(centre.x - here.x, centre.z - here.z) > reachedRadius(FURNITURE_RADIUS_M, layer.bubble)) continue;
+    if (!lotOf(layer.bubble).covers(centre.x, centre.z) || Math.hypot(centre.x - here.x, centre.z - here.z) > reachedRadius(FURNITURE_RADIUS_M, layer.bubble)) continue;
 
     let reach = 0;
     for (const p of ring) reach = Math.max(reach, Math.hypot(p.x - centre.x, p.z - centre.z));
@@ -190,7 +191,7 @@ export function* buildRocksSteps(layer, context, builtUp) {
     if (placed >= FURNITURE_LIMITS.rocks) break;
     const px = x + (randomAt(frame, x, z, 101) - 0.5) * step * 0.9;
     const pz = z + (randomAt(frame, x, z, 103) - 0.5) * step * 0.9;
-    if (Math.hypot(px - here.x, pz - here.z) > reachedRadius(ROCK_RADIUS_M, layer.bubble)) continue;
+    if (!lotOf(layer.bubble).covers(px, pz) || Math.hypot(px - here.x, pz - here.z) > reachedRadius(ROCK_RADIUS_M, layer.bubble)) continue;
     if (pointInAreas(builtUp, px, pz)) continue;
     // Un bloc erratique au milieu de la chaussée est le plus visible de
     // tous les défauts d'emprise : il est opaque et il est haut.
@@ -417,7 +418,7 @@ export function* buildLandmarksSteps(layer, context, builtUp, reserves = null) {
     // Décalage dans la maille : une grille régulière se lit comme une grille.
     const px = x + (randomAt(frame, x, z, 92) - 0.5) * step * 0.8;
     const pz = z + (randomAt(frame, x, z, 93) - 0.5) * step * 0.8;
-    if (Math.hypot(px - here.x, pz - here.z) > radius) continue;
+    if (!lotOf(layer.bubble).covers(px, pz) || Math.hypot(px - here.x, pz - here.z) > radius) continue;
     // Jamais une distance minimale à l'observateur : un repère qu'on voit à
     // deux kilomètres et qui s'efface quand on arrive dessus n'en est plus un.
     if (!landmarkGround(layer, builtUp, reserves, px, pz)) continue;
@@ -460,7 +461,7 @@ export function buildRidgeTrees(layer, context, builtUp) {
 
     const px = x + (randomAt(frame, x, z, 182) - 0.5) * step * 0.8;
     const pz = z + (randomAt(frame, x, z, 183) - 0.5) * step * 0.8;
-    if (Math.hypot(px - here.x, pz - here.z) > radius) continue;
+    if (!lotOf(layer.bubble).covers(px, pz) || Math.hypot(px - here.x, pz - here.z) > radius) continue;
     if (pointInAreas(builtUp, px, pz)) continue;
     // Même chose que pour les éoliennes : l'emprise routière et le bâti
     // disent déjà où l'arbre ne va pas, sans distance à l'observateur.
@@ -534,7 +535,7 @@ export function buildPeakLandmarks(layer, context, builtUp, reserves = null) {
 
     const x = (lngToTileX(lng, zoom) - origin.x) * scale;
     const z = (latToTileY(lat, zoom) - origin.y) * scale;
-    if (Math.hypot(x - here.x, z - here.z) > LANDMARK_RADIUS_M) return;
+    if (!lotOf(layer.bubble).covers(x, z) || Math.hypot(x - here.x, z - here.z) > LANDMARK_RADIUS_M) return;
     // Un sommet sur trois environ, tiré sur sa position : les équiper tous
     // ferait une forêt de mâts, ce qu'aucune ligne de crête ne porte.
     if (randomAt(frame, x, z, 131) > 0.35) return;
@@ -569,7 +570,7 @@ export function buildNamedLighthouses(layer, context, lighthouses = NAMED_LIGHTH
   const { frame } = layer.bubble;
   for (const l of lighthouses) {
     const p = frame.toLocal(l.lng, l.lat);
-    if (Math.hypot(p.x - here.x, p.z - here.z) > LANDMARK_RADIUS_M) continue;
+    if (!lotOf(layer.bubble).covers(p.x, p.z) || Math.hypot(p.x - here.x, p.z - here.z) > LANDMARK_RADIUS_M) continue;
     const scale = l.scale ?? 1;
     const at = pushPointOutsideCorridor(p.x, p.z, layer._infraIndex ?? null, CORRIDOR_MARGIN_M + LIGHTHOUSE_BASE_M * scale);
     const entry = layer._place(placements, l.kind ?? 'lighthouse', { x: at.x, z: at.z, yaw: randomAt(frame, at.x, at.z, 143) * Math.PI * 2, scale });
@@ -617,7 +618,7 @@ export function buildCoastalLandmarks(layer, context, builtUp, historic = null) 
 
       for (let i = 1; i < path.length - 1 && placed < FURNITURE_LIMITS.coastLandmarks; i++) {
         const p = path[i];
-        if (Math.hypot(p.x - here.x, p.z - here.z) > LANDMARK_RADIUS_M) continue;
+        if (!lotOf(layer.bubble).covers(p.x, p.z) || Math.hypot(p.x - here.x, p.z - here.z) > LANDMARK_RADIUS_M) continue;
 
         // Un point de trait de côte sur quarante environ : un phare tous
         // les deux kilomètres et demi, pas un tous les soixante mètres.

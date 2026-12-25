@@ -31,6 +31,7 @@
  * aux voies ferrées restent hors de cette couche.
  */
 
+import { lotOf } from '../core/decorLot.js';
 import { finishGeneration } from '../core/generationSteps.js';
 import { coloredProfileGeometrySteps, ribbonProfileGeometrySteps } from './profileGeometry.js';
 import { lngToTileX, latToTileY } from '../core/tileMath.js';
@@ -51,6 +52,9 @@ import { KeptCut } from '../terrain/keptCut.js';
 import { Kit } from '../models/kit.js';
 import { createFurnitureMaterial } from './furnitureKit.js';
 import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
+
+/** Marge d'un lot autour d'une voie, en mètres (`decorLot`). */
+const RAIL_MARGIN_M = 10;
 
 /** Couche source des tuiles vectorielles — celle des chaussées aussi. */
 export const RAILWAY_SOURCE_LAYER = 'transportation';
@@ -240,6 +244,19 @@ export function railProfileFor(C = defaultTheme.furniture.colors) {
   ];
 }
 
+/** Les suites de points d'une voie que le lot bâtit. */
+function runsInLot(path, lot) {
+  if (lot.whole) return [path];
+  const runs = [];
+  let run = null;
+  for (const p of path) {
+    if (!lot.covers(p.x, p.z, RAIL_MARGIN_M)) { run = null; continue; }
+    if (!run) runs.push(run = []);
+    run.push(p);
+  }
+  return runs.filter((points) => points.length > 1);
+}
+
 export class RailwayLayer {
   /**
    * @param {Object} options
@@ -372,33 +389,34 @@ export class RailwayLayer {
 
     for (const { local, service } of found) {
       yield;
-      const path = resamplePath(local, RAILWAY_SAMPLE_M);
-      if (path.length < 2) continue;
-
-      kept.open(path);
-      appendRibbon(ballastBuffer, {
-        path,
-        halfWidth: RAILWAY_BALLAST_HALF_M,
-        sampleElevation: sampleAlong,
-        textureLength: ROAD_TEXTURE_LENGTH,
-        level: false, // suit le terrain point par point, voir l'en-tête
-      });
-
-      const frames = pathFrames(path);
-      for (const side of [-1, 1]) {
-        const rail = path.map((p, r) => ({
-          x: p.x + frames[r * 4 + 2] * side * RAILWAY_GAUGE_HALF_M,
-          z: p.z + frames[r * 4 + 3] * side * RAILWAY_GAUGE_HALF_M,
-        }));
-        appendProfile(railBuffer, {
-          path: rail,
-          profile: this.railProfile,
+      const whole = resamplePath(local, RAILWAY_SAMPLE_M);
+      if (whole.length < 2) continue;
+      for (const path of runsInLot(whole, lotOf(this.bubble))) {
+        kept.open(path);
+        appendRibbon(ballastBuffer, {
+          path,
+          halfWidth: RAILWAY_BALLAST_HALF_M,
           sampleElevation: sampleAlong,
-          closed: true,
+          textureLength: ROAD_TEXTURE_LENGTH,
+          level: false, // suit le terrain point par point, voir l'en-tête
         });
+
+        const frames = pathFrames(path);
+        for (const side of [-1, 1]) {
+          const rail = path.map((p, r) => ({
+            x: p.x + frames[r * 4 + 2] * side * RAILWAY_GAUGE_HALF_M,
+            z: p.z + frames[r * 4 + 3] * side * RAILWAY_GAUGE_HALF_M,
+          }));
+          appendProfile(railBuffer, {
+            path: rail,
+            profile: this.railProfile,
+            sampleElevation: sampleAlong,
+            closed: true,
+          });
+        }
       }
 
-      segments.push({ path, halfWidth: RAILWAY_BALLAST_HALF_M });
+      segments.push({ path: whole, halfWidth: RAILWAY_BALLAST_HALF_M });
       if (!service) {
         mainLines.push({ profile: 'rail', halfWidth: RAILWAY_BALLAST_HALF_M, points: local });
       }

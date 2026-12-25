@@ -12,6 +12,7 @@
  * deux tuiles. Pose des plus proches aux plus lointains, jusqu'au plafond.
  */
 
+import { lotOf } from '../../core/decorLot.js';
 import { cellRandomAt, randomAt, worldCellAt } from '../../core/groundSeed.js';
 import { lngToTileX, latToTileY } from '../../core/tileMath.js';
 import { WATERWAY_SOURCE_LAYER } from '../../terrain/groundClassMap.js';
@@ -56,7 +57,7 @@ export function buildWatersideTrees(layer, context, builtUp) {
       const path = resamplePath(toLocal(line), WATERSIDE_SPACING_M);
       for (let i = 0; i < path.length; i++) {
         const p = path[i];
-        if (Math.hypot(p.x - here.x, p.z - here.z) > FURNITURE_RADIUS_M) continue;
+        if (!lotOf(layer.bubble).covers(p.x, p.z) || Math.hypot(p.x - here.x, p.z - here.z) > FURNITURE_RADIUS_M) continue;
         const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)];
         const dx = b.x - a.x, dz = b.z - a.z;
         const length = Math.hypot(dx, dz);

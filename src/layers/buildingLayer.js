@@ -1,3 +1,4 @@
+import { LOT_MARGIN_M, lotOf } from '../core/decorLot.js';
 import { visitFeatures } from '../core/featureSteps.js';
 import { finishGeneration } from '../core/generationSteps.js';
 /*
@@ -2075,13 +2076,13 @@ function buildPumpKit(colors) {
 
 const nearestFirst = (a, b) => a.distance - b.distance || a.x - b.x || a.z - b.z;
 
-/** Coupe `candidates` au plafond, les plus lointaines d'abord ; rend le plafond. */
-function capFootprints(candidates) {
+/** Coupe `candidates` au plafond, les plus lointaines d'abord ; rend le plafond. Un lot n'en a pas : ce qu'il bâtit reste. */
+function capFootprints(candidates, lot) {
   // Le tri est ce qui rend le plafond acceptable : ce qui saute est toujours
   // le plus lointain, jamais ce qui est sous les yeux.
   candidates.sort(nearestFirst);
   const beyond = candidates.findIndex((c) => c.distance > DECOR_STABLE_RADIUS_M);
-  const ceiling = Math.max(BUILDING_MAX_COUNT, beyond === -1 ? candidates.length : beyond);
+  const ceiling = !lot.whole ? candidates.length : Math.max(BUILDING_MAX_COUNT, beyond === -1 ? candidates.length : beyond);
   if (candidates.length > ceiling) {
     console.info(
       `[buildingLayer] ${candidates.length} empreintes dans ${BUILDING_RADIUS_M} m, ` +
@@ -2336,7 +2337,7 @@ export class BuildingLayer {
     const { personalities, stops } = yield* this._collectPersonalitiesSteps(view);
     const enclosures = yield* this._collectEnclosuresSteps(view);
     const passages = yield* this._collectPassagesSteps(view);
-    const ceiling = capFootprints(candidates);
+    const ceiling = capFootprints(candidates, lotOf(this.bubble));
     const { tiny, crossed } = yield* this._settleFootprintsSteps(view, { candidates, outlines, stops, passages, personalities, enclosures });
     yield* this._infillSteps(view, { candidates, outlines, personalities, ceiling });
     const owners = yield* this._assignOwnersSteps(candidates, personalities, outlines);
@@ -2357,6 +2358,7 @@ export class BuildingLayer {
       // Un point d'intérêt fait d'une petite emprise une chapelle ou une échoppe.
       if (tiny.has(candidate) && !owners.has(candidate)) continue;
       if (crossed.has(candidate)) continue;
+      if (!lotOf(this.bubble).covers(candidate.x, candidate.z, Math.max(candidate.span ?? 15, LOT_MARGIN_M))) continue;
       // Deux portées, et elles ne sont pas les mêmes : de jour la baie n'est
       // qu'un contraste dans un mur, de nuit c'est une lumière dans le noir. La
       // seconde porte donc bien plus loin que la première.
@@ -2490,11 +2492,15 @@ export class BuildingLayer {
         const z = (ty - origin.y) * scale;
         const distance = Math.hypot(x - here.x, z - here.z);
         if (distance > radius) continue;
+        let span = 0;
+        for (const [lng, lat] of ring) span = Math.max(span, Math.hypot((lngToTileX(lng, zoom) - tx) * scale, (latToTileY(lat, zoom) - ty) * scale));
+        span += 2;
+        if (!lotOf(this.bubble).reads(x, z, 60 + span)) continue;
 
         const key = `${Math.round(tx * perTile)},${Math.round(ty * perTile)},${ring.length},${isHiddenOutline(properties)}`;
         const previous = seen.get(key);
         if (previous && (previous.x < x || (previous.x === x && previous.z <= z))) continue;
-        seen.set(key, { ring, properties, distance, x, z });
+        seen.set(key, { ring, properties, distance, x, z, span });
       }
     });
     const candidates = [], outlines = [];
@@ -2546,7 +2552,7 @@ export class BuildingLayer {
       const distance = Math.hypot(x - here.x, z - here.z);
       if (distance <= radius) named.push({ x, z, kind: b.kind, distance, name: b.name, class: null, subclass: null, named: true });
     }
-    return { personalities: [...named, ...sortPersonalities(mergeTwinPersonalities(collected))], stops };
+    return { personalities: [...named, ...sortPersonalities(mergeTwinPersonalities(collected), lotOf(this.bubble).whole ? undefined : Infinity)], stops };
   }
 
   /** Enclos historiques, où se logent les ruines sans emprise. */

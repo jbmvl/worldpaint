@@ -1,3 +1,4 @@
+import { WHOLE_LOT, lotOf } from '../core/decorLot.js';
 import { visitFeatures } from '../core/featureSteps.js';
 import { coloredProfileGeometrySteps, ribbonProfileGeometrySteps } from './profileGeometry.js';
 import { RoadGraphMemo } from './roadGraphMemo.js';
@@ -497,8 +498,8 @@ export function unpavedRun(segment, run, continued) {
  *
  * @param {{path:Array, platform:Float32Array, head?:number, tail?:number, tips?:Object|null}} run
  */
-function shownRuns(run, here, radius) {
-  return clipToRadius(run.path, here.x, here.z, radius).map(({ points, startIndex }) => {
+function shownRuns(run, here, radius, lot = WHOLE_LOT) {
+  return clipToRadius(run.path, here.x, here.z, radius, (x, z) => lot.covers(x, z, ROAD_MARGIN_M)).map(({ points, startIndex }) => {
     const starts = startIndex === 0, ends = startIndex + points.length === run.path.length;
     if (starts && ends) return run;
     return {
@@ -649,7 +650,7 @@ export const ROAD_PROFILE_ORDER = ['express', 'major', 'minor', 'lane', 'track',
  * @param {number} radius
  * @returns {Array<{points: Array<{x:number,z:number}>, startDistance: number, startIndex: number}>}
  */
-export function clipToRadius(points, centerX, centerZ, radius) {
+export function clipToRadius(points, centerX, centerZ, radius, admits = null) {
   const runs = [];
   let current = null;
   let travelled = 0; // distance cumulée depuis le premier sommet de la ligne
@@ -661,7 +662,8 @@ export function clipToRadius(points, centerX, centerZ, radius) {
     if (i === 0) continue;
     const a = points[i - 1], b = points[i];
     // L'arête, et non ses sommets : une ligne droite traverse le disque sans en poser un seul.
-    const reached = distanceToSegment(centerX, centerZ, a.x, a.z, b.x, b.z).distance <= radius;
+    const reached = distanceToSegment(centerX, centerZ, a.x, a.z, b.x, b.z).distance <= radius
+      && (!admits || admits((a.x + b.x) / 2, (a.z + b.z) / 2, Math.hypot(b.x - a.x, b.z - a.z) / 2));
     if (!reached) {
       current = null;
       continue;
@@ -795,6 +797,10 @@ export function crossedDeckAt(index, segment, si, cos = BRIDGE_CROSSING_COS) {
 }
 
 /** Portée par défaut de `platformSnapAt`, en mètres. */
+/** Marge d'un lot autour d'une chaussée, en mètres (`decorLot`). */
+const ROAD_MARGIN_M = 10;
+/** Réseau lu autour d'un lot, en mètres : ce dont dépendent carrefours, largeurs et tabliers. */
+const ROAD_CONTEXT_M = 150;
 export const ROAD_SNAP_RADIUS_M = 25;
 
 /**
@@ -1232,7 +1238,7 @@ export function* collectRoadSegmentsSteps(
   sampleElevation,
   radius = ROAD_RADIUS_M,
   roads = defaultTheme.roads,
-  { floorAt = null, waterAt = null, urban = null, roadUrban = null, railwaySegments = [], railwayBridges = [], bench = 0, tunnelTheme = defaultTheme, memo = new RoadGraphMemo() } = {}
+  { floorAt = null, waterAt = null, urban = null, roadUrban = null, railwaySegments = [], railwayBridges = [], bench = 0, tunnelTheme = defaultTheme, memo = new RoadGraphMemo(), lot = WHOLE_LOT } = {}
 ) {
   const out = [];
   const bands = new Map();
@@ -1267,7 +1273,7 @@ export function* collectRoadSegmentsSteps(
     const { distance: sinceAnchor, anchor } = measureChain(frame, chain);
     const grounded = groundedChainSpans(chain, sampleElevation, chains, waterAt);
 
-    for (const run of clipToRadius(chain.points, here.x, here.z, radius)) {
+    for (const run of clipToRadius(chain.points, here.x, here.z, radius, (x, z, half) => lot.reads(x, z, ROAD_CONTEXT_M + half))) {
       const path = subdividePath(run.points, ROAD_SAMPLE_M);
       if (path.length < 2) continue;
 
@@ -1504,6 +1510,7 @@ export class RoadNetwork {
 
     // Tout se calcule sur la lecture large ; seul le dessin s'arrête à la portée.
     const shown = this._radius();
+    const lot = lotOf(bubble);
     const { segments: collected, junctions, areas, crossings } = yield* collectRoadSegmentsSteps(
       source,
       tiles,
@@ -1512,7 +1519,7 @@ export class RoadNetwork {
       sampleElevation,
       shown + lineContext(bubble),
       this.theme.roads,
-      { waterAt, urban, roadUrban, railwaySegments, railwayBridges, bench: bubble.cutBenchM, tunnelTheme: this.theme, memo: this._graphMemo }
+      { waterAt, urban, roadUrban, railwaySegments, railwayBridges, bench: bubble.cutBenchM, tunnelTheme: this.theme, memo: this._graphMemo, lot }
     );
     // La marge doit couvrir toute la portée du déblai, raccord compris ;
     // laissée à sa valeur par défaut, l'entaille finirait en marche verticale.
@@ -1595,7 +1602,7 @@ export class RoadNetwork {
     const profiles = this.theme.roads.profiles;
     for (const segment of collected) {
       yield;
-      if (!clipToRadius(segment.path, here.x, here.z, shown).length) continue;
+      if (!clipToRadius(segment.path, here.x, here.z, shown, (x, z) => lot.covers(x, z, ROAD_MARGIN_M)).length) continue;
       const spec = profiles[segment.profile];
       if (!buffers[segment.profile]) {
         buffers[segment.profile] = createRibbonBuffer({ tips: spec.ragged > 0 });
@@ -1615,7 +1622,7 @@ export class RoadNetwork {
       for (const run of junctionRibbonRuns(segment, areas, drawable)) {
         const whole = isPaved(spec) ? run : unpavedRun(segment, run, continued);
         // Les marches se comptent depuis le pied de l'escalier : il se pose entier.
-        for (const ribbon of !whole ? [] : spec.steps ? [whole] : shownRuns(whole, here, shown)) {
+        for (const ribbon of !whole ? [] : spec.steps ? [whole] : shownRuns(whole, here, shown, lot)) {
           const added = geometryFor(buffer, {
             path: ribbon.path,
             halfWidth: segment.halfWidth,
@@ -1636,7 +1643,7 @@ export class RoadNetwork {
         }
         // Le marquage se pose sur la **même** plage que le ruban : il hérite
         // donc de sa découpe aux carrefours sans règle à lui.
-        for (const part of shownRuns(run, here, shown)) markings += this._appendMarkings(markingBuffer, segment, part, areas, paint);
+        for (const part of shownRuns(run, here, shown, lot)) markings += this._appendMarkings(markingBuffer, segment, part, areas, paint);
       }
     }
 
@@ -1647,7 +1654,7 @@ export class RoadNetwork {
     for (const area of areas.areas) {
       yield;
       if (!Number.isFinite(area.deck)) continue;
-      if (!area.vertices?.some((p) => Math.hypot(p.x - here.x, p.z - here.z) <= shown)) continue;
+      if (!area.vertices?.some((p) => Math.hypot(p.x - here.x, p.z - here.z) <= shown && lot.covers(p.x, p.z, ROAD_MARGIN_M))) continue;
       // La rive fait le tour de la surface : posée ici, et non dans
       // `_appendMarkings`, qui ne connaît qu'une plage de ruban.
       markings += this._appendJunctionEdges(markingBuffer, area, paint);

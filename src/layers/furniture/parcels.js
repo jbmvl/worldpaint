@@ -1,3 +1,4 @@
+import { lotOf } from '../../core/decorLot.js';
 import { finishGeneration } from '../../core/generationSteps.js';
 /*
  * parcels — ce qui se lit sur une parcelle : son contour (haie, muret,
@@ -709,7 +710,7 @@ export const TRACTOR_SPEED_MAX_MS = 1.8;
 export function placeTractor(layer, context, ring, centre, crop, here) {
   const { frame } = layer.bubble;
   if (!crop || crop === 'orchard') return;
-  if (Math.hypot(centre.x - here.x, centre.z - here.z) > reachedRadius(TRACTOR_RADIUS_M, layer.bubble)) return;
+  if (!lotOf(layer.bubble).covers(centre.x, centre.z) || Math.hypot(centre.x - here.x, centre.z - here.z) > reachedRadius(TRACTOR_RADIUS_M, layer.bubble)) return;
   if (!layer.tractors || layer.tractors.length >= FURNITURE_LIMITS.vehicles) return;
   if (randomAt(frame, centre.x, centre.z, TRACTOR_SALT) >= TRACTOR_SHARE) return;
 

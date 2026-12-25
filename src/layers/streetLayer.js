@@ -1,3 +1,4 @@
+import { lotOf } from '../core/decorLot.js';
 import { storedProfileGeometrySteps } from './profileGeometry.js';
 import { CellMeshes } from './cellMeshes.js';
 /*
@@ -38,6 +39,9 @@ import { defaultTheme } from '../themes/default.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
 import { createProfileStore, drainProfileBuffer } from './facetBuffers.js';
 import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
+
+/** Marge d'un lot autour d'une rive, en mètres (`decorLot`). */
+const STREET_MARGIN_M = 25;
 
 /** Chaussées qui peuvent porter un trottoir (dessertes ; pas de voie rapide, chemin, sentier ou piste cyclable). */
 export const STREET_PROFILES = new Set(['major', 'minor', 'lane']);
@@ -302,7 +306,7 @@ export class StreetLayer {
       const { x, z } = path[r];
       // Une ligne prise par un carrefour n'a pas de rive à elle : c'est la
       // surface commune qui borde, et son coin de rue qui sera bordé.
-      const free = Math.hypot(x - here.x, z - here.z) <= radius
+      const free = lotOf(this.bubble).covers(x, z, STREET_MARGIN_M) && Math.hypot(x - here.x, z - here.z) <= radius
         && !(junction?.[r] >= 0) && !segment.works?.[r] && !segment.supports?.[r];
       const inUrban = free && !!urban?.covers(x, z);
       const slope = free ? crossSlope(edges[r * 2], edges[r * 2 + 1], probeSpan).slope : 0;
@@ -541,7 +545,7 @@ export class StreetLayer {
       // Sans cote, l'aire est hors de portée du réseau : rien n'y est posé.
       if (!Number.isFinite(area.deck)) continue;
       if (!STREET_PROFILES.has(area.profile)) continue;
-      if (Math.hypot(area.x - here.x, area.z - here.z) > this._radius()) continue;
+      if (!lotOf(this.bubble).covers(area.x, area.z) || Math.hypot(area.x - here.x, area.z - here.z) > this._radius()) continue;
 
       for (const edge of area.edges || []) {
         const points = edge.points;

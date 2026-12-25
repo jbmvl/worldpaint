@@ -16,6 +16,7 @@
  * le compositeur les transmet au rendu commun de végétation.
  */
 
+import { lotOf } from '../core/decorLot.js';
 import { finishGeneration } from '../core/generationSteps.js';
 import { randomAt } from '../core/groundSeed.js';
 import { pushPanel } from './panelGeometry.js';
@@ -26,6 +27,9 @@ import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
 import { createFacetBuffer, facetBufferSize, facetGeometrySteps, pushValues } from './facetBuffers.js';
 import { createFurnitureMaterial } from './furnitureKit.js';
 import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
+
+/** Marge d'un lot autour d'une maison, en mètres (`decorLot`). */
+const GARDEN_LOT_MARGIN_M = 25;
 
 /** Portée des jardins autour du point de reconstruction, en mètres. */
 export const GARDEN_RADIUS_M = DECOR_STABLE_RADIUS_M;
@@ -327,7 +331,7 @@ export class GardenLayer {
 
     const near = (houses || [])
       .map((house) => ({ house, distance: Math.hypot(house.x - here.x, house.z - here.z) }))
-      .filter((entry) => entry.distance <= reachedRadius(GARDEN_RADIUS_M, this.bubble));
+      .filter((entry) => lotOf(this.bubble).covers(entry.house.x, entry.house.z, GARDEN_LOT_MARGIN_M) && entry.distance <= reachedRadius(GARDEN_RADIUS_M, this.bubble));
 
     const neighbours = houses || [];
     const index = this.roads?.index || null;

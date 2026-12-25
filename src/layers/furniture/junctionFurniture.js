@@ -11,6 +11,7 @@
  * extérieure de cette dalle ; leurs branches intérieures ne sont pas des accès.
  */
 
+import { lotOf } from '../../core/decorLot.js';
 import { branchYields, isForkJunction } from '../roadJunctions.js';
 import { MARKING_BAR_M, MOUTH_CROSSING_M } from '../roadMarkings.js';
 import { pointInAreas } from '../settlement.js';
@@ -71,7 +72,7 @@ export function buildCrossings(layer, context, junctions, roadIndex, builtUp) {
       commune.nodes.every(n=>n.roundabout || isForkJunction(n))))continue;
     const junction=commune ? {...commune,branches:commune.mouths.map(m=>({...m,x:m.direction.x,z:m.direction.z}))} : node;
     if (placed >= FURNITURE_LIMITS.trafficLights) break;
-    if (Math.hypot(junction.x - here.x, junction.z - here.z) > reachedRadius(FURNITURE_RADIUS_M, layer.bubble)) continue;
+    if (!lotOf(layer.bubble).covers(junction.x, junction.z) || Math.hypot(junction.x - here.x, junction.z - here.z) > reachedRadius(FURNITURE_RADIUS_M, layer.bubble)) continue;
     if (!pointInAreas(builtUp, junction.x, junction.z)) continue;
     // Un giratoire se passe de feux, et une fourche ne croise rien.
     if (junction.roundabout || isForkJunction(junction)) continue;
@@ -152,7 +153,7 @@ export function buildJunctionSigns(layer, context, areas, roadIndex, builtUp) {
   const { placements, here } = context;
 
   for (const area of areas.areas) {
-    if (Math.hypot(area.x - here.x, area.z - here.z) > reachedRadius(FURNITURE_RADIUS_M, layer.bubble)) continue;
+    if (!lotOf(layer.bubble).covers(area.x, area.z) || Math.hypot(area.x - here.x, area.z - here.z) > reachedRadius(FURNITURE_RADIUS_M, layer.bubble)) continue;
     // Le nœud d'un feu et celui de son aire sont le **même** point, repris
     // tel quel par `JunctionAreas` : l'écart toléré ne couvre que le calcul
     // flottant, il n'élargit rien.

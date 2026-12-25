@@ -1,3 +1,4 @@
+import { lotOf } from '../../core/decorLot.js';
 import { finishGeneration } from '../../core/generationSteps.js';
 /*
  * roadsideFurniture — ce qui accompagne une chaussée sur sa longueur :
@@ -170,7 +171,7 @@ function reachedSpans({ path, works, supports }, here, radius) {
   let first = -1;
   for (let r = 0; r <= path.length; r++) {
     const kept = r < path.length && !works?.[r] && !supports?.[r]
-      && Math.hypot(path[r].x - here.x, path[r].z - here.z) <= radius;
+      && lotOf(layer.bubble).covers(path[r].x, path[r].z) && Math.hypot(path[r].x - here.x, path[r].z - here.z) <= radius;
     if (kept && first < 0) first = r;
     else if (!kept && first >= 0) {
       if (r - first >= ROADSIDE_MIN_ROWS) spans.push([first, r]);

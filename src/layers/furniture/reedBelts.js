@@ -14,6 +14,7 @@
  * prennent des plus proches aux plus lointaines : le plafond coupe au bord.
  */
 
+import { lotOf } from '../../core/decorLot.js';
 import { finishGeneration } from '../../core/generationSteps.js';
 import { pointInAreas } from '../settlement.js';
 import { FURNITURE_LIMITS } from './catalog.js';
@@ -48,7 +49,7 @@ export function* buildReedBeltsSteps(layer, context, builtUp) {
     if (++visited % 64 === 0) yield;
     if (placed >= FURNITURE_LIMITS.reedBelt) break;
     const cx = x + step / 2, cz = z + step / 2;
-    if (Math.hypot(cx - here.x, cz - here.z) > radius) continue;
+    if (!lotOf(layer.bubble).covers(cx, cz) || Math.hypot(cx - here.x, cz - here.z) > radius) continue;
 
     const kind = layer.groundClass?.surfaceAt?.(cx, cz);
     const look = kind ? surfaces[kind] : null;

@@ -13,6 +13,7 @@
  * a déjà la bulle sous la main.
  */
 
+import { lotOf } from '../../core/decorLot.js';
 import { finishGeneration } from '../../core/generationSteps.js';
 import { FAUNA_SPECIES } from '../../models/fauna/index.js';
 import { behaviourFor, buildCircuit, CROSS_REACH_M } from '../faunaMotion.js';
@@ -429,7 +430,7 @@ export function* buildOpenPastureFaunaSteps(layer, context, builtUp) {
 
     const px = x + (randomAt(frame, x, z, 491) - 0.5) * step * 0.8;
     const pz = z + (randomAt(frame, x, z, 499) - 0.5) * step * 0.8;
-    if (Math.hypot(px - here.x, pz - here.z) > radius) continue;
+    if (!lotOf(layer.bubble).covers(px, pz) || Math.hypot(px - here.x, pz - here.z) > radius) continue;
     let kind = null;
     const spot = roadsideSpot(layer, px, pz, ROADWARD_STANDOFF_M, (sx, sz) => {
       if (pointInAreas(builtUp, sx, sz) || layer._onRoad(sx, sz)) return false;
@@ -499,7 +500,7 @@ export function buildFlamingoColonies(layer, context, builtUp) {
 
     const px = x + (randomAt(frame, x, z, 541) - 0.5) * step * 0.8;
     const pz = z + (randomAt(frame, x, z, 547) - 0.5) * step * 0.8;
-    if (Math.hypot(px - here.x, pz - here.z) > radius) continue;
+    if (!lotOf(layer.bubble).covers(px, pz) || Math.hypot(px - here.x, pz - here.z) > radius) continue;
     if (randomAt(frame, px, pz, 557) >= FLAMINGO_ODDS) continue;
     const spot = roadsideSpot(layer, px, pz, FLAMINGO_STANDOFF_M, (sx, sz) =>
       !pointInAreas(builtUp, sx, sz) && flamingoGround(layer, sx, sz) && !crossingAt(layer, sx, sz));

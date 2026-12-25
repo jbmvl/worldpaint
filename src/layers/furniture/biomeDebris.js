@@ -1,3 +1,4 @@
+import { lotOf } from '../../core/decorLot.js';
 import { finishGeneration } from '../../core/generationSteps.js';
 /*
  * biomeDebris — ce qui traîne sur un biome : blocs de lande, souches de bois,
@@ -53,7 +54,7 @@ export function* buildBiomeDebrisSteps(layer, context, builtUp) {
     if (debrisFull && wildFull) break;
     const px = x + (randomAt(frame, x, z, 461) - 0.5) * step * 0.9;
     const pz = z + (randomAt(frame, x, z, 463) - 0.5) * step * 0.9;
-    if (Math.hypot(px - here.x, pz - here.z) > reachedRadius(BIOME_DEBRIS_RADIUS_M, layer.bubble)) continue;
+    if (!lotOf(layer.bubble).covers(px, pz) || Math.hypot(px - here.x, pz - here.z) > reachedRadius(BIOME_DEBRIS_RADIUS_M, layer.bubble)) continue;
     if (pointInAreas(builtUp, px, pz)) continue;
     if (layer._onRoad(px, pz)) continue;
 

@@ -1,3 +1,4 @@
+import { lotOf } from '../core/decorLot.js';
 import { finishGeneration } from '../core/generationSteps.js';
 /*
  * roadGraph — recoudre les chaussées entre elles avant de les dessiner. Une
