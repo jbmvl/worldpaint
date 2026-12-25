@@ -138,3 +138,25 @@ test('les coutures ne ferment que le sol réellement découpé', () => {
   assert.ok(Math.min(...along) > -3.9);
   assert.equal(seams(-0.5).length, 0);
 });
+
+test('seule une tuile qu’une bouche atteint porte la matière qui découpe le sol', async () => {
+  const THREE = await import('three');
+  const { TerrainBubble } = await import('../src/terrain/terrainBubble.js');
+  const bubble=Object.create(TerrainBubble.prototype);
+  const plain={},pierced={},published=[];
+  bubble.materials={material:plain,piercedMaterial:pierced,setTunnelMouths:m=>published.push(m)};
+  const tile=x=>({mesh:{geometry:new THREE.BoxGeometry(100,40,100).translate(x,0,0),material:plain}});
+  const near=tile(0),far=tile(300);
+  bubble.group=new THREE.Group();bubble._piercedWarm=new THREE.Object3D();
+  bubble.tiles=new Map([['near',near],['far',far],['pending',{mesh:null}]]);
+  const mouth={x:70,z:0,y:0,radius:4,dx:1,dz:0,apron:6};
+  bubble.setTunnelMouths([]);
+  assert.equal(bubble.group.children.length,0,'sans tunnel, aucune matière de plus à compiler');
+  bubble.setTunnelMouths([mouth]);
+  assert.deepEqual(bubble.group.children,[bubble._piercedWarm]);
+  assert.equal(near.mesh.material,pierced,'la bouche posée juste au-delà du bord découpe encore la tuile');
+  assert.equal(far.mesh.material,plain);
+  assert.deepEqual(published,[[],[mouth]]);
+  bubble.setTunnelMouths([]);
+  assert.equal(near.mesh.material,plain,'la découpe part avec la bouche');
+});

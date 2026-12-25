@@ -184,7 +184,7 @@ appels et triangles par couche (passe d'ombre à part) et temps gagné en
 d'un pixel : `finish()` ne bloque pas quand le rendu vit dans un autre
 processus. Un Mac n'est pas un téléphone : on y lit des proportions.
 
-Trois règles en sortent, à ne pas défaire :
+Quatre règles en sortent, à ne pas défaire :
 
 - **Le sol se dessine après ce qui le cache, le ciel en dernier.** La matière
   du sol est la plus chère de l'image, et une rue la couvre presque partout :
@@ -203,6 +203,11 @@ Trois règles en sortent, à ne pas défaire :
   bâti et la voirie de rue, quelques centaines de milliers de triangles
   chacun, ne partent au GPU que pour les cases dans le champ, et dans le carré
   de la carte d'ombres.
+- **Pas de `discard` dans une matière opaque qui couvre l'image**, pas même
+  derrière un test qui ne passe jamais : sa seule présence dans le programme
+  prive un GPU à tuiles du rejet des fragments cachés. Le sol percé par les
+  bouches de tunnel a donc sa propre matière (`terrain-pierced`), portée par
+  les seules tuiles qu'une bouche atteint (`mouthsPierce`).
 
 Relevé de Lyon (Presqu'île, 2560 × 1600, Apple M4 Pro, moyenne de huit caps,
 plancher du banc de 2,5 ms compris) : 6,8 → 3,2 ms par image, 1,30 M → 0,79 M

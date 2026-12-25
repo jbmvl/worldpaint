@@ -230,7 +230,14 @@ export class TerrainMaterialFactory {
     this.waterRippleTexture = repeated(createWaterNormalCanvas());
 
     this.material = this._create();
-    this.setTunnelMouths = installTunnelMouths(THREE, this.material);
+    // Le `discard` des bouches prive le GPU de l'élimination des pixels cachés
+    // sur tout le maillage : il a sa matière à part, réservée aux tuiles percées
+    // (`TerrainBubble.setTunnelMouths`). Les uniformes restent communs.
+    this.piercedMaterial = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    this.piercedMaterial.name = 'terrain-pierced';
+    this.piercedMaterial.onBeforeCompile = this.material.onBeforeCompile;
+    this.piercedMaterial.customProgramCacheKey = this.material.customProgramCacheKey;
+    this.setTunnelMouths = installTunnelMouths(THREE, this.piercedMaterial);
   }
 
   get textures() {
@@ -1306,6 +1313,7 @@ export class TerrainMaterialFactory {
 
   dispose() {
     this.material.dispose();
+    this.piercedMaterial.dispose();
     for (const texture of this.textures) texture.dispose();
     this.setTunnelMouths.texture?.dispose();
   }

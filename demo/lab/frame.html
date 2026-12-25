@@ -247,7 +247,77 @@ function fragments(name, { depth = true } = {}) {
   return { fragments: sum, pixels, screen: w * h };
 }
 
-window.frameLab = { mount, cpu, fragments, setWeather(w) { weather = w; draw(); }, measure, breakdown, ablate, pose, draw, time, renderer, scene, camera, get world() { return world; } };
+/*
+ * Chronomètre du GPU (`EXT_disjoint_timer_query_webgl2`) : passe d'ombre et
+ * image séparées, sans l'aller-retour de relecture qui pèse plus que l'image.
+ */
+const timer = renderer.getContext().getExtension('EXT_disjoint_timer_query_webgl2');
+const renderShadows = renderer.shadowMap.render;
+let watch = null;
+renderer.shadowMap.render = function (...args) {
+  if (!watch) return renderShadows.apply(this, args);
+  watch.begin('shadow');
+  renderShadows.apply(this, args);
+  watch.end();
+  watch.begin('image');
+};
+
+/** Temps GPU médians (ombre, image) et temps CPU de `render`, en ms, sur `frames` images. */
+async function gpu(frames = 20) {
+  if (!timer) return null;
+  const gl = renderer.getContext();
+  const queries = { shadow: [], image: [] };
+  const submit = [];
+  watch = {
+    begin(kind) { const q = gl.createQuery(); queries[kind].push(q); gl.beginQuery(timer.TIME_ELAPSED_EXT, q); },
+    end() { gl.endQuery(timer.TIME_ELAPSED_EXT); },
+  };
+  const render = renderer.render;
+  renderer.render = function (...args) { const t0 = performance.now(); render.apply(this, args); submit.push(performance.now() - t0); };
+  try {
+    for (let i = 0; i < frames; i++) { draw(); watch.end(); if (i % 4 === 3) await new Promise((r) => setTimeout(r)); }
+  } finally { watch = null; renderer.render = render; }
+  const read = async (list) => {
+    const values = [];
+    for (const q of list) {
+      while (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) await new Promise((r) => setTimeout(r, 1));
+      values.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6);
+      gl.deleteQuery(q);
+    }
+    return median(values);
+  };
+  return { shadow: await read(queries.shadow), image: await read(queries.image), submit: median(submit) };
+}
+
+/** Ablation par couche au chronomètre GPU : image entière et image amputée alternées, médiane des écarts. */
+async function ablateGpu(headingDeg = 0, { frames = 16, rounds = 7, at = {} } = {}) {
+  const drawn = new Set(breakdown(headingDeg, at).map((r) => r.layer.split('/')[0].replace(/-.*$/, '')));
+  const groups = new Map();
+  scene.traverse((o) => {
+    if (!o.isMesh && !o.isPoints && !o.isLine) return;
+    const key = label(o).split('/')[0].replace(/-.*$/, '');
+    if (!drawn.has(key) || !o.visible) return;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(o);
+  });
+  await gpu(60);
+  const full = await gpu(60);
+  const rows = [];
+  for (const [layer, objects] of groups) {
+    const gaps = { shadow: [], image: [], submit: [] };
+    for (let r = 0; r < rounds; r++) {
+      const on = await gpu(frames);
+      for (const o of objects) o.visible = false;
+      const off = await gpu(frames);
+      for (const o of objects) o.visible = true;
+      for (const k in gaps) gaps[k].push(on[k] - off[k]);
+    }
+    rows.push({ layer, objects: objects.length, shadow: median(gaps.shadow), image: median(gaps.image), submit: median(gaps.submit) });
+  }
+  return { full, layers: rows.sort((a, b) => b.image + b.shadow - a.image - a.shadow) };
+}
+
+window.frameLab = { mount, cpu, gpu, ablateGpu, fragments, setWeather(w) { weather = w; draw(); }, measure, breakdown, ablate, pose, draw, time, renderer, scene, camera, get world() { return world; } };
 window.frameLabReady = true;
 </script>
 </body>

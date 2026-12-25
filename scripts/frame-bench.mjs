@@ -7,10 +7,14 @@
  *   node scripts/frame-bench.mjs [--lieu lyon] [--lng … --lat …] [--caps 8]
  *        [--detail 375] [--niveau full|light] [--dpr 2] [--ombre 2048] [--taille 1280x800]
  *        [--shot <fichier.png>] [--out <fichier.json>] [--sans-ablation]
- *        [--meteo sec|pluie-legere|forte-pluie|neige|orage|<JSON>]
+ *        [--gpu-couches] [--meteo sec|pluie-legere|forte-pluie|neige|orage|<JSON>]
  *
  * `--meteo` reprend ce que le jeu envoie (`sceneWeather.js` de 1230-bornes)
  * pour une famille de codes WMO ; un JSON passe un état arbitraire.
+ *
+ * Le chronomètre GPU sépare passe d'ombre et image ; `--gpu-couches` l'applique
+ * à chaque couche, éteinte puis rallumée en alternance.
+ * Les deux passes se chevauchent sur un GPU à tuiles : comparer leur total.
  *
  * Rend le temps d'image par cap, puis, sur le cap le plus cher, les appels et
  * triangles par couche et le temps gagné en éteignant chaque couche. Un Mac
@@ -54,6 +58,20 @@ try {
   const falling = await page.evaluate(() => Object.fromEntries(['rain', 'snow'].map((n) => [n, { depth: window.frameLab.fragments(n), all: window.frameLab.fragments(n, { depth: false }) }])));
   const worst = views.reduce((a, b) => (b.ms > a.ms ? b : a));
   const breakdown = await page.evaluate((h) => window.frameLab.breakdown(h), worst.heading);
+  // Un cap après l'autre, deux tours : la fréquence du GPU dérive pendant la mesure.
+  const gpu = await page.evaluate(async (headings) => {
+    const lab = window.frameLab;
+    if (!(await lab.gpu(30))) return null;
+    const rows = [];
+    for (let i = 0; i < headings * 2; i++) {
+      const heading = (360 / headings) * (i % headings);
+      lab.pose(heading);
+      await lab.gpu(8);
+      rows.push({ heading, ...(await lab.gpu(40)) });
+    }
+    return rows;
+  }, Number(flag('caps', 8)));
+  const gpuLayers = gpu && args.includes('--gpu-couches') ? await page.evaluate((h) => window.frameLab.ablateGpu(h), worst.heading) : null;
   const ablation = args.includes('--sans-ablation') ? null : await page.evaluate((h) => window.frameLab.ablate(h), worst.heading);
   if (flag('shot', null)) { await page.evaluate((h) => { window.frameLab.pose(h); window.frameLab.draw(); }, worst.heading); await page.screenshot({ path: resolve(flag('shot')) }); }
 
@@ -63,6 +81,15 @@ try {
   console.log(`CPU par image : advance ${cpu.advanceMs.toFixed(3)} ms (p95 ${cpu.advanceP95Ms.toFixed(3)}), updateSky ${cpu.updateSkyMs.toFixed(3)} ms\n`);
   console.log('| cap | image (ms) | appels | triangles |\n| ---: | ---: | ---: | ---: |');
   for (const v of views) console.log(`| ${v.heading}° | ${v.ms.toFixed(2)} | ${v.calls} | ${k(v.triangles)} |`);
+  if (gpu) {
+    const mean = (key) => gpu.reduce((n, r) => n + r[key], 0) / gpu.length;
+    console.log(`\nGPU, moyenne des caps : ombre ${mean('shadow').toFixed(3)} ms, image ${mean('image').toFixed(3)} ms ; CPU de render ${mean('submit').toFixed(3)} ms`);
+  }
+  if (gpuLayers) {
+    const { full, layers } = gpuLayers;
+    console.log(`\nGPU par couche, cap ${worst.heading}° (ombre ${full.shadow.toFixed(3)} ms, image ${full.image.toFixed(3)} ms, CPU ${full.submit.toFixed(3)} ms)\n\n| couche | objets | ombre | image | CPU |\n| --- | ---: | ---: | ---: | ---: |`);
+    for (const r of layers) console.log(`| ${r.layer} | ${r.objects} | ${r.shadow.toFixed(3)} | ${r.image.toFixed(3)} | ${r.submit.toFixed(3)} |`);
+  }
   console.log(`\nCap ${worst.heading}° — par couche\n\n| couche | appels | triangles | appels (ombre) | triangles (ombre) |\n| --- | ---: | ---: | ---: | ---: |`);
   for (const r of breakdown.slice(0, 25)) console.log(`| ${r.layer} | ${r.draws} | ${k(r.triangles)} | ${r.shadowDraws} | ${k(r.shadowTriangles)} |`);
   const sum = (key) => breakdown.reduce((n, r) => n + r[key], 0);
@@ -73,7 +100,7 @@ try {
   }
   if (errors.length) console.log(`\nerreurs : ${errors.join(' | ')}`);
   const out = flag('out', null);
-  if (out) { mkdirSync(dirname(resolve(out)), { recursive: true }); writeFileSync(resolve(out), JSON.stringify({ webgl, meteo: query.get('meteo'), cpu, falling, views, breakdown, ablation, errors }, null, 2) + '\n'); }
+  if (out) { mkdirSync(dirname(resolve(out)), { recursive: true }); writeFileSync(resolve(out), JSON.stringify({ webgl, meteo: query.get('meteo'), cpu, falling, views, gpu, gpuLayers, breakdown, ablation, errors }, null, 2) + '\n'); }
 } finally {
   await browser.close();
   server.kill();

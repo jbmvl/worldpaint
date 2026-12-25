@@ -835,7 +835,7 @@ export class WorldComposer {
       // 2 bis. Ouvrages d'art — après les chaussées, dont ils habillent les
       //    travées et les têtes de tunnel.
       if (!await rebuild(this.bridges, 'ponts', this.roads.roadSegments, here, { earthworks: this.roads.earthworks, areas: this.roads.junctionAreas, roadIndex: this.roads.elevationIndex })) return false;
-      this.bubble.materials.setTunnelMouths?.(this.bridges.tunnelMouths ?? []);
+      this.bubble.setTunnelMouths?.(this.bridges.tunnelMouths ?? []);
 
       if (!await checkpoint()) return false;
 

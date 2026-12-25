@@ -9,7 +9,20 @@
  * les GPU Adreno plafonnent à 256 lumières de three.js comprises — au-delà, le
  * programme ne se lie pas et le sol disparaît.
  */
-const MAX_MOUTHS=24;
+export const MAX_MOUTHS=24;
+/** Longueur découpée derrière le seuil, en mètres. */
+const MOUTH_DEPTH_M=18;
+/** Marge autour d'une bouche : le grain et la neige déplacent les sommets dans le shader. */
+const PIERCE_MARGIN_M=10;
+
+/** Vrai si une bouche peut découper le sol compris dans cette boîte (x, z de la scène). */
+export function mouthsPierce(mouths,box) {
+  return mouths.slice(0,MAX_MOUTHS).some(m=>{
+    const reach=Math.hypot(Math.max(MOUTH_DEPTH_M,m.apron??6),m.radius)+PIERCE_MARGIN_M;
+    return m.x>box.min.x-reach && m.x<box.max.x+reach && m.z>box.min.z-reach && m.z<box.max.z+reach;
+  });
+}
+
 const TEXELS=3;
 export function installTunnelMouths(THREE, material) {
   const data=new Float32Array(TEXELS*MAX_MOUTHS*4);
@@ -46,7 +59,7 @@ export function installTunnelMouths(THREE, material) {
         vec2 right=vec2(cos(a+stepAngle),sin(a+stepAngle))*origin.w;
         float roof=1.0+0.85*mix(left.y,right.y,clamp((lateral-left.x)/(right.x-left.x),0.0,1.0));
         if(extra.x>0.0) roof=extra.x;
-        if(along>-extra.y && along<18.0 && across<origin.w && above>0.02 && height<roof) discard;
+        if(along>-extra.y && along<${MOUTH_DEPTH_M.toFixed(1)} && across<origin.w && above>0.02 && height<roof) discard;
       }`);
   };
   const key=material.customProgramCacheKey.bind(material);
