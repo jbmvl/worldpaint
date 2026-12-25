@@ -203,6 +203,11 @@ Quatre règles en sortent, à ne pas défaire :
   bâti et la voirie de rue, quelques centaines de milliers de triangles
   chacun, ne partent au GPU que pour les cases dans le champ, et dans le carré
   de la carte d'ombres.
+- **Un maillage dont l'ordre compte se dessine par plages**
+  (`layers/visibleBlocks.js`) : sol, lointain, voirie, rail, ouvrages, jardins
+  et mobilier gardent un seul maillage, et ne tirent que les blocs dans le
+  champ. Quatre appels au plus par maillage, et un trou de moins de 700
+  triangles se dessine : un appel coûte plus que lui.
 - **Pas de `discard` dans une matière opaque qui couvre l'image**, pas même
   derrière un test qui ne passe jamais : sa seule présence dans le programme
   prive un GPU à tuiles du rejet des fragments cachés. Le sol percé par les

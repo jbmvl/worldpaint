@@ -6,7 +6,7 @@ import { TerrainBubble } from '../src/terrain/terrainBubble.js';
 import { GenerationMetrics } from '../src/inspect/generationMetrics.js';
 test('le cache DEM évite les relectures et conserve exactement le maillage', () => {
  const b=Object.create(TerrainBubble.prototype);let reads=0;
- Object.assign(b,{THREE,elevation:{revision:0},verticalScale:1,frame:{scale:100,tileToLocal:(x,z)=>({x:x*100,z:z*100})},group:new THREE.Group(),materials:{material:new THREE.MeshLambertMaterial()},_sample:(x,z)=>{reads++;return x*3+z*2;},segmentsForTile:()=>8,_edgeSegmentsFor:()=>({north:8,south:8,east:8,west:8}),_neighboursLoaded:()=>true});
+ Object.assign(b,{THREE,elevation:{revision:0},verticalScale:1,frame:{scale:100,tileToLocal:(x,z)=>({x:x*100,z:z*100})},group:new THREE.Group(),materials:{material:new THREE.MeshLambertMaterial(),vertexReach:{reachM:0,riseM:0}},_sample:(x,z)=>{reads++;return x*3+z*2;},segmentsForTile:()=>8,_edgeSegmentsFor:()=>({north:8,south:8,east:8,west:8}),_neighboursLoaded:()=>true});
  Object.defineProperty(b,'_gradientStep',{value:.01});
  const tile={x:0,y:0,ring:0};b._buildMesh(tile);
  const positions=tile.mesh.geometry.attributes.position.array.slice();const first=reads;
@@ -18,7 +18,7 @@ test('le cache DEM évite les relectures et conserve exactement le maillage', ()
 });
 test('un recreusement à finesse égale ne déplace pas la surface', () => {
  const b=Object.create(TerrainBubble.prototype);
- Object.assign(b,{THREE,elevation:{revision:0},verticalScale:1,frame:{scale:100,tileToLocal:(x,z)=>({x:x*100,z:z*100})},group:new THREE.Group(),materials:{material:new THREE.MeshLambertMaterial()},_sample:(x,z)=>x+z,segmentsForTile:()=>8,_edgeSegmentsFor:()=>({north:8,south:8,east:8,west:8}),_neighboursLoaded:()=>true,_rebuildQueue:[],_surfaceDirty:false,_surfaceGeneration:0});
+ Object.assign(b,{THREE,elevation:{revision:0},verticalScale:1,frame:{scale:100,tileToLocal:(x,z)=>({x:x*100,z:z*100})},group:new THREE.Group(),materials:{material:new THREE.MeshLambertMaterial(),vertexReach:{reachM:0,riseM:0}},_sample:(x,z)=>x+z,segmentsForTile:()=>8,_edgeSegmentsFor:()=>({north:8,south:8,east:8,west:8}),_neighboursLoaded:()=>true,_rebuildQueue:[],_surfaceDirty:false,_surfaceGeneration:0});
  Object.defineProperty(b,'_gradientStep',{value:.01});
  const tile={x:0,y:0,ring:0};b._buildMesh(tile);b._settleSurface();
  assert.equal(b.surfaceGeneration,1);
@@ -34,7 +34,7 @@ test('le profilage est désactivable et enregistre aussi les erreurs', () => {
 });
 test('une tuile reconstruite en étapes garde sa géométrie affichée jusqu’à la dernière', () => {
  const b=Object.create(TerrainBubble.prototype);let slope=1;
- Object.assign(b,{THREE,elevation:{revision:0},verticalScale:1,frame:{scale:100,tileToLocal:(x,z)=>({x:x*100,z:z*100})},group:new THREE.Group(),materials:{material:new THREE.MeshLambertMaterial()},_sample:(x,z)=>slope*(x+z),segmentsForTile:()=>8,_edgeSegmentsFor:()=>({north:8,south:8,east:8,west:8}),_neighboursLoaded:()=>true});
+ Object.assign(b,{THREE,elevation:{revision:0},verticalScale:1,frame:{scale:100,tileToLocal:(x,z)=>({x:x*100,z:z*100})},group:new THREE.Group(),materials:{material:new THREE.MeshLambertMaterial(),vertexReach:{reachM:0,riseM:0}},_sample:(x,z)=>slope*(x+z),segmentsForTile:()=>8,_edgeSegmentsFor:()=>({north:8,south:8,east:8,west:8}),_neighboursLoaded:()=>true});
  Object.defineProperty(b,'_gradientStep',{value:.01});
  const tile={x:0,y:0,ring:0};b._buildMesh(tile);
  const shown=tile.mesh.geometry.attributes.position.array.slice();
@@ -50,7 +50,7 @@ test('une tuile reconstruite en étapes garde sa géométrie affichée jusqu’�
 test('à deux pas de pente par maille, un sommet intérieur lit deux points et garde sa pente', () => {
  let reads=0;const relief=(x,z)=>180+Math.sin(x*9)*4+Math.cos(z*7)*3;
  const faire=(pas)=>{const b=Object.create(TerrainBubble.prototype);
-  Object.assign(b,{THREE,elevation:{revision:0},verticalScale:1,frame:{scale:100,tileToLocal:(x,z)=>({x:x*100,z:z*100})},group:new THREE.Group(),materials:{material:new THREE.MeshLambertMaterial()},_sample:(x,z)=>{reads++;return relief(x,z);},segmentsForTile:()=>8,_edgeSegmentsFor:()=>({north:8,south:8,east:8,west:8}),_neighboursLoaded:()=>true});
+  Object.assign(b,{THREE,elevation:{revision:0},verticalScale:1,frame:{scale:100,tileToLocal:(x,z)=>({x:x*100,z:z*100})},group:new THREE.Group(),materials:{material:new THREE.MeshLambertMaterial(),vertexReach:{reachM:0,riseM:0}},_sample:(x,z)=>{reads++;return relief(x,z);},segmentsForTile:()=>8,_edgeSegmentsFor:()=>({north:8,south:8,east:8,west:8}),_neighboursLoaded:()=>true});
   Object.defineProperty(b,'_slopeStep',{value:pas});const tile={x:0,y:0,ring:1};reads=0;b._buildMesh(tile);return tile.mesh.geometry.attributes.normal.array;};
  const normals=faire(1/16);
  assert.equal(reads,49*3+32*5);

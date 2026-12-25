@@ -698,6 +698,15 @@ export class TerrainMaterialFactory {
     uniforms.uGroundOrigin = this.groundOrigin;
     uniforms.uSnowOrigin = this.groundOrigin;
     this._uniforms = uniforms;
+    /**
+     * Ce que le shader déplace un sommet, au plus, en mètres : grain et
+     * glissement en tous sens, couvert lointain vers le haut. Les boîtes de
+     * `visibleBlocks` s'en écartent d'autant.
+     */
+    this.vertexReach = {
+      reachM: Math.max(uniforms.uRockGrain.value.y, uniforms.uGrainAmplitudeM.value, ...uniforms.uSurfaceGrainAmplitude.value) + uniforms.uGrainShift.value.y,
+      riseM: Math.max(...uniforms.uCanopyRise.value.map(({ x, y }) => x + y)),
+    };
 
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);

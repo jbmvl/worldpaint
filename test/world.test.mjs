@@ -3573,6 +3573,7 @@ function meshHarness({ segments = 192, slope = 0.6, theta = Math.PI / 5, halfWid
   const TILE = 890;
   const THREE = {
     BufferGeometry: class {
+      userData = {};
       setAttribute(name, attribute) { this[name] = attribute; }
       setIndex(attribute) { this.index = attribute; }
       computeBoundingSphere() {}
@@ -3590,7 +3591,7 @@ function meshHarness({ segments = 192, slope = 0.6, theta = Math.PI / 5, halfWid
   bubble.verticalScale = 1;
   bubble.group = { add() {} };
   bubble.tiles = new Map();
-  bubble.materials = { material: {} };
+  bubble.materials = { material: {}, vertexReach: { reachM: 0, riseM: 0 } };
   bubble._cutGeneration = 1;
   bubble._junctions = null;
   bubble.disposed = false;
@@ -9074,6 +9075,7 @@ function stubWorksTHREE() {
   class BufferGeometry {
     constructor() {
       this.attributes = {};
+      this.userData = {};
       this.index = null;
     }
     setAttribute(name, attribute) {

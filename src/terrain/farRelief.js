@@ -45,6 +45,7 @@ import { SURFACE_KINDS, surfaceId } from './groundClassMap.js';
 import { paintFarCoverSteps, fillFarGap } from './farCover.js';
 import { readFarRiversSteps, farRiverRibbon, heightOn } from './farRivers.js';
 import { GenerationBudget } from '../core/generationBudget.js';
+import { drawVisibleBlocks, gridBlocks, gridBoxes, setBlocks } from '../layers/visibleBlocks.js';
 import { SNOW_COVER_GLSL, snowUniforms, snowOrigin } from './snowCover.js';
 import { ICE_COVER_GLSL, iceUniforms } from './iceCover.js';
 
@@ -55,6 +56,8 @@ const WATER_ID = surfaceId('water');
 export const FAR_DEM_ZOOM_DROP = 5;
 /** Mailles par tuile de la bulle et par côté : un pixel du MNT lointain. */
 export const FAR_CELLS_PER_TILE = 8;
+/** Côté d'un bloc de dessin (`visibleBlocks`), en mailles : huit cents mètres environ. */
+const FAR_BLOCK_CELLS = 8;
 /** Plongée de la nappe sous la bulle, en mètres. */
 export const FAR_SKIRT_DROP_M = 120;
 /** Retrait de la nappe sous la surface de la bulle, à son bord, en mètres. */
@@ -102,10 +105,13 @@ export function farGrid(n, covered, heights) {
   }
   const sunk = (v) => role[v] === FAR_SUNK;
 
+  // Par blocs (`visibleBlocks`) : la nappe couvre tout l'horizon, le champ n'en voit qu'un secteur.
+  const blocks = gridBlocks(n, FAR_BLOCK_CELLS);
+  const starts = new Uint32Array(blocks.length / 4 + 1);
   const index = new Uint32Array(n * n * 6);
   let count = 0;
-  for (let j = 0; j < n; j++) {
-    for (let i = 0; i < n; i++) {
+  for (let b = 0; b < starts.length - 1; b++) {
+    for (let j = blocks[b * 4 + 1]; j < blocks[b * 4 + 3]; j++) for (let i = blocks[b * 4]; i < blocks[b * 4 + 2]; i++) {
       const a = j * side + i;
       const b = a + 1;
       const c = a + side;
@@ -115,8 +121,9 @@ export function farGrid(n, covered, heights) {
       index[count++] = a; index[count++] = c; index[count++] = b;
       index[count++] = b; index[count++] = c; index[count++] = d;
     }
+    starts[b + 1] = count;
   }
-  return { role, index: index.slice(0, count) };
+  return { role, index: index.slice(0, count), blocks, starts };
 }
 
 export class FarRelief {
@@ -171,6 +178,7 @@ export class FarRelief {
     this.mesh.visible = false;
     // L'ombre du relief n'atteint que ce qui reçoit les ombres.
     this.mesh.receiveShadow = true;
+    drawVisibleBlocks(THREE, this.mesh);
     scene.add(this.mesh);
     const riverMaterial = new THREE.MeshLambertMaterial({ flatShading: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
     riverMaterial.onBeforeCompile = this.material.onBeforeCompile;
@@ -437,7 +445,7 @@ export class FarRelief {
     const side = n + 1;
     const heights = this._heights;
     const covered = (i, j) => meshed.has(Math.floor(j / cells) * this.blockSize + Math.floor(i / cells));
-    const { role, index } = farGrid(n, covered, heights);
+    const { role, index, blocks, starts } = farGrid(n, covered, heights);
 
     const origin = frame.tileToLocal(x0, y0);
     const step = frame.scale / cells;
@@ -473,6 +481,7 @@ export class FarRelief {
     geometry.setAttribute('aSea', new THREE.BufferAttribute(sea, 1, true));
     geometry.setIndex(new THREE.BufferAttribute(index, 1));
     geometry.computeBoundingSphere();
+    setBlocks(geometry, { starts, boxes: gridBoxes(blocks, side, positions) });
     mesh.geometry.dispose();
     mesh.geometry = geometry;
     this._palette.uFarGrid.value.set(origin.x, origin.z, 1 / step);

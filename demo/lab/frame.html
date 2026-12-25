@@ -137,30 +137,29 @@ function label(object) {
   return names.length === 1 || names[1].startsWith(names[0]) ? names.at(-1) : names.join('/');
 }
 
-function triangles(geometry, object, group) {
-  if (object.isLine || object.isPoints) return 0;
-  const total = geometry.index ? geometry.index.count : geometry.attributes?.position?.count ?? 0;
-  const start = Math.max(geometry.drawRange?.start ?? 0, group?.start ?? 0);
-  const end = Math.min(total, (geometry.drawRange?.start ?? 0) + (geometry.drawRange?.count ?? Infinity), group ? group.start + group.count : Infinity);
-  const instances = object.isInstancedMesh ? object.count : geometry.isInstancedBufferGeometry ? geometry.instanceCount ?? 1 : 1;
-  return Math.max(0, Math.floor((end - start) / 3)) * Math.max(0, instances);
-}
-
 /** Appels et triangles d'une image par couche, après élagage ; la passe d'ombre dessine sans scène. */
 function breakdown(headingDeg = 0, at = {}) {
   pose(headingDeg, at);
   draw();
   const layers = new Map();
+  let row = null;
+  let shadow = false;
   const original = renderer.renderBufferDirect;
+  // Le compteur de three, seul à voir les tirages par plages (`visibleBlocks`).
+  const count = renderer.info.update;
+  renderer.info.update = function (length, mode, instances) {
+    const n = mode === renderer.getContext().TRIANGLES ? Math.floor(length / 3) * instances : 0;
+    if (shadow) { row.shadowDraws++; row.shadowTriangles += n; } else { row.draws++; row.triangles += n; }
+    return count.call(this, length, mode, instances);
+  };
   renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
     const key = label(object);
-    let row = layers.get(key);
+    row = layers.get(key);
     if (!row) layers.set(key, row = { draws: 0, triangles: 0, shadowDraws: 0, shadowTriangles: 0 });
-    const n = triangles(geometry, object, group);
-    if (sc) { row.draws++; row.triangles += n; } else { row.shadowDraws++; row.shadowTriangles += n; }
+    shadow = !sc;
     return original.call(this, cam, sc, geometry, material, object, group);
   };
-  try { draw(); } finally { renderer.renderBufferDirect = original; }
+  try { draw(); } finally { renderer.renderBufferDirect = original; renderer.info.update = count; }
   return [...layers.entries()].map(([layer, row]) => ({ layer, ...row })).sort((a, b) => (b.triangles + b.shadowTriangles) - (a.triangles + a.shadowTriangles));
 }
 
