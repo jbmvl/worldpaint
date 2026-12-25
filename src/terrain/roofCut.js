@@ -219,27 +219,24 @@ function buildingRings(entry) {
   const side = (40075016.686 * Math.cos(Math.atan(Math.sinh(n)))) / Math.pow(2, entry.z);
   const minArea = (ROOF_MIN_AREA_M2 / (side * side)) * (layer?.extent ?? 1) ** 2;
   for (let i = 0; i < (layer?.length ?? 0); i++) {
-    let geometry;
+    let read;
     try {
-      geometry = layer.feature(i).loadGeometry();
+      read = layer.feature(i).readRings();
     } catch (e) {
       continue;
     }
-    for (const ring of geometry) {
-      if (ring.length < 4) continue;
+    const { points, starts, count } = read;
+    for (let r = 0; r < count; r++) {
+      const first = starts[r], end = starts[r + 1];
+      if (end - first < 8) continue;
       let area = 0;
-      for (let k = 0; k < ring.length; k++) {
-        const next = ring[(k + 1) % ring.length];
-        area += ring[k].x * next.y - next.x * ring[k].y;
+      for (let k = first; k < end; k += 2) {
+        const next = k + 2 < end ? k + 2 : first;
+        area += points[k] * points[next + 1] - points[next] * points[k + 1];
       }
       // Une cour (anneau intérieur) a une aire négative ; une maison est trop petite.
       if (area / 2 < minArea) continue;
-      const points = new Int16Array(ring.length * 2);
-      for (let k = 0; k < ring.length; k++) {
-        points[k * 2] = ring[k].x;
-        points[k * 2 + 1] = ring[k].y;
-      }
-      rings.push(points);
+      rings.push(Int16Array.from(points.subarray(first, end)));
     }
   }
   ringsByTile.set(entry, rings);

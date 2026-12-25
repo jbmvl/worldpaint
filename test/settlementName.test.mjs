@@ -41,8 +41,7 @@ test('un village-centre prime sur ses hameaux, sans étendre le masque urbain', 
 
 test('les tuiles de Montreuil-Bellay donnent le village-centre à La Fosse', async () => {
   const { readFileSync } = await import('node:fs');
-  const { VectorTile } = await import('@mapbox/vector-tile');
-  const { PbfReader } = await import('pbf');
+  const { VectorTile } = await import('../src/core/vectorTile.js');
   const { VectorTileSource } = await import('../src/core/vectorTileSource.js');
   const { createLocalFrame } = await import('../src/core/tileMath.js');
   const { collectPlaceNames, nearestNamedPlace } = await import('../src/layers/settlement.js');
@@ -50,7 +49,7 @@ test('les tuiles de Montreuil-Bellay donnent le village-centre à La Fosse', asy
   const tiles = [];
   for (let x = 8184; x <= 8186; x++) for (let y = 5753; y <= 5755; y++) {
     const file = new URL(`../demo/lab/places/station-montreuil-bellay/vector/14/${x}/${y}.pbf`, import.meta.url);
-    const tile = new VectorTile(new PbfReader(readFileSync(file)));
+    const tile = new VectorTile(readFileSync(file));
     source._store(`14/${x}/${y}`, { tile, x, y, z: 14 });
     tiles.push({ x, y });
   }

@@ -33,7 +33,6 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@mapbox/vector-tile": "^3.0.0",
     "pbf": "^5.1.2",
     "suncalc": "^1.9.0"
   },
@@ -47,6 +46,7 @@
     "node": ">=20"
   },
   "devDependencies": {
+    "@mapbox/vector-tile": "^3.0.0",
     "@tabler/icons": "^3.48.0"
   }
 }

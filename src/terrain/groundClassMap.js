@@ -357,13 +357,6 @@ for (let crop = 0; crop <= CROP_KINDS.length; crop++) GREEN_IS_CROP[crop * CROP_
 const RED_TO_ID = Uint8Array.from({ length: 256 }, (_, red) => Math.round(red / SURFACE_ID_STEP));
 const GREEN_TO_CROP = Uint8Array.from({ length: 256 }, (_, green) => Math.round(green / CROP_ID_STEP));
 
-/** Voisins consultés pour réparer un texel de bord : les huit, une limite oblique ne laissant parfois que les diagonales. */
-const REPAIR_OFFSETS = [
-  [-1, -1], [0, -1], [1, -1],
-  [-1, 0], [1, 0],
-  [-1, 1], [0, 1], [1, 1],
-];
-
 /**
  * Rend à chaque texel de bord la matière qui l'emporte, sur place.
  *
@@ -379,9 +372,9 @@ const REPAIR_OFFSETS = [
  * près de celui-là, et c'est elle qu'il reprend. La limite tombe donc au bon
  * demi-texel, au lieu d'inventer une matière absente du lieu.
  *
- * Deux passes, et c'est ce qui garantit le déterminisme : la première marque,
- * la seconde répare en ne lisant **que** des texels marqués peints, jamais un
- * texel déjà réparé. L'ordre de parcours ne change donc rien au résultat.
+ * Les huit voisins comptent, une limite oblique ne laissant parfois que les
+ * diagonales. La réparation ne lit **que** des texels peints, jamais un texel
+ * déjà réparé : l'ordre de parcours ne change rien au résultat.
  *
  * Le vert (la culture) n'a pas de signature à lui — il n'y a plus de canal
  * libre — et n'est vérifié que par son pas : un mélange de deux cultures sur
@@ -399,30 +392,58 @@ export function repairSurfaceEdges(data, pixels = CLASS_PIXELS) {
 /** Lignes réparées (ou réécrites par `drawSurfaceContoursSteps`) entre deux étapes. */
 const REPAIR_ROWS_PER_STEP = 64;
 
-/** `repairSurfaceEdges` en étapes, par bandes de lignes ; la première passe reste entière. */
+/** Un texel est peint si son rouge tombe pile sur un identifiant, que son bleu en porte la signature, et que son vert tombe pile sur une culture connue. */
+const isPainted = (data, i) => data[i + 2] === RED_TO_SIGNATURE[data[i]] && GREEN_IS_CROP[data[i + 1]] === 1;
+
+/** Les quatre canaux de chaque texel en un mot, rouge dans l'octet bas : deux voisins sont presque toujours égaux, et se comparent d'un coup. */
+const wordsOf = (data, total) => new Uint32Array(data.buffer, data.byteOffset, total);
+
+/** `repairSurfaceEdges` en étapes, par bandes de lignes. */
 export function* repairSurfaceEdgesSteps(data, pixels = CLASS_PIXELS, scratch = new ScratchArrays()) {
   const total = pixels * pixels;
-  const painted = scratch.take('repairPainted', Uint8Array, total);
-  let suspects = 0;
-
-  // Un texel est peint si son rouge tombe pile sur un identifiant, que son bleu
-  // en porte la signature, et que son vert tombe pile sur une culture connue.
+  const words = wordsOf(data, total);
   const band = pixels * REPAIR_ROWS_PER_STEP;
+  let suspects = scratch.atLeast('repairSuspects', Int32Array, band);
+  let count = 0;
   for (let from = 0; from < total; from += band) {
     if (from > 0) yield;
-    const end = Math.min(total, from + band);
-    for (let p = from, i = from * 4; p < end; p++, i += 4) {
-      if (data[i + 2] === RED_TO_SIGNATURE[data[i]] && GREEN_IS_CROP[data[i + 1]] === 1) painted[p] = 1;
-      else suspects++;
-    }
+    if (count + band > suspects.length) suspects = scratch.atLeast('repairSuspects', Int32Array, count + band);
+    count = findSuspects(data, words, from, Math.min(total, from + band), suspects, count);
   }
-  if (suspects === 0) return 0;
 
-  yield;
-  let repaired = 0;
-  for (let p = 0, next = band; p < total; p++) {
-    if (p === next) { next += band; yield; }
-    if (painted[p]) continue;
+  // Les remplaçants sont tous choisis avant d'être écrits : un texel réparé
+  // ne se distingue plus d'un texel peint.
+  const repairs = scratch.atLeast('repairWords', Uint32Array, count);
+  for (let from = 0; from < count; from += SUSPECTS_PER_STEP) {
+    yield;
+    chooseRepairs(data, words, pixels, suspects, repairs, from, Math.min(count, from + SUSPECTS_PER_STEP));
+  }
+  for (let s = 0; s < count; s++) words[suspects[s]] = repairs[s];
+  return count;
+}
+
+/** Texels réparés entre deux étapes : quelques millisecondes. */
+const SUSPECTS_PER_STEP = 20000;
+
+/** Ajoute à `suspects` les texels de `from` à `to` qui ne sont pas peints ; rend leur nouveau nombre. */
+function findSuspects(data, words, from, to, suspects, count) {
+  let known = 0;
+  let any = false;
+  for (let p = from; p < to; p++) {
+    const word = words[p];
+    if (any && word === known) continue;
+    if (isPainted(data, p * 4)) {
+      known = word;
+      any = true;
+    } else suspects[count++] = p;
+  }
+  return count;
+}
+
+/** Choisit le remplaçant des suspects de rang `from` à `to`, alpha gardé. */
+function chooseRepairs(data, words, pixels, suspects, repairs, from, to) {
+  for (let s = from; s < to; s++) {
+    const p = suspects[s];
     const i = p * 4;
     const red = data[i];
     const green = data[i + 1];
@@ -431,40 +452,32 @@ export function* repairSurfaceEdgesSteps(data, pixels = CLASS_PIXELS, scratch = 
 
     let bestScore = Infinity;
     let best = -1;
-    for (let o = 0; o < REPAIR_OFFSETS.length; o++) {
-      const nx = x + REPAIR_OFFSETS[o][0];
-      const ny = y + REPAIR_OFFSETS[o][1];
-      if (nx < 0 || ny < 0 || nx >= pixels || ny >= pixels) continue;
-      const q = ny * pixels + nx;
-      if (!painted[q]) continue;
-      const j = q * 4;
-      // Le rouge décide, le vert départage : deux parcelles de la même matière
-      // et de cultures différentes ne diffèrent que par lui.
-      const score = Math.abs(data[j] - red) * 1024 + Math.abs(data[j + 1] - green);
-      if (score < bestScore) {
-        bestScore = score;
-        best = j;
+    for (let ny = Math.max(0, y - 1); ny <= y + 1 && ny < pixels; ny++) {
+      for (let nx = Math.max(0, x - 1); nx <= x + 1 && nx < pixels; nx++) {
+        const q = ny * pixels + nx;
+        const j = q * 4;
+        if (q === p || !isPainted(data, j)) continue;
+        // Le rouge décide, le vert départage : deux parcelles de la même matière
+        // et de cultures différentes ne diffèrent que par lui.
+        const score = Math.abs(data[j] - red) * 1024 + Math.abs(data[j + 1] - green);
+        if (score < bestScore) {
+          bestScore = score;
+          best = q;
+        }
       }
     }
 
-    if (best >= 0) {
-      data[i] = data[best];
-      data[i + 1] = data[best + 1];
-      data[i + 2] = data[best + 2];
-    } else {
+    let word;
+    if (best >= 0) word = words[best];
+    else {
       // Aucun voisin peint : un trait plus étroit qu'un texel, entièrement fait
-      // de bord. On arrondit, faute de mieux — c'est ce que faisait toute la
-      // carte avant cette passe.
-      const id = Math.min(SURFACE_KINDS.length, Math.round(data[i] / SURFACE_ID_STEP));
-      const crop = Math.min(CROP_KINDS.length, Math.round(data[i + 1] / CROP_ID_STEP));
-      data[i] = id * SURFACE_ID_STEP;
-      data[i + 1] = crop * CROP_ID_STEP;
-      data[i + 2] = surfaceSignature(id);
+      // de bord. On arrondit, faute de mieux.
+      const id = Math.min(SURFACE_KINDS.length, Math.round(red / SURFACE_ID_STEP));
+      const crop = Math.min(CROP_KINDS.length, Math.round(green / CROP_ID_STEP));
+      word = (id * SURFACE_ID_STEP) | ((crop * CROP_ID_STEP) << 8) | (surfaceSignature(id) << 16);
     }
-    repaired++;
+    repairs[s] = (word & 0xffffff) | (words[p] & 0xff000000);
   }
-
-  return repaired;
 }
 /**
  * Étiquette d'un texel pour le tracé des limites : la matière, ou la culture
@@ -490,30 +503,53 @@ export const FARMLAND_ID = SURFACE_KINDS.indexOf('farmland') + 1;
 export function* drawSurfaceContoursSteps(data, pixels = CLASS_PIXELS, scratch = new ScratchArrays()) {
   const total = pixels * pixels;
   const labels = scratch.take('contourLabels', Uint8Array, total);
+  const words = wordsOf(data, total);
   const band = pixels * REPAIR_ROWS_PER_STEP;
   for (let from = 0; from < total; from += band) {
     if (from > 0) yield;
-    const end = Math.min(total, from + band);
-    for (let p = from, i = from * 4; p < end; p++, i += 4) {
-      const id = RED_TO_ID[data[i]];
-      const crop = id === FARMLAND_ID ? GREEN_TO_CROP[data[i + 1]] : 0;
-      labels[p] = crop > 0 ? CROP_LABEL_BASE + crop : id;
-    }
+    labelTexels(data, words, labels, from, Math.min(total, from + band));
   }
   yield;
   const { distance, other } = yield* contourSurfaceSteps(labels, pixels, scratch);
   for (let from = 0; from < total; from += band) {
     yield;
-    const end = Math.min(total, from + band);
-    for (let p = from, i = from * 4; p < end; p++, i += 4) {
-      const label = labels[p];
-      const crop = label >= CROP_LABEL_BASE;
-      const reach = distance[p];
-      data[i] = (crop ? FARMLAND_ID : label) * SURFACE_ID_STEP;
-      data[i + 1] = crop ? (label - CROP_LABEL_BASE) * CROP_ID_STEP : 0;
-      data[i + 2] = reach === CONTOUR_REACH_TEXELS ? 255 : Math.round((reach / CONTOUR_REACH_TEXELS) * 255);
-      data[i + 3] = other[p] + 1;
+    writeContours(words, labels, distance, other, from, Math.min(total, from + band));
+  }
+}
+
+/** Un texel tel que publié : matière et culture de `label`, distance au trait (`blue`), étiquette d'en face plus un. */
+function contourWord(label, blue, facing) {
+  const crop = label >= CROP_LABEL_BASE;
+  const red = (crop ? FARMLAND_ID : label) * SURFACE_ID_STEP;
+  const green = crop ? (label - CROP_LABEL_BASE) * CROP_ID_STEP : 0;
+  return red | (green << 8) | (blue << 16) | (facing << 24);
+}
+
+/** Étiquette de chaque texel, écrit du même coup comme s'il était loin de tout trait : `writeContours` ne reprend que les autres. */
+function labelTexels(data, words, labels, from, to) {
+  let known = ~words[from] >>> 0;
+  let label = 0;
+  let far = 0;
+  for (let p = from; p < to; p++) {
+    const word = words[p];
+    if (word !== known) {
+      known = word;
+      const id = RED_TO_ID[data[p * 4]];
+      const crop = id === FARMLAND_ID ? GREEN_TO_CROP[data[p * 4 + 1]] : 0;
+      label = crop > 0 ? CROP_LABEL_BASE + crop : id;
+      far = contourWord(label, 255, 0);
     }
+    labels[p] = label;
+    words[p] = far;
+  }
+}
+
+/** Écrit les texels à portée d'un trait. */
+function writeContours(words, labels, distance, other, from, to) {
+  for (let p = from; p < to; p++) {
+    const facing = other[p];
+    if (facing < 0) continue;
+    words[p] = contourWord(labels[p], Math.round((distance[p] / CONTOUR_REACH_TEXELS) * 255), facing + 1);
   }
 }
 
@@ -539,8 +575,7 @@ export function paintRoadVerges(data, pixels, segments, at) {
   const farmRed = FARMLAND_ID * SURFACE_ID_STEP;
   const grassId = surfaceId('grass');
   let turned = 0;
-  forTexelsNearSegments(pixels, segments, at, 0, (i) => {
-    if (data[i] !== farmRed) return;
+  forTexelsNearSegments(pixels, segments, at, 0, (i) => data[i] === farmRed, (i) => {
     data[i] = grassId * SURFACE_ID_STEP;
     data[i + 1] = 0;
     data[i + 2] = surfaceSignature(grassId);
@@ -572,8 +607,7 @@ export function paintWaterwayBeds(data, pixels, segments, at) {
   const waterId = surfaceId('water');
   const waterRed = waterId * SURFACE_ID_STEP;
   let turned = 0;
-  forTexelsNearSegments(pixels, segments, at, 0.5 / at.perMeter, (i) => {
-    if (data[i] === waterRed) return;
+  forTexelsNearSegments(pixels, segments, at, 0.5 / at.perMeter, (i) => data[i] !== waterRed, (i) => {
     data[i] = waterRed;
     data[i + 1] = 0;
     data[i + 2] = surfaceSignature(waterId);
@@ -583,11 +617,12 @@ export function paintWaterwayBeds(data, pixels, segments, at) {
 }
 
 /**
- * Appelle `visit(indice)` pour chaque texel dont le centre tombe à moins de
- * `max(portée du tronçon, minReach)` de son axe. Tronçons : cinq nombres,
+ * Appelle `visit(indice)` pour chaque texel concerné dont le centre tombe à
+ * moins de `max(portée du tronçon, minReach)` de son axe. `concerns(indice)`
+ * passe avant la distance : une lecture écarte presque tous les texels. Tronçons : cinq nombres,
  * `ax, az, bx, bz, portée`, en mètres locaux.
  */
-function forTexelsNearSegments(pixels, segments, { left, top, perMeter }, minReach, visit) {
+function forTexelsNearSegments(pixels, segments, { left, top, perMeter }, minReach, concerns, visit) {
   for (let k = 0; k + 4 < segments.length; k += 5) {
     const ax = segments[k], az = segments[k + 1], bx = segments[k + 2], bz = segments[k + 3];
     const reach = Math.max(segments[k + 4], minReach);
@@ -601,10 +636,12 @@ function forTexelsNearSegments(pixels, segments, { left, top, perMeter }, minRea
     for (let ty = y0; ty <= y1; ty++) {
       const z = top + (ty + 0.5) / perMeter;
       for (let tx = x0; tx <= x1; tx++) {
+        const i = (ty * pixels + tx) * 4;
+        if (!concerns(i)) continue;
         const x = left + (tx + 0.5) / perMeter;
         const t = length2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / length2)) : 0;
         if (Math.hypot(x - ax - t * dx, z - az - t * dz) > reach) continue;
-        visit((ty * pixels + tx) * 4);
+        visit(i);
       }
     }
   }

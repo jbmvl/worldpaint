@@ -47,15 +47,17 @@ function tileWalls(entry) {
   for (let i = 0; i < (layer?.length ?? 0); i++) {
     let rings;
     try {
-      rings = layer.feature(i).loadGeometry();
+      rings = layer.feature(i).readRings();
     } catch (e) {
       continue;
     }
-    for (const ring of rings) {
-      if (ring.length < 4) continue;
+    const { points, starts, count } = rings;
+    for (let r = 0; r < count; r++) {
+      const first = starts[r], last = starts[r + 1] - 2;
+      if (last - first < 6) continue;
       let length = 0;
-      for (let k = 1; k < ring.length; k++) length += Math.hypot(ring[k].x - ring[k - 1].x, ring[k].y - ring[k - 1].y);
-      flat.push(entry.x + ring[0].x / layer.extent, entry.y + ring[0].y / layer.extent, length / layer.extent);
+      for (let k = first + 2; k <= last; k += 2) length += Math.hypot(points[k] - points[k - 2], points[k + 1] - points[k - 1]);
+      flat.push(entry.x + points[first] / layer.extent, entry.y + points[first + 1] / layer.extent, length / layer.extent);
     }
   }
   walls = Float64Array.from(flat);
