@@ -413,10 +413,12 @@ export function cropId(crop) {
   return index < 0 ? 0 : index + 1;
 }
 
-/** Culture ou état de culture porté par une valeur du canal vert, ou `null`. Fonction pure. */
+/** Culture de chaque octet du canal vert : lue à chaque point semé, elle ne se recalcule pas. */
+const CROP_OF_GREEN = Array.from({ length: 256 }, (_, green) => CROP_KINDS[Math.round(green / CROP_ID_STEP) - 1] || null);
+
+/** Culture ou état de culture porté par un octet du canal vert, ou `null`. Fonction pure. */
 export function cropFromId(green) {
-  const index = Math.round(green / CROP_ID_STEP) - 1;
-  return CROP_KINDS[index] || null;
+  return CROP_OF_GREEN[green] ?? null;
 }
 
 /** La culture d'une parcelle, état de saison ôté (`CROP_STAGE_OF`). Fonction pure. */
