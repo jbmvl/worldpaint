@@ -51,11 +51,12 @@ test('decorStepFor : le pas de relève se resserre avec le rayon, jamais au-del�
 
 test('wallLengthsByDistance range le périmètre des anneaux bâtis par couronne, une lecture par tuile', () => {
   let read = 0;
-  const square = (x, y, side) => [{ x, y }, { x: x + side, y }, { x: x + side, y: y + side }, { x, y: y + side }, { x, y }];
+  const square = (x, y, side) => [x, y, x + side, y, x + side, y + side, x, y + side, x, y];
+  const asRead = (...rings) => ({ points: Int32Array.from(rings.flat()), starts: rings.reduce((at, ring) => [...at, at.at(-1) + ring.length], [0]), count: rings.length });
   const layer = {
     extent: 1000,
     length: 2,
-    feature: (i) => ({ loadGeometry: () => { read++; return i === 0 ? [square(0, 0, 10)] : [square(500, 0, 20), [{ x: 1, y: 1 }]]; } }),
+    feature: (i) => ({ readRings: () => { read++; return i === 0 ? asRead(square(0, 0, 10)) : asRead(square(500, 0, 20), [1, 1]); } }),
   };
   const entry = { tile: { layers: { building: layer } }, x: 3, y: 5, z: 14 };
   const source = { entriesOf: () => [entry] };

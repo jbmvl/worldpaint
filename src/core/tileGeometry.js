@@ -9,8 +9,8 @@
 const within = (p, bounds) =>
   p[0] >= bounds.west && p[0] <= bounds.east && p[1] >= bounds.south && p[1] <= bounds.north;
 
+/** Le segment coupé à l'emprise, ou `null` : pour qui a un bout dehors. */
 function segment(a, b, bounds) {
-  if (within(a, bounds) && within(b, bounds)) return [a, b];
   let start = 0, end = 1;
   const dx = b[0] - a[0], dy = b[1] - a[1];
   for (const [p, q] of [[-dx, a[0] - bounds.west], [dx, bounds.east - a[0]],
@@ -31,23 +31,38 @@ function linesIn(lines, bounds) {
   const result = [];
   for (const line of lines) {
     let run = null;
+    let insideB = line.length > 0 && within(line[0], bounds);
     for (let i = 1; i < line.length; i++) {
-      const part = segment(line[i - 1], line[i], bounds);
-      if (!part || same(part[0], part[1])) { run = null; continue; }
-      // Une ligne exactement sur une couture appartient au côté ouest/nord.
-      if (part.every(p => p[0] === bounds.west) || part.every(p => p[1] === bounds.north)) {
-        run = null; continue;
+      let a = line[i - 1], b = line[i];
+      const insideA = insideB;
+      insideB = within(b, bounds);
+      if (!insideA || !insideB) {
+        const part = segment(a, b, bounds);
+        if (!part) { run = null; continue; }
+        [a, b] = part;
       }
-      if (run && same(run[run.length - 1], part[0])) run.push(part[1]);
-      else { run = part; result.push(run); }
+      // Une ligne exactement sur une couture appartient au côté ouest/nord.
+      if (same(a, b) || (a[0] === bounds.west && b[0] === bounds.west)
+        || (a[1] === bounds.north && b[1] === bounds.north)) { run = null; continue; }
+      if (run && same(run[run.length - 1], a)) run.push(b);
+      else { run = [a, b]; result.push(run); }
     }
   }
   return result;
 }
 
+/** Vrai si l'anneau est déjà ce que `ringIn` en ferait, à son aire près : fermé, sans sommet répété. */
+function isClean(ring) {
+  const last = ring.length - 1;
+  if (last < 3 || !same(ring[0], ring[last])) return false;
+  for (let i = 1; i <= last; i++) if (same(ring[i], ring[i - 1])) return false;
+  return true;
+}
+
 function ringIn(ring, bounds) {
   // Presque toute emprise tient dans sa tuile : rien à couper, seuls les doublons partent.
   const contained = ring.every(p => within(p, bounds));
+  if (contained && isClean(ring)) return areaOf(ring, ring.length - 1) === 0 ? null : ring;
   let points = ring.slice(0, -1);
   if (contained) points = points.filter((p, i) => !i || !same(p, points[i - 1]));
   else for (const [axis, value, sign] of [[0, bounds.west, 1], [0, bounds.east, -1],
@@ -69,13 +84,18 @@ function ringIn(ring, bounds) {
   }
   if (points.length > 1 && same(points[0], points.at(-1))) points.pop();
   if (points.length < 3) return null;
+  return areaOf(points, points.length) === 0 ? null : [...points, points[0]];
+}
+
+/** Double de l'aire signée des `count` premiers sommets, refermés sur le premier. */
+function areaOf(points, count) {
   let area = 0;
   const [x0, y0] = points[0];
-  for (let i = 0; i < points.length; i++) {
-    const p = points[i], q = points[(i + 1) % points.length];
+  for (let i = 0; i < count; i++) {
+    const p = points[i], q = points[(i + 1) % count];
     area = area + (p[0] - x0) * (q[1] - y0) - (q[0] - x0) * (p[1] - y0);
   }
-  return area === 0 ? null : [...points, points[0]];
+  return area;
 }
 
 function polygonIn(rings, bounds) {
