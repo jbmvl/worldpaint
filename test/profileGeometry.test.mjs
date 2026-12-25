@@ -29,6 +29,15 @@ for (const flat of [false, true]) for (const packed of [false, true]) {
     assert.deepEqual(actual.boundingSphere, expected.boundingSphere);
   });
 }
+test('facettes encodées : une couleur hors de [0, 1] reste en flottants', () => {
+  const data = buffer(5011);
+  data.colors[data.colors.length - 1] = 1.5;
+  const expected = packColoredGeometry(THREE, toColoredGeometry(THREE, data, { flat: true }));
+  const actual = finishGeneration(coloredProfileGeometrySteps(THREE, data, { flat: true, packed: true }));
+  assert.ok(actual.attributes.color.array instanceof Float32Array);
+  assert.deepEqual(actual.attributes.normal.array, expected.attributes.normal.array);
+  assert.deepEqual(actual.attributes.position.array, expected.attributes.position.array);
+});
 test('une grande géométrie rend la main avant de publier un résultat', () => {
   const steps = coloredProfileGeometrySteps(THREE, buffer(12000), { flat:true, packed:true });
   let turns = 0, result;
