@@ -47,20 +47,24 @@ const FACE_MAX_EDGES = 96;
  *          `inner` et `outer` bornent la chaussée de l'anneau depuis son centre.
  */
 export function findRoundabouts(edges, nodes, { unpaved = null } = {}) {
-  const around = new Map();
+  // Par nœud, ses voisins dans l'ordre des arêtes, puis dans celui des angles.
+  const around = [];
   const usable = [];
   for (const edge of edges || []) {
     if (edge.a === edge.b || unpaved?.has(edge.profile)) continue;
     if ((edge.works ?? WORK_NONE) !== WORK_NONE || (edge.level ?? LEVEL_GROUND) !== LEVEL_GROUND) continue;
     const index = usable.length;
     usable.push(edge);
-    for (const [from, to] of [[edge.a, edge.b], [edge.b, edge.a]]) {
-      const angle = Math.atan2(nodes.zs[to] - nodes.zs[from], nodes.xs[to] - nodes.xs[from]);
-      if (!around.has(from)) around.set(from, []);
-      around.get(from).push({ to, edge: index, angle });
-    }
+    (around[edge.a] ??= []).push({ to: edge.b, edge: index, angle: 0 });
+    (around[edge.b] ??= []).push({ to: edge.a, edge: index, angle: 0 });
   }
-  for (const list of around.values()) list.sort((p, q) => p.angle - q.angle || p.to - q.to);
+  for (let from = 0; from < around.length; from++) {
+    const list = around[from];
+    // À deux voisins, chacun précède l'autre dans les deux ordres.
+    if (!list || list.length < 3) continue;
+    for (const n of list) n.angle = Math.atan2(nodes.zs[n.to] - nodes.zs[from], nodes.xs[n.to] - nodes.xs[from]);
+    list.sort((p, q) => p.angle - q.angle || p.to - q.to);
+  }
 
   // Une demi-arête par sens : `2 * arête + (a → b ? 0 : 1)`.
   const half = (edge, from) => 2 * edge + (usable[edge].a === from ? 0 : 1);
@@ -86,7 +90,7 @@ export function findRoundabouts(edges, nodes, { unpaved = null } = {}) {
       faceEdges.push(usable[edge]);
       // Au nœud d'arrivée, la voisine qui précède celle d'où l'on vient :
       // la face reste à gauche de la marche.
-      const list = around.get(to);
+      const list = around[to];
       const back = list.findIndex((n) => n.edge === edge);
       const next = list[(back - 1 + list.length) % list.length];
       from = to;

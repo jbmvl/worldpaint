@@ -167,6 +167,7 @@ import {
   ROAD_TEXTURE_LENGTH,
   createRoadCanvas,
   createRoadEdgeCanvas,
+  roadEdgeNoise,
 } from '../materials/proceduralTextures.js';
 import { defaultTheme } from '../themes/default.js';
 import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
@@ -325,6 +326,7 @@ export function createRoadMaterials(THREE, roads = defaultTheme.roads) {
     junctions[surface] = material;
   }
 
+  const edgeNoise = new Map(); // un même bruit ronge tous les chemins
   for (const [key, profile] of Object.entries(roads.profiles)) {
     const texture = new THREE.CanvasTexture(createRoadCanvas(profile, roads));
     texture.colorSpace = THREE.SRGBColorSpace;
@@ -341,7 +343,9 @@ export function createRoadMaterials(THREE, roads = defaultTheme.roads) {
     // le masque le découpe au seuil plutôt que de le fondre.
     let edge = null;
     if (profile.ragged > 0) {
-      edge = new THREE.CanvasTexture(createRoadEdgeCanvas(profile));
+      const side = profile.texture ?? 64;
+      if (!edgeNoise.has(side)) edgeNoise.set(side, roadEdgeNoise(side));
+      edge = new THREE.CanvasTexture(createRoadEdgeCanvas(profile, edgeNoise.get(side)));
       edge.colorSpace = THREE.NoColorSpace; // un masque, pas une couleur
       edge.wrapS = THREE.ClampToEdgeWrapping;
       edge.wrapT = THREE.RepeatWrapping;
@@ -586,7 +590,7 @@ export function gradeUnpavedNetwork(segments, onPaved) {
  *
  * @param {Array<Object>} roads Tronçons routiers à entailler (vide : aucun).
  * @param {RoadIndex} roadIndex Leur index déjà construit, repris tel quel : la voie ferrée a son propre index, combiné à lui.
- * @param {Array<Object>} rails Profils de `collectCrossingRails`, franchissements résolus.
+ * @param {Array<Object>} rails Profils `rails` de `collectCrossingRails`, franchissements résolus.
  * @param {number} margin Portée du déblai, raccord compris.
  */
 export function cutIndexFor(roads, roadIndex, rails, margin) {
@@ -1416,6 +1420,28 @@ function overlaps(a, b) {
   return a.minX <= b.maxX && b.minX <= a.maxX && a.minZ <= b.maxZ && b.minZ <= a.maxZ;
 }
 
+/** Lignes des tuiles, puis graphe : ce que `memo` garde, sans rien savoir de l'observateur. */
+function* roadGraphSteps(read, memo) {
+  const [source, tiles, frame, roads, urban, roadUrban] = read;
+  let lines = yield* collectRoadLinesSteps(source, tiles, frame, roads, {
+    urban,
+    roadUrban,
+    buildingsSteps: () => memo.tunnelBuildingsSteps(read, () => collectTunnelBuildingsSteps(source, tiles, frame)),
+  });
+  // L'absorption se pose ici, sur les lignes, et pas plus tard : ce qui n'est
+  // pas dessiné ne doit pas entrer dans le graphe (voir `roadBundles`). Elle
+  // n'a lieu qu'en ville — un boulevard relevé en six voies est un fait
+  // urbain, une contre-allée de campagne est un objet du paysage.
+  if (urban?.any) {
+    lines = yield* absorbParallelLinesSteps(lines, {
+      order: ROAD_PROFILE_ORDER,
+      where: (x, z) => urban.covers(x, z),
+    });
+  }
+  yield;
+  return yield* mergeRoadLinesSteps(lines);
+}
+
 /** `collectRoadSegments` en étapes : une par chaîne et par ouvrage. */
 export function* collectRoadSegmentsSteps(
   source,
@@ -1432,25 +1458,7 @@ export function* collectRoadSegmentsSteps(
   const vetted = new Set(); // tronçons d’une chaîne passée par `groundedChainSpans`
   let anyWorks = false; // vrai dès qu'un tronçon porte un ouvrage
   const read = [source, tiles, frame, roads, urban, roadUrban];
-  const { chains, junctions } = yield* memo.graphSteps(read, function* () {
-    let lines = yield* collectRoadLinesSteps(source, tiles, frame, roads, {
-      urban,
-      roadUrban,
-      buildingsSteps: () => memo.tunnelBuildingsSteps(read, () => collectTunnelBuildingsSteps(source, tiles, frame)),
-    });
-    // L'absorption se pose ici, sur les lignes, et pas plus tard : ce qui n'est
-    // pas dessiné ne doit pas entrer dans le graphe (voir `roadBundles`). Elle
-    // n'a lieu qu'en ville — un boulevard relevé en six voies est un fait
-    // urbain, une contre-allée de campagne est un objet du paysage.
-    if (urban?.any) {
-      lines = yield* absorbParallelLinesSteps(lines, {
-        order: ROAD_PROFILE_ORDER,
-        where: (x, z) => urban.covers(x, z),
-      });
-    }
-    yield;
-    return yield* mergeRoadLinesSteps(lines);
-  });
+  const { chains, junctions } = yield* memo.graphSteps(read, () => roadGraphSteps(read, memo));
   yield;
   yield* fitParallelRoadWidthsSteps(chains.filter((chain) => isPaved(roads.profiles[chain.profile])), junctions, { x: here.x, z: here.z, radius });
   yield;
@@ -1687,6 +1695,17 @@ export class RoadNetwork {
    * @param {Function} [options.waterAt] `(x, z) => booléen`, le point est-il sur l'eau.
    */
   rebuild(...args) { return finishGeneration(this.rebuildSteps(...args)); }
+
+  /**
+   * Lit le graphe d'avance, pour que `rebuildSteps` le trouve prêt : il ne
+   * dépend ni du sol ni de l'observateur. Sans effet si la source ne se laisse
+   * pas reconnaître.
+   */
+  *prepareSteps(source, tiles, { urban = null, roadUrban = null } = {}) {
+    if (this.disposed || !this.bubble?.frame || !source) return;
+    const read = [source, tiles, this.bubble.frame, this.theme.roads, urban, roadUrban];
+    yield* this._graphMemo.prepareSteps(read, () => roadGraphSteps(read, this._graphMemo));
+  }
 
   *rebuildSteps(source, tiles, here, { urban = null, roadUrban = null, railwaySegments = [], railwayBridges = [], groundKindAt = null, waterAt = null } = {}) {
     if (this.disposed || !this.bubble?.frame || !source) return false;

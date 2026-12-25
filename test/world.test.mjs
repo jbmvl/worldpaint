@@ -276,6 +276,7 @@ import {
   fractalNoise,
   stretchToUnit,
   createRoadEdgeCanvas,
+  roadEdgeNoise,
   ROAD_TEXTURE_ROWS,
 } from '../src/materials/proceduralTextures.js';
 import {
@@ -1012,6 +1013,14 @@ test('le bruit fractal reste dans [0, 1] et ne dépend que de sa graine', () => 
   assert.ok(a.every((v) => v >= 0 && v <= 1), 'valeurs normalisées');
   // Et il varie vraiment : une image constante passerait les tests ci-dessus.
   assert.ok(Math.max(...a) - Math.min(...a) > 0.2, 'amplitude utile');
+});
+
+test('le bruit d’un bord de chemin ne calcule que ses colonnes, aux valeurs du champ entier', () => {
+  const whole = fractalNoise(512, [64, 128], 20731);
+  const edge = roadEdgeNoise(64);
+  for (let y = 0; y < 512; y += 7) for (let x = 0; x < 64; x++) {
+    assert.equal(edge[y * 64 + x], whole[y * 512 + (x < 32 ? x : 511 - x)]);
+  }
 });
 
 test('la nappe macro ne porte que des fréquences lentes', () => {

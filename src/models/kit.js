@@ -65,6 +65,7 @@ export class Kit {
     // dans `toGeometry` seulement quand une pièce s'en sert vraiment, pour ne
     // pas alourdir chaque poteau d'un attribut qui ne lui sert à rien.
     this.spins = [];
+    this.spinning = false;
   }
 
   get vertexCount() {
@@ -121,6 +122,7 @@ export class Kit {
     this.normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
     this.colors.push(color[0], color[1], color[2], color[0], color[1], color[2], color[0], color[1], color[2]);
     this.spins.push(spin, spin, spin);
+    if (spin !== 0) this.spinning = true;
     return this;
   }
 
@@ -424,7 +426,7 @@ export class Kit {
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3));
     // Seules les pièces qui en posent (l'éolienne, aujourd'hui) portent
     // l'attribut : le reste du catalogue n'a rien à tourner.
-    if (this.spins.some((v) => v !== 0)) {
+    if (this.spinning) {
       geometry.setAttribute(ROTOR_SPIN_ATTRIBUTE, new THREE.Float32BufferAttribute(this.spins, 1));
     }
     this.decorate(THREE, geometry);

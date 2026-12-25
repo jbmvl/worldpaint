@@ -172,14 +172,14 @@ export function denseCells(buckets) {
   };
 }
 
-/** Jeu, en m², sur la distance d'une cellule de soudure : l'arrondi ne l'écarte jamais à tort. */
-const WELD_SLACK_M2 = 1e-6;
+/** Jeu sur la distance d'une cellule de soudure : l'arrondi ne l'écarte jamais à tort. */
+const WELD_SLACK_M = 1e-3;
 
 /**
  * Index de nœuds soudés : deux sommets distants de moins que la tolérance
  * **et au même niveau** sont le même nœud (le premier arrivé impose sa
  * position). Une simple quantification ne suffirait pas (frontière de
- * grille) : on regarde les neuf cellules voisines et on compare des distances.
+ * grille) : on regarde les cellules à portée et on compare des distances.
  *
  * ## Pourquoi le niveau soude, plutôt que d'être filtré plus loin
  *
@@ -209,10 +209,11 @@ const WELD_SLACK_M2 = 1e-6;
  * retire rien à une donnée qui ne dit rien.
  */
 class NodeIndex {
-  constructor(tolerance = NODE_WELD_M) {
+  constructor(tolerance = NODE_WELD_M, expected = 256) {
     this.tolerance = tolerance;
-    this.cell = Math.max(tolerance, 0.01);
-    this.cells = new RoadGrid();
+    // Large devant la tolérance : une seule cellule à lire, presque toujours.
+    this.cell = Math.max(tolerance, 0.01) * 8;
+    this.cells = new RoadGrid(expected);
     this.xs = [];
     this.zs = [];
     /** Niveau de croisement du nœud : un nœud n'en a qu'un. @type {number[]} */
@@ -231,25 +232,24 @@ class NodeIndex {
    * @param {number} [level] Niveau de croisement (`roadWorks.roadLevelFor`).
    */
   idFor(x, z, level = LEVEL_GROUND) {
-    const cx = Math.floor(x / this.cell);
-    const cz = Math.floor(z / this.cell);
+    const { cell, cells, xs, zs, levels } = this;
+    const { items, next } = cells;
+    const reach = this.tolerance + WELD_SLACK_M;
+    const maxX = Math.floor((x + reach) / cell);
+    const minZ = Math.floor((z - reach) / cell);
+    const maxZ = Math.floor((z + reach) / cell);
     let best = -1;
     let bestDistance = this.tolerance * this.tolerance;
 
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dz = -1; dz <= 1; dz++) {
-        // Une cellule plus loin que le meilleur nœud trouvé n'a rien à dire.
-        const gapX = dx === 0 ? 0 : dx < 0 ? x - cx * this.cell : (cx + 1) * this.cell - x;
-        const gapZ = dz === 0 ? 0 : dz < 0 ? z - cz * this.cell : (cz + 1) * this.cell - z;
-        if (gapX * gapX + gapZ * gapZ > bestDistance + WELD_SLACK_M2) continue;
-        const { items, next } = this.cells;
-        for (let i = this.cells.first(cx + dx, cz + dz); i >= 0; i = next[i]) {
+    for (let cx = Math.floor((x - reach) / cell); cx <= maxX; cx++) {
+      for (let cz = minZ; cz <= maxZ; cz++) {
+        for (let i = cells.first(cx, cz); i >= 0; i = next[i]) {
           const id = items[i];
-          if (this.levels[id] !== level) continue;
-          const ex = this.xs[id] - x;
-          const ez = this.zs[id] - z;
+          if (levels[id] !== level) continue;
+          const ex = xs[id] - x;
+          const ez = zs[id] - z;
           const distance = ex * ex + ez * ez;
-          if (distance <= bestDistance) {
+          if (distance < bestDistance || (distance === bestDistance && (best < 0 || this._after(id, best)))) {
             bestDistance = distance;
             best = id;
           }
@@ -259,6 +259,14 @@ class NodeIndex {
 
     if (best >= 0) return best;
     return this.create(x, z, level);
+  }
+
+  /** Départage deux nœuds à égale distance par leur position, pas par la taille des cellules. */
+  _after(id, other) {
+    const { tolerance, xs, zs } = this;
+    const dx = Math.floor(xs[id] / tolerance) - Math.floor(xs[other] / tolerance);
+    const dz = Math.floor(zs[id] / tolerance) - Math.floor(zs[other] / tolerance);
+    return dx !== 0 ? dx > 0 : dz !== 0 ? dz > 0 : id > other;
   }
 
   /** Un nœud neuf à cette position, sans soudure. */
@@ -570,14 +578,10 @@ function* graftLooseNodes(
 
   for (let i = 0; i < edges.length; i++) {
     if (i % 128 === 0) yield;
-    const edge = edges[i];
-    const minX = Math.floor((Math.min(nodes.xs[edge.a], nodes.xs[edge.b]) - reach) / cell);
-    const maxX = Math.floor((Math.max(nodes.xs[edge.a], nodes.xs[edge.b]) + reach) / cell);
-    const minZ = Math.floor((Math.min(nodes.zs[edge.a], nodes.zs[edge.b]) - reach) / cell);
-    const maxZ = Math.floor((Math.max(nodes.zs[edge.a], nodes.zs[edge.b]) + reach) / cell);
-    for (let cx = minX; cx <= maxX; cx++) {
-      for (let cz = minZ; cz <= maxZ; cz++) grid.add(cx, cz, i);
-    }
+    const { a, b, works } = edges[i];
+    // Un ouvrage n'accueille aucune greffe.
+    if (works !== WORK_NONE) continue;
+    grid.addAlong(nodes.xs[a], nodes.zs[a], nodes.xs[b], nodes.zs[b], reach, cell, i);
   }
 
   // Tout est décidé sur la géométrie d'origine, puis appliqué : une greffe ne
@@ -642,7 +646,6 @@ function* graftLooseNodes(
       const host = edges[index];
       if (host.a === node || host.b === node) continue;
       if (host.level !== level) continue;
-      if (host.works !== WORK_NONE) continue;
 
       const ax = nodes.xs[host.a];
       const az = nodes.zs[host.a];
@@ -764,19 +767,13 @@ function* splitCrossings(state, nodes, { skewCos = GRAFT_SKEW_COS, unpaved = nul
     if (i % 128 === 0) yield;
     const edge = edges[i];
     if (edge.works !== WORK_NONE || unpaved?.has(edge.profile)) continue;
-    const minX = Math.floor(Math.min(nodes.xs[edge.a], nodes.xs[edge.b]) / cell);
-    const maxX = Math.floor(Math.max(nodes.xs[edge.a], nodes.xs[edge.b]) / cell);
-    const minZ = Math.floor(Math.min(nodes.zs[edge.a], nodes.zs[edge.b]) / cell);
-    const maxZ = Math.floor(Math.max(nodes.zs[edge.a], nodes.zs[edge.b]) / cell);
-    for (let cx = minX; cx <= maxX; cx++) {
-      for (let cz = minZ; cz <= maxZ; cz++) grid.add(cx, cz, i);
-    }
+    grid.addAlong(nodes.xs[edge.a], nodes.zs[edge.a], nodes.xs[edge.b], nodes.zs[edge.b], 0, cell, i);
   }
 
   const weld = nodes.tolerance;
   const found = [];
   let visited = 0;
-  for (const slot of grid.cells()) {
+  for (let slot = grid.nextShared(); slot >= 0; slot = grid.nextShared(slot)) {
     if (++visited % 8 === 0) yield;
     const { cx: cellX, cz: cellZ, first } = grid.cellAt(slot);
     for (let m = first; m >= 0; m = grid.next[m]) {
@@ -863,7 +860,7 @@ function joinLooseEnds(chains, { join, offset, collinearCos }) {
   if (count < 2) return chains;
 
   const ends = [];
-  const grid = new Map();
+  const grid = new RoadGrid(count * 2);
   const cell = Math.max(join, 1);
 
   for (let c = 0; c < count; c++) {
@@ -876,10 +873,7 @@ function joinLooseEnds(chains, { join, offset, collinearCos }) {
       const index = c * 2 + at;
       ends[index] = outward ? { chain: c, x: tip.x, z: tip.z, dir: outward } : null;
       if (!outward) continue;
-      const key = cellKey(Math.floor(tip.x / cell), Math.floor(tip.z / cell));
-      const bucket = grid.get(key);
-      if (bucket) bucket.push(index);
-      else grid.set(key, [index]);
+      grid.add(Math.floor(tip.x / cell), Math.floor(tip.z / cell), index);
     }
   }
 
@@ -894,9 +888,8 @@ function joinLooseEnds(chains, { join, offset, collinearCos }) {
 
     for (let dx = -1; dx <= 1; dx++) {
       for (let dz = -1; dz <= 1; dz++) {
-        const bucket = grid.get(cellKey(cx + dx, cz + dz));
-        if (!bucket) continue;
-        for (const j of bucket) {
+        for (let n = grid.first(cx + dx, cz + dz); n >= 0; n = grid.next[n]) {
+          const j = grid.items[n];
           if (j === i || partner[j] >= 0) continue;
           const b = ends[j];
           if (!b || b.chain === a.chain) continue;
@@ -1272,7 +1265,7 @@ function* collectJunctions(
  * @returns {(x:number, z:number) => number}
  */
 function endLevels(lines, weld) {
-  const ends = new NodeIndex(weld);
+  const ends = new NodeIndex(weld, (lines?.length ?? 0) * 2);
   const levels = [];
   for (const line of lines || []) {
     const points = line?.points;
@@ -1315,8 +1308,9 @@ export function* mergeRoadLinesSteps(lines, options = {}) {
     graftSkewCos = GRAFT_SKEW_COS,
   } = options;
 
-  const nodes = new NodeIndex(weld);
-  const state = new EdgeGraph();
+  const vertices = (lines || []).reduce((sum, line) => sum + (line?.points?.length ?? 0), 0);
+  const nodes = new NodeIndex(weld, vertices);
+  const state = new EdgeGraph(undefined, vertices);
 
   const unpaved = new Set();
   const endLevel = endLevels(lines, weld);
