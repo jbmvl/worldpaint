@@ -47,6 +47,7 @@ import {
 import { REACH_MARGIN, REACH_MARGIN_M, decorStepFor } from '../core/decorReach.js';
 import { DEM_TILE_PIXELS } from '../core/elevationField.js';
 import { TerrainMaterialFactory } from './terrainMaterial.js';
+import { mouthsPierce } from './tunnelMouths.js';
 import { defaultTheme } from '../themes/default.js';
 import {
   cutElevationAt,
@@ -190,6 +191,20 @@ export class TerrainBubble {
       surfaces: theme.surfaces,
       streets: theme.streets,
     });
+
+    /** Bouches de tunnel publiées (`setTunnelMouths`). */
+    this._mouths = [];
+    // Fait compiler la matière percée avec le décor, dès qu'une bouche est publiée : sans tunnel,
+    // elle ne coûte pas un programme de plus au chargement.
+    const empty = new THREE.BufferGeometry();
+    for (const [name, size] of [['position', 3], ['normal', 3], ['roadMask', 1]]) {
+      empty.setAttribute(name, new THREE.BufferAttribute(new Float32Array(size * 3), size));
+    }
+    this._piercedWarm = new THREE.Mesh(empty, this.materials.piercedMaterial);
+    this._piercedWarm.name = 'terrain-pierced-warmup';
+    // `compile` prépare aussi les maillages cachés : aucun appel de dessin ensuite.
+    this._piercedWarm.visible = false;
+    this._piercedWarm.receiveShadow = true;
 
     /** Index des chaussées construites (`RoadIndex`), ou `null` — voir `setRoadCut`. */
     this._roadCut = null;
@@ -1226,6 +1241,7 @@ export class TerrainBubble {
       tile.mesh = mesh;
       this.group.add(mesh);
     }
+    this._pierceTile(tile);
     // Une maille qui change de finesse déplace la surface ; un simple recreusement
     // non, sinon chaussées → entaille → surface → chaussées tourne sans fin.
     const previousEdge = tile.edgeSegments;
@@ -1241,6 +1257,25 @@ export class TerrainBubble {
     tile.hadWater = watering;
     tile.hadRoof = roofing;
     this._stampTile(tile, built);
+  }
+
+  /** Bouches de tunnel que le sol laisse ouvertes (`BridgeLayer.tunnelMouths`). */
+  setTunnelMouths(mouths) {
+    this._mouths = mouths;
+    this.materials.setTunnelMouths(mouths);
+    if (mouths.length) this.group.add(this._piercedWarm);
+    for (const tile of this.tiles.values()) this._pierceTile(tile);
+  }
+
+  /** Seule une tuile qu'une bouche atteint porte la matière qui découpe. */
+  _pierceTile({ mesh }) {
+    if (!mesh) return;
+    let pierced = false;
+    if (this._mouths?.length) {
+      mesh.geometry.computeBoundingBox();
+      pierced = mouthsPierce(this._mouths, mesh.geometry.boundingBox);
+    }
+    mesh.material = pierced ? this.materials.piercedMaterial : this.materials.material;
   }
 
   /** Note ce dont la maille affichée est faite. */
@@ -1282,6 +1317,7 @@ export class TerrainBubble {
     this._waterRelief = null;
     this._rebuildQueue.length = 0;
     this._clearTiles();
+    this._piercedWarm.geometry.dispose();
     this.materials.dispose();
     this.scene.remove(this.group);
   }

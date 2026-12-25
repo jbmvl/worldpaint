@@ -284,7 +284,7 @@ for (let pass = 0; pass < 4 && roads.needsRebuild(here.x, here.z); pass++) {
   while (bubble.processRebuildQueue());
 }
 bridges.rebuild(roads.roadSegments, here, { earthworks: roads.earthworks, areas: roads.junctionAreas, roadIndex: roads.elevationIndex });
-bubble.materials.setTunnelMouths(bridges.tunnelMouths);
+bubble.setTunnelMouths(bridges.tunnelMouths);
 const railways = new RailwayLayer({ THREE, scene, bubble, theme });
 railways.rebuild(source, [], here);
 const furniture = new FurnitureLayer({ THREE, scene, bubble, theme });
