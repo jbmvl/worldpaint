@@ -24,7 +24,34 @@ test('chaque cellule relit ses entrées dans l’ordre d’ajout, agrandissement
   };
   for (const [key, items] of expected) assert.deepEqual(read(grid.first(...key.split(',').map(Number))), items);
   assert.equal(grid.first(500, 500), -1);
-  const cells = [...grid.cells()].map((slot) => grid.cellAt(slot));
-  assert.equal(cells.length, expected.size);
-  for (const { cx, cz, first } of cells) assert.deepEqual(read(first), expected.get(`${cx},${cz}`));
+  const shared = [...expected.values()].filter((items) => items.length > 1).length;
+  let seen = 0;
+  for (let slot = grid.nextShared(); slot >= 0; slot = grid.nextShared(slot)) {
+    const { cx, cz, first } = grid.cellAt(slot);
+    assert.deepEqual(read(first), expected.get(`${cx},${cz}`));
+    seen++;
+  }
+  assert.equal(seen, shared);
+});
+
+test('un segment est rangé dans toutes les cellules à sa portée, pas dans toute sa boîte', () => {
+  const next = random(23);
+  const cell = 12;
+  let boxes = 0, filled = 0;
+  for (let k = 0; k < 400; k++) {
+    const reach = k % 2 ? 3 : 0;
+    const ax = next() * 300 - 150, az = next() * 300 - 150;
+    const bx = k % 5 === 0 ? ax : next() * 300 - 150, bz = k % 7 === 0 ? az : next() * 300 - 150;
+    const grid = new RoadGrid();
+    grid.addAlong(ax, az, bx, bz, reach, cell, k);
+    // Tout point à portée du segment doit y retrouver l'arête.
+    for (let i = 0; i <= 200; i++) {
+      const angle = next() * 7, x = ax + (bx - ax) * (i / 200) + Math.cos(angle) * reach, z = az + (bz - az) * (i / 200) + Math.sin(angle) * reach;
+      assert.ok(grid.first(Math.floor(x / cell), Math.floor(z / cell)) >= 0);
+    }
+    assert.equal(grid.nextShared(), -1);
+    filled += grid.count;
+    boxes += (Math.abs(bx - ax) / cell + 1) * (Math.abs(bz - az) / cell + 1);
+  }
+  assert.ok(filled < boxes / 2);
 });
