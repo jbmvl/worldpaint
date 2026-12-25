@@ -82,18 +82,19 @@ const EARTH_AT = { elevation: 0, mask: 0, supported: false };
 const CUT_AT = { elevation: 0, mask: 0 };
 
 /**
- * L'arête la plus proche parmi celles du même segment que `i`. Au droit d'un
- * sommet du tracé — là où chaque section de bordure lit le sol — deux arêtes
- * sont à égale distance : la première du tracé l'emporte, sinon l'arrondi
- * déciderait de la fenêtre où se lit le remblai.
+ * L'arête la plus proche parmi celles d'un même tronçon, de `from` à `to` : le
+ * relevé les range à la suite (`RoadIndex.collect`). Au droit d'un sommet du
+ * tracé — là où chaque section de bordure lit le sol — deux arêtes sont à
+ * égale distance : la première du tracé l'emporte, sinon l'arrondi déciderait
+ * de la fenêtre où se lit le remblai.
  */
-function nearestEdge({ segments, rows, distances }, count, i) {
-  let least = distances[i];
-  for (let j = 0; j < count; j++) if (segments[j] === segments[i] && distances[j] < least) least = distances[j];
-  let nearest = i;
-  for (let j = 0; j < count; j++) {
-    if (segments[j] !== segments[i] || distances[j] > least + EDGE_TIE_M) continue;
-    if (distances[nearest] > least + EDGE_TIE_M || rows[j] < rows[nearest]) nearest = j;
+function nearestEdge({ rows, distances }, from, to) {
+  if (to - from === 1) return from;
+  let least = distances[from];
+  for (let j = from + 1; j < to; j++) if (distances[j] < least) least = distances[j];
+  let nearest = -1;
+  for (let j = from; j < to; j++) {
+    if (distances[j] <= least + EDGE_TIE_M && (nearest < 0 || rows[j] < rows[nearest])) nearest = j;
   }
   return nearest;
 }
@@ -760,42 +761,44 @@ export class TerrainBubble {
     // qu'elle remplace, `NaN` ailleurs.
     // Un sommet ne prend le terrassement que du chemin le plus proche : celui
     // d'un lacet voisin, plus bas, creuserait sous ses pieds.
-    let path = -1;
+    let path = null, pathDistance = Infinity;
     for (let i = 0; i < count; i++) {
-      if (segments[i].paved === false && decks[i] === decks[i] && (path < 0 || distances[i] < distances[path])) path = i;
+      if (segments[i].paved === false && decks[i] === decks[i] && distances[i] < pathDistance) {
+        path = segments[i];
+        pathDistance = distances[i];
+      }
     }
-    if (path >= 0) path = nearestEdge(index.found, count, path);
     const natural = raw;
     const own = this._ownHits?.length >= count ? this._ownHits : (this._ownHits = new Float32Array(Math.max(32, count * 2)));
-    let nearest = -1, nearestOf = null;
-    for (let i = 0; i < count; i++) {
-      own[i] = NaN;
-      const segment = segments[i];
+    // Les arêtes d'un même tronçon se suivent dans le relevé : un tronçon par tour.
+    for (let from = 0, to; from < count; from = to) {
+      const segment = segments[from];
+      for (to = from + 1; to < count && segments[to] === segment;) to++;
       const fills = segment.earthFill;
-      if (!fills || decks[i] !== decks[i]) continue;
-      if (segment.paved === false && i !== path) {
-        own[i] = SKIPPED;
-        continue;
-      }
-      // Les arêtes d'un même tronçon se suivent dans le relevé : une seule recherche par tronçon.
-      if (segment !== nearestOf) nearest = nearestEdge(index.found, count, i);
-      nearestOf = segment;
+      const unpaved = segment.paved === false;
+      const replaced = !!fills && unpaved;
+      for (let i = from; i < to; i++) own[i] = replaced && decks[i] === decks[i] ? SKIPPED : NaN;
+      if (!fills || (unpaved && segment !== path)) continue;
+      const nearest = nearestEdge(index.found, from, to);
       const row = rows[nearest];
-      if (!(fills[row] || fills[Math.min(fills.length - 1, row + 1)])) continue;
-      const along = Math.abs(segment.path[rows[i]].distance - segment.path[row].distance);
-      if (i !== nearest) {
-        if (along <= segment.halfWidth + reach) own[i] = SKIPPED;
+      const filled = fills[row] || fills[Math.min(fills.length - 1, row + 1)];
+      if (unpaved) {
+        // Un chemin monte bien plus raide qu'une route : la cote la plus basse
+        // de la fenêtre le laisserait flotter. Sur une rampe régulière, la maille
+        // interpole exactement la cote prise au point le plus proche.
+        if (decks[nearest] === decks[nearest]) own[nearest] = filled ? decks[nearest] : NaN;
         continue;
       }
-      let level = decks[i];
-      // Un chemin monte bien plus raide qu'une route : la cote la plus basse
-      // de la fenêtre le laisserait flotter. Sur une rampe régulière, la maille
-      // interpole exactement la cote prise au point le plus proche.
-      for (let j = 0; j < count && segment.paved !== false; j++) {
-        if (segments[j] !== segment || decks[j] !== decks[j]) continue;
-        if (Math.abs(segment.path[rows[j]].distance - segment.path[row].distance) <= EARTH_ROAD_WINDOW_M) level = Math.min(level, decks[j]);
+      if (!filled) continue;
+      const at = segment.path[row].distance;
+      let level = decks[nearest];
+      for (let i = from; i < to; i++) {
+        if (decks[i] !== decks[i]) continue;
+        const along = Math.abs(segment.path[rows[i]].distance - at);
+        if (i !== nearest && along <= segment.halfWidth + reach) own[i] = SKIPPED;
+        if (along <= EARTH_ROAD_WINDOW_M) level = Math.min(level, decks[i]);
       }
-      own[i] = level;
+      if (decks[nearest] === decks[nearest]) own[nearest] = level;
     }
 
     // Le remblai d'abord : l'entaille de toute autre chaussée à portée le
