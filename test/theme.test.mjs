@@ -305,6 +305,10 @@ const ALLOWED_MODULE_STATE = {
   'core/region.js': ['anchors'],
   // Réserve de calcul : les deux moitiés d'une empreinte, remises à neuf avant chaque hachage.
   'terrain/cutFingerprint.js': ['hashA', 'hashB'],
+  // Réserve de calcul : les arêtes proches d'une emprise, réécrites à chaque façade choisie.
+  'layers/buildingLayer.js': ['streetEdges', 'streetEdgeCount'],
+  // Réserve de calcul : le contour de l'emprise examinée, réécrit à chaque emprise.
+  'terrain/roofCut.js': ['outline'],
 };
 
 function sourceFiles(dir, base = dir) {
