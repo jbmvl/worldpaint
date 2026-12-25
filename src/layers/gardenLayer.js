@@ -25,6 +25,7 @@ import { inCorridor } from './roadCorridor.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
 import { createFacetBuffer, facetBufferSize, facetGeometrySteps, pushValues } from './facetBuffers.js';
 import { createFurnitureMaterial } from './furnitureKit.js';
+import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
 
 /** Portée des jardins autour du point de reconstruction, en mètres. */
 export const GARDEN_RADIUS_M = DECOR_STABLE_RADIUS_M;
@@ -485,6 +486,7 @@ export class GardenLayer {
 
     const geometry = yield* facetGeometrySteps(THREE, buffer);
     this._bufferSize = facetBufferSize(buffer);
+    if (geometry) setBlocksInOrder(geometry);
 
     if (this.mesh) {
       this.geometry.dispose();
@@ -496,6 +498,7 @@ export class GardenLayer {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.updateMatrix();
+      drawVisibleBlocks(THREE, mesh);
       this.scene.add(mesh);
       this.mesh = mesh;
     }

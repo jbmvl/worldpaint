@@ -50,6 +50,7 @@ import { reachedRadius } from '../core/decorReach.js';
 import { KeptCut } from '../terrain/keptCut.js';
 import { Kit } from '../models/kit.js';
 import { createFurnitureMaterial } from './furnitureKit.js';
+import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
 
 /** Couche source des tuiles vectorielles — celle des chaussées aussi. */
 export const RAILWAY_SOURCE_LAYER = 'transportation';
@@ -431,6 +432,7 @@ export class RailwayLayer {
 
   _apply(ballastGeometry, railGeometry) {
     const { THREE } = this;
+    for (const geometry of [ballastGeometry, railGeometry]) if (geometry) setBlocksInOrder(geometry);
 
     if (!ballastGeometry) {
       if (this.ballastMesh) {
@@ -446,6 +448,7 @@ export class RailwayLayer {
     } else {
       this.ballastMesh = new THREE.Mesh(ballastGeometry, this.ballastMaterial);
       this.ballastMesh.name = 'railway';
+      drawVisibleBlocks(THREE, this.ballastMesh);
       this.ballastMesh.matrixAutoUpdate = false;
       this.ballastMesh.updateMatrix();
       this.group.add(this.ballastMesh);
@@ -466,6 +469,7 @@ export class RailwayLayer {
     } else {
       this.railMesh = new THREE.Mesh(railGeometry, this.railMaterial);
       this.railMesh.name = 'railway';
+      drawVisibleBlocks(THREE, this.railMesh);
       this.railMesh.matrixAutoUpdate = false;
       this.railMesh.updateMatrix();
       this.group.add(this.railMesh);
@@ -480,7 +484,8 @@ export class RailwayLayer {
       this.catenaryMesh = null;
     }
     if (kit.vertexCount === 0) return;
-    this.catenaryMesh = new this.THREE.Mesh(kit.toGeometry(this.THREE, 'railway-catenary'), this.catenaryMaterial);
+    this.catenaryMesh = new this.THREE.Mesh(setBlocksInOrder(kit.toGeometry(this.THREE, 'railway-catenary')), this.catenaryMaterial);
+    drawVisibleBlocks(this.THREE, this.catenaryMesh);
     this.catenaryMesh.name = 'railway-catenary';
     this.catenaryMesh.matrixAutoUpdate = false;
     this.catenaryMesh.updateMatrix();

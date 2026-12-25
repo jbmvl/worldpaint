@@ -1,5 +1,6 @@
 import { treeLevels } from '../models/treeKit.js';
 import { vegetationDetail, VEGETATION_DETAIL_M, VEGETATION_DETAIL_LIGHT_M } from './vegetationDetail.js';
+import { drawVisibleInstances, MIN_SKIP_TRIANGLES, setInstanceBlocks, trianglesOf } from './visibleBlocks.js';
 import { finishGeneration } from '../core/generationSteps.js';
 import { installCanopyRide } from '../terrain/canopyRise.js';
 /*
@@ -192,6 +193,21 @@ export const VEGETATION_BLOCKS_PER_TILE = 8;
  * silhouette.
  */
 export const PLANTED_BLOCKS_PER_TILE = 6;
+/**
+ * Cases par côté d'un bloc de rendu (une trentaine de mètres) : l'unité de ce
+ * qui part au GPU quand le bloc n'est qu'en partie dans le champ
+ * (`visibleBlocks`). Puissance de deux, au plus 16.
+ */
+const CELLS_PER_BLOCK = 4;
+/** Un bloc plus léger, en triangles au plein détail, part entier. */
+const CELLED_MIN_TRIANGLES = 2 * MIN_SKIP_TRIANGLES;
+/** Appels d'un bloc, au plus : il y en a des dizaines à l'image. */
+const CELLED_MAX_RANGES = 2;
+/** Marge des boîtes pour les niveaux simplifiés, en part de l'arbre : leurs houppes débordent un peu. */
+export const TREE_DETAIL_SLACK = 0.05;
+/** Vent de construction du feuillage, et ce que la météo en fait au plus (`windField`). */
+const TREE_WIND_STRENGTH = 0.05;
+export const TREE_WIND_MAX = 2.6;
 /** Sel du tirage de l'essence d'un bosquet. */
 const GROVE_SALT = 149;
 /** Sel de l'écart d'altitude d'un bosquet à ses plafonds (`beltAt`). */
@@ -293,6 +309,17 @@ export function understoryShare(distance, full = UNDERSTORY_FULL_M, far = UNDERS
 export function understoryWeight(plant) {
   const turn = plant.rotation / (Math.PI * 2);
   return turn - Math.floor(turn);
+}
+
+/** Première instance de `[from, to[`, rangées par poids, qui pèse au moins `share` : le poids se relit dans la matrice, comme le fait le shader. */
+function weightEnd(matrices, from, to, share) {
+  while (from < to) {
+    const mid = (from + to) >> 1;
+    const turn = Math.atan2(-matrices[mid * 16 + 2], matrices[mid * 16]) / (Math.PI * 2);
+    if (turn - Math.floor(turn) < share) from = mid + 1;
+    else to = mid;
+  }
+  return from;
 }
 
 /** Replie, plante par plante, le sous-étage au-delà de sa part (même règle que `understoryShare`). */
@@ -784,7 +811,7 @@ export class VegetationLayer {
       map: null,
       wind: true,
       // L'amplitude se mesure sur la hauteur de l'arbre (voir `foliageMaterial`).
-      windStrength: 0.05 * TREE_ASPECT,
+      windStrength: TREE_WIND_STRENGTH * TREE_ASPECT,
       uprightNormals: true,
       cacheKey: 'tree-volume-v3',
     });
@@ -808,6 +835,7 @@ export class VegetationLayer {
     const snow = bubble?.materials?.surfaceUniforms?.snow ?? null;
     const layer = snow ? snowLook(theme.terrain?.snow) : null;
     this._snowLift = layer?.layerM > 0;
+    this._snowLayerM = layer?.layerM ?? 0;
     installFoliageSnow(this.material, snow, true, layer);
     installFoliageSnow(this.understoryMaterial, snow, true, layer);
     installFoliageSnowLift(this.depthMaterial, snow, layer);
@@ -1307,7 +1335,9 @@ export class VegetationLayer {
    * Un `InstancedMesh` par bloc (`VEGETATION_BLOCKS_PER_TILE`) et par silhouette.
    * `thinned` range les instances par poids croissant (`understoryWeight`) :
    * le nombre d'instances dessinées d'un bloc suit alors son point le plus
-   * proche, et le shader écarte le reste plante par plante.
+   * proche, et le shader écarte le reste plante par plante. Un bloc lourd
+   * range d'abord ses instances par case (`CELLS_PER_BLOCK`), et l'éclaircie se
+   * compte alors case par case. Tout est opaque : l'ordre ne se voit pas.
    */
   _instances(placements, material, name, castShadow, thinned = false, blocks = VEGETATION_BLOCKS_PER_TILE) {
     return finishGeneration(this._meshSteps(placements, material, name, castShadow, thinned, blocks));
@@ -1337,8 +1367,11 @@ export class VegetationLayer {
     }
     const meshes = [];
     for (const { variant, list } of groups.values()) {
+      const geometry = this.prototype(variant);
       if (thinned) list.sort((a, b) => understoryWeight(a) - understoryWeight(b));
-      const mesh = new this.THREE.InstancedMesh(this.prototype(variant), material, list.length);
+      const celled = trianglesOf(geometry) * list.length >= CELLED_MIN_TRIANGLES;
+      const cells = celled ? this._sortByCell(list, n * CELLS_PER_BLOCK) : null;
+      const mesh = new this.THREE.InstancedMesh(geometry, material, list.length);
       mesh.name = name;
       mesh.castShadow = castShadow;
       mesh.receiveShadow = true; // un bois s'ombre lui-même
@@ -1351,6 +1384,17 @@ export class VegetationLayer {
       mesh.computeBoundingSphere();
       mesh.userData.treeVariant = variant;
       mesh.userData.treeDetail = 0;
+      if (cells) {
+        const tallest = list.reduce((most, item) => Math.max(most, item.height), 0);
+        setInstanceBlocks(mesh, {
+          cells,
+          slack: TREE_DETAIL_SLACK,
+          reach: TREE_WIND_STRENGTH * TREE_ASPECT * TREE_WIND_MAX * tallest + this._snowLayerM,
+          rise: this.bubble.materials?.vertexReach?.riseM ?? 0,
+        });
+        if (thinned) mesh.userData.blocks.ends = mesh.userData.blocks.starts.slice(1);
+        drawVisibleInstances(this.THREE, mesh, { maxRanges: CELLED_MAX_RANGES });
+      }
       if (thinned) {
         mesh.userData.full = list.length;
         if (this._recountAt) this._recountMesh(mesh, this._recountAt.x, this._recountAt.z);
@@ -1360,6 +1404,26 @@ export class VegetationLayer {
       yield;
     }
     return meshes;
+  }
+
+  /**
+   * Range des plantes par case du sol, en Z pour que deux cases voisines le
+   * soient aussi dans le tampon ; l'ordre reçu tient dans chaque case.
+   * @returns {number[]} La case de chaque plante, dans le nouvel ordre.
+   */
+  _sortByCell(list, perTile) {
+    const { origin, scale } = this.bubble.frame;
+    const buckets = Array.from({ length: CELLS_PER_BLOCK ** 2 }, () => []);
+    for (const item of list) {
+      const i = Math.floor((origin.x + item.x / scale) * perTile) & (CELLS_PER_BLOCK - 1);
+      const j = Math.floor((origin.y + item.z / scale) * perTile) & (CELLS_PER_BLOCK - 1);
+      let cell = 0;
+      for (let bit = 0; 1 << bit < CELLS_PER_BLOCK; bit++) cell |= (((i >> bit) & 1) << (2 * bit)) | (((j >> bit) & 1) << (2 * bit + 1));
+      buckets[cell].push(item);
+    }
+    const cells = [];
+    buckets.forEach((bucket, cell) => { for (const item of bucket) { list[cells.length] = item; cells.push(cell); } });
+    return cells;
   }
 
   /** Matrice d'une instance : rapport largeur/hauteur variable, sinon deux arbres de même hauteur sont la même image à l'échelle près. */
@@ -1405,8 +1469,26 @@ export class VegetationLayer {
     // Une marge : le poids relu par le shader en simple précision peut différer d'un rien.
     // Les seuils en scalaires : appelée par bloc et par image, elle ne doit rien allouer.
     const share = understoryShare(distance, this._understoryM[0], this._understoryM[1]);
+    const { blocks } = mesh.userData;
+    if (blocks) {
+      // Chaque case s'éclaircit seule ; le compte du bloc ne sert plus qu'à l'éteindre.
+      mesh.count = share > 0 ? mesh.userData.full : 0;
+      mesh.visible = mesh.count > 0;
+      this._recountCells(blocks, mesh.instanceMatrix.array, x, z);
+      return;
+    }
     mesh.count = share > 0 ? Math.min(mesh.userData.full, Math.ceil(mesh.userData.full * (share + 0.02))) : 0;
     mesh.visible = mesh.count > 0;
+  }
+
+  /** Fin de chaque case à sa part d'éclaircie, comptée au plus près que l'observateur atteindra avant le prochain compte. */
+  _recountCells({ starts, ends, boxes }, matrices, x, z) {
+    for (let b = 0; b < ends.length; b++) {
+      const dx = Math.max(0, boxes[b * 6] - x, x - boxes[b * 6 + 3]);
+      const dz = Math.max(0, boxes[b * 6 + 2] - z, z - boxes[b * 6 + 5]);
+      const share = understoryShare(Math.max(0, Math.sqrt(dx * dx + dz * dz) - UNDERSTORY_RECOUNT_M), this._understoryM[0], this._understoryM[1]);
+      ends[b] = share >= 1 ? starts[b + 1] : share > 0 ? weightEnd(matrices, starts[b], starts[b + 1], share + 0.001) : starts[b];
+    }
   }
 
   _updateDetail(mesh, x, z) {

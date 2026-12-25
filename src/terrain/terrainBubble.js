@@ -45,6 +45,7 @@ import {
   tileSizeMeters,
 } from '../core/tileMath.js';
 import { REACH_MARGIN, REACH_MARGIN_M, decorStepFor } from '../core/decorReach.js';
+import { drawVisibleBlocks, gridBlocks, gridBoxes, setBlocks } from '../layers/visibleBlocks.js';
 import { DEM_TILE_PIXELS } from '../core/elevationField.js';
 import { TerrainMaterialFactory } from './terrainMaterial.js';
 import { mouthsPierce } from './tunnelMouths.js';
@@ -67,6 +68,8 @@ import {
  * dessinée en dernier, elle n'est calculée que là où rien ne la cache.
  */
 const TERRAIN_RENDER_ORDER = 20;
+/** Côté d'un bloc de dessin (`visibleBlocks`), en mailles : cinquante mètres sur la tuile centrale. */
+const BLOCK_CELLS = 12;
 
 /** Au-delà, l'approximation métrique du repère local dérive : on ré-ancre. */
 const REANCHOR_DISTANCE_M = 20000;
@@ -1269,20 +1272,27 @@ export class TerrainBubble {
     const previousGeometry = tile.mesh?.geometry;
     const reuse = previousGeometry?.getAttribute('position').count === count;
     const indices = reuse ? previousGeometry.index.array : new (count > 65535 ? Uint32Array : Uint16Array)(n * n * 6);
+    // Par blocs (`visibleBlocks`) : la tuile entoure la caméra, le champ n'en voit qu'un secteur.
+    const blocks = gridBlocks(n, BLOCK_CELLS);
+    const starts = new Uint32Array(blocks.length / 4 + 1);
     let k = 0;
-    if (!reuse) for (let j = 0; j < n; j++) {
-      for (let i = 0; i < n; i++) {
-        const a = j * (n + 1) + i;
-        const b = a + 1;
-        const c = a + (n + 1);
-        const d = c + 1;
-        // Enroulement anti-horaire vu du dessus → normale géométrique vers +y.
-        indices[k++] = a;
-        indices[k++] = c;
-        indices[k++] = b;
-        indices[k++] = b;
-        indices[k++] = c;
-        indices[k++] = d;
+    for (let q = 0; q < starts.length - 1; q++) {
+      const [i0, j0, i1, j1] = blocks.subarray(q * 4, q * 4 + 4);
+      starts[q + 1] = starts[q] + (i1 - i0) * (j1 - j0) * 6;
+      if (!reuse) for (let j = j0; j < j1; j++) {
+        for (let i = i0; i < i1; i++) {
+          const a = j * (n + 1) + i;
+          const b = a + 1;
+          const c = a + (n + 1);
+          const d = c + 1;
+          // Enroulement anti-horaire vu du dessus → normale géométrique vers +y.
+          indices[k++] = a;
+          indices[k++] = c;
+          indices[k++] = b;
+          indices[k++] = b;
+          indices[k++] = c;
+          indices[k++] = d;
+        }
       }
     }
 
@@ -1299,6 +1309,8 @@ export class TerrainBubble {
       for (const name of ['position', 'normal', 'roadMask']) geometry.getAttribute(name).needsUpdate = true;
     }
     geometry.computeBoundingSphere();
+    const { reachM, riseM } = this.materials.vertexReach;
+    setBlocks(geometry, { starts, boxes: gridBoxes(blocks, n + 1, positions, reachM, riseM) });
 
     if (tile.mesh) {
       if (!reuse) tile.mesh.geometry.dispose();
@@ -1312,6 +1324,7 @@ export class TerrainBubble {
       // Après la voirie et le bâti : le sol qu'ils cachent n'est pas calculé.
       mesh.renderOrder = TERRAIN_RENDER_ORDER;
       mesh.updateMatrix();
+      drawVisibleBlocks(THREE, mesh);
       tile.mesh = mesh;
       this.group.add(mesh);
     }
