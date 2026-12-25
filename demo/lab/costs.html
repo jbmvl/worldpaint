@@ -174,9 +174,13 @@ async function mount() {
 
 /** Temps CPU des couches depuis le montage, étapes et attentes exclues. */
 function generationMs() {
-  return Object.entries(world.generationStats)
+  return Object.values(generationByLayer()).reduce((sum, ms) => sum + ms, 0);
+}
+
+function generationByLayer() {
+  return Object.fromEntries(Object.entries(world.generationStats)
     .filter(([name]) => !/Etape$|^attente|^chargement|^animation/.test(name))
-    .reduce((sum, [, v]) => sum + v.totalMs, 0);
+    .map(([name, v]) => [name, v.totalMs]));
 }
 
 function framesStat(values) {
@@ -211,7 +215,7 @@ async function move({ turnFrames = jeu ? 60 : 240, runFrames = jeu ? 3600 : 1500
   const delta = jeu ? 1 / 30 : 1 / 60;
   const frames = [];
   const calls = [];
-  const before = generationMs();
+  const before = generationMs(), beforeByLayer = generationByLayer();
   let drawMs = 0;
   let recentering = false, sinceRecenter = 0, recenters = 0;
   let refreshDone = 0;
@@ -260,6 +264,8 @@ async function move({ turnFrames = jeu ? 60 : 240, runFrames = jeu ? 3600 : 1500
     wallPerKm: frames.slice(turnFrames).reduce((sum, f) => sum + f.frameMs, 0) / ((runFrames * delta * speed) / 1000),
     generationPerKm: (generationMs() - before) / ((runFrames * delta * speed) / 1000),
     meanCalls: calls.reduce((a, b) => a + b, 0) / Math.max(1, calls.length),
+    layers: Object.entries(generationByLayer()).map(([name, ms]) => [name, Math.round(ms - (beforeByLayer[name] ?? 0))])
+      .filter(([, ms]) => ms > 0).sort((a, b) => b[1] - a[1]),
     recenters, refreshDone, heapPeakBytes: heapPeak, ...inventory(),
   };
 }
