@@ -25,6 +25,7 @@ export class ShaderWarmup {
     this.THREE = THREE;
     /** Doubles des matières d'ombre internes à three.js : ils retiennent leurs programmes. */
     this._shadowMaterials = new Map();
+    this.disposed = false;
   }
 
   /** Porteurs d'un sommet, un par échantillon. @param {ShaderSample[]} samples */
@@ -97,20 +98,27 @@ export class ShaderWarmup {
     return this._shadowMaterials.get(key);
   }
 
-  /** Se résout quand tout programme lancé est prêt : l'employer ne bloque plus. */
+  /**
+   * Se résout quand tout programme lancé est prêt : l'employer ne bloque plus.
+   * Un programme libéré entre-temps (décor rebâti, objet démonté) ne se dirait
+   * jamais prêt : on n'attend que ceux que le renderer tient encore, et plus
+   * rien si le monde est démonté ou le contexte perdu.
+   */
   async ready(renderer) {
-    const waiting = new Set(renderer.info.programs);
-    for (;;) {
-      for (const program of waiting) {
-        if (!program.isReady()) break;
-        waiting.delete(program);
-      }
-      if (!waiting.size) return;
+    let waiting = [...(renderer.info.programs ?? [])];
+    while (!this.disposed && !renderer.getContext?.().isContextLost()) {
+      // Relu à chaque tour : three.js remplace la liste quand il reprend un contexte.
+      const held = new Set(renderer.info.programs);
+      waiting = waiting.filter((program) => held.has(program));
+      const next = waiting.findIndex((program) => !program.isReady());
+      if (next < 0) return;
+      waiting.splice(0, next);
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }
   }
 
   dispose() {
+    this.disposed = true;
     for (const material of this._shadowMaterials.values()) material.dispose();
     this._shadowMaterials.clear();
   }

@@ -77,3 +77,39 @@ test('`ready` attend chaque programme lancé', async () => {
   await new ShaderWarmup(THREE).ready({ info: { programs } });
   assert.equal(asked, 3);
 });
+
+/** Échoue plutôt que d'attendre sans fin. */
+const within = (promise, ms = 500) => {
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('attente sans fin')), ms); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+};
+
+test('`ready` n’attend plus un programme libéré, et ne l’interroge plus', async () => {
+  let freed = false;
+  let asked = 0;
+  const gone = { isReady() { if (freed) throw new Error('programme supprimé'); return false; } };
+  const slow = { isReady: () => ++asked > 3 };
+  const programs = [gone, slow];
+  const done = new ShaderWarmup(THREE).ready({ info: { programs } });
+  // Comme `releaseProgram` : le dernier prend la place, puis le programme est détruit.
+  programs[0] = programs.pop();
+  freed = true;
+  await within(done);
+  assert.equal(asked, 4, 'les autres sont attendus');
+});
+
+test('`ready` rend la main si le monde est démonté ou le contexte perdu', async () => {
+  const programs = [{ isReady: () => false }];
+  const warmup = new ShaderWarmup(THREE);
+  const unmounted = warmup.ready({ info: { programs } });
+  warmup.dispose();
+  await within(unmounted);
+
+  let lost = false;
+  const renderer = { info: { programs }, getContext: () => ({ isContextLost: () => lost }) };
+  const broken = new ShaderWarmup(THREE).ready(renderer);
+  lost = true;
+  await within(broken);
+  await within(new ShaderWarmup(THREE).ready({ info: { programs: null } }));
+});
