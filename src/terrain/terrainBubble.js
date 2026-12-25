@@ -796,9 +796,11 @@ export class TerrainBubble {
     // sans quoi la corde du terrain passe au-dessus de ses plis.
     const count = index.collect(x, z, reach);
     const { segments, rows, ts, distances, decks } = index.found;
-    let under = false;
-    for (let i = 0; i < count && !under; i++) {
-      under = distances[i] <= segments[i].halfWidth + ROAD_CUT_M && decks[i] === decks[i];
+    // Sans chaussée terrassée à portée — la règle en ville —, les deux passes de remblai n'ont rien à lire.
+    let under = false, filling = false;
+    for (let i = 0; i < count && !(under && filling); i++) {
+      under ||= distances[i] <= segments[i].halfWidth + ROAD_CUT_M && decks[i] === decks[i];
+      filling ||= !!segments[i].earthFill;
     }
     // Sous une chaussée, une dalle ne compte que si elle recouvre le point :
     // inutile de mesurer la distance à celles d'à côté.
@@ -826,7 +828,7 @@ export class TerrainBubble {
     // Un sommet ne prend le terrassement que du chemin le plus proche : celui
     // d'un lacet voisin, plus bas, creuserait sous ses pieds.
     let path = null, pathDistance = Infinity;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; filling && i < count; i++) {
       if (segments[i].paved === false && decks[i] === decks[i] && distances[i] < pathDistance) {
         path = segments[i];
         pathDistance = distances[i];
@@ -835,7 +837,7 @@ export class TerrainBubble {
     const natural = raw;
     const own = this._ownHits?.length >= count ? this._ownHits : (this._ownHits = new Float32Array(Math.max(32, count * 2)));
     // Les arêtes d'un même tronçon se suivent dans le relevé : un tronçon par tour.
-    for (let from = 0, to; from < count; from = to) {
+    for (let from = 0, to; filling && from < count; from = to) {
       const segment = segments[from];
       for (to = from + 1; to < count && segments[to] === segment;) to++;
       const fills = segment.earthFill;
@@ -867,7 +869,7 @@ export class TerrainBubble {
 
     // Le remblai d'abord : l'entaille de toute autre chaussée à portée le
     // reprend ensuite, il ne recouvre jamais la voie d'à côté.
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; filling && i < count; i++) {
       if (own[i] !== own[i] || own[i] === SKIPPED) continue;
       const fills = segments[i].earthFill;
       const row = rows[i];
@@ -892,16 +894,17 @@ export class TerrainBubble {
     for (let i = 0; i < count; i++) {
       const segment = segments[i];
       const distance = distances[i];
-      if (decks[i] !== decks[i] || own[i] === SKIPPED || (under && distance > segment.halfWidth + ROAD_CUT_M)) continue;
+      const held = filling ? own[i] : NaN;
+      if (decks[i] !== decks[i] || held === SKIPPED || (under && distance > segment.halfWidth + ROAD_CUT_M)) continue;
       const row = rows[i];
       const base = segment.crossingBase;
       const lowered = !!base && decks[i] < base[row] + (base[Math.min(base.length - 1, row + 1)] - base[row]) * ts[i] - 0.001;
-      let cut = cutElevationAt(raw, (own[i] === own[i] ? own[i] : decks[i]) / scale, distance, segment.halfWidth, bench);
+      let cut = cutElevationAt(raw, (held === held ? held : decks[i]) / scale, distance, segment.halfWidth, bench);
       if (segment.paved === false && distance > segment.halfWidth + bench) cut = Math.max(cut, natural - PATH_EARTHWORK_MAX_M / scale);
       elevation = Math.min(elevation, cut);
       if (decks[i] / scale >= vaultTop) over = Math.min(over, cut);
       if (!lowered) propped = Math.min(propped, cut);
-      mask = Math.max(mask, roadCutMaskAt(distance, segment.halfWidth, bench));
+      if (mask < 1) mask = Math.max(mask, roadCutMaskAt(distance, segment.halfWidth, bench));
     }
     if (slab && (!under || inSlab)) {
       const low = cutElevationAt(raw, slab.deck / scale, slab.distance, 0, bench);
