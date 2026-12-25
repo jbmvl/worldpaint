@@ -140,7 +140,7 @@ const FORCED_DPR = Number(new URLSearchParams(location.search).get('dpr')) || nu
 renderer.setPixelRatio(FORCED_DPR ?? Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 // Le rig de lumière du moteur monte volontairement au-dessus de 1 (voir
 // `environment/skyModel.js`) ; sans tone mapping ça écrête à blanc plat.
