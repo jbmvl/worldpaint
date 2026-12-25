@@ -210,6 +210,12 @@ Quatre règles en sortent, à ne pas défaire :
   triangles se dessine : un appel coûte plus que lui. Un bloc de végétation
   lourd range ses plantes par cases d'une trentaine de mètres, deux appels au
   plus, et le sous-étage s'y éclaircit case par case.
+- **La carte d'ombres ne reçoit que les projeteurs utiles**
+  (`environment/shadowCasters.js`) : un bloc dont l'ombre ne peut tomber sur
+  rien de visible n'est pas dessiné. Sa cible de couleur, jamais lue, tient
+  sur un seul canal.
+- **Un index tient sur 16 bits jusqu'à 65 535 sommets** : une couche qui bâtit
+  son index choisit le tableau selon le nombre de sommets.
 - **Pas de `discard` dans une matière opaque qui couvre l'image**, pas même
   derrière un test qui ne passe jamais : sa seule présence dans le programme
   prive un GPU à tuiles du rejet des fragments cachés. Le sol percé par les
