@@ -246,6 +246,11 @@ derrière un écran de chargement a intérêt à faire de même.
 `--cpu 3` ralentit le processeur par le protocole DevTools : la génération y
 prend à peu près ce qu'un iPhone en économie d'énergie met à monter le même
 lieu. `--near 0` monte la bulle d'un trait au lieu du proche d'abord.
+`--jeu` prend les réglages d'une course de 1230 bornes (portée, tranches de
+montage, cadence) : c'est lui qui juge un gain destiné au jeu.
+
+Le tas mesuré est celui du fil principal : la mémoire du worker de la carte
+du sol (une trentaine de Mo pendant une relecture) n'y figure sans doute pas.
 
 ### Le proche d'abord
 
