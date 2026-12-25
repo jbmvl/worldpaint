@@ -70,12 +70,20 @@ export function gridBlocks(n, size) {
 export function gridBoxes(blocks, side, positions, reach = 0, rise = 0) {
   const boxes = new Float32Array((blocks.length / 4) * 6);
   for (let b = 0; b < blocks.length / 4; b++) {
-    const box = emptyBox();
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
     for (let j = blocks[b * 4 + 1]; j <= blocks[b * 4 + 3]; j++) {
-      const row = j * side;
-      for (let i = blocks[b * 4]; i <= blocks[b * 4 + 2]; i++) grow(box, positions, (row + i) * 3);
+      const end = (j * side + blocks[b * 4 + 2]) * 3;
+      for (let at = (j * side + blocks[b * 4]) * 3; at <= end; at += 3) {
+        const x = positions[at], y = positions[at + 1], z = positions[at + 2];
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+        if (z < z0) z0 = z;
+        if (z > z1) z1 = z;
+      }
     }
-    putBox(boxes, b, box, reach, rise);
+    putBox(boxes, b, [x0, y0, z0, x1, y1, z1], reach, rise);
   }
   return boxes;
 }
@@ -92,19 +100,32 @@ export function blocksInOrder(geometry, { extentM = 48, maxTriangles = 256, reac
   const length = index ? index.length : positions.length / 3;
   const starts = [0];
   const closed = [];
-  const triangle = emptyBox();
-  let box = emptyBox();
+  // En variables et non en tableaux : chaque triangle du décor passe ici à chaque relève.
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  let start = 0;
   for (let i = 0; i < length; i += 3) {
-    for (let k = 0; k < 3; k++) {
-      const a = positions[(index ? index[i] : i) * 3 + k];
-      const b = positions[(index ? index[i + 1] : i + 1) * 3 + k];
-      const c = positions[(index ? index[i + 2] : i + 2) * 3 + k];
-      triangle[k] = Math.min(a, b, c);
-      triangle[k + 3] = Math.max(a, b, c);
+    const a = (index ? index[i] : i) * 3, b = (index ? index[i + 1] : i + 1) * 3, c = (index ? index[i + 2] : i + 2) * 3;
+    const ax = positions[a], bx = positions[b], cx = positions[c];
+    const ay = positions[a + 1], by = positions[b + 1], cy = positions[c + 1];
+    const az = positions[a + 2], bz = positions[b + 2], cz = positions[c + 2];
+    const tx0 = Math.min(ax, bx, cx), tx1 = Math.max(ax, bx, cx);
+    const ty0 = Math.min(ay, by, cy), ty1 = Math.max(ay, by, cy);
+    const tz0 = Math.min(az, bz, cz), tz1 = Math.max(az, bz, cz);
+    if (i > start && (i - start >= maxTriangles * 3
+      || Math.max(x1, tx1) - Math.min(x0, tx0) > extentM || Math.max(z1, tz1) - Math.min(z0, tz0) > extentM)) {
+      closed.push([x0, y0, z0, x1, y1, z1]);
+      starts.push(start = i);
+      x0 = y0 = z0 = Infinity;
+      x1 = y1 = z1 = -Infinity;
     }
-    box = joined(box, triangle, i - starts[starts.length - 1] < maxTriangles * 3, extentM, closed, starts, i);
+    x0 = Math.min(x0, tx0);
+    x1 = Math.max(x1, tx1);
+    y0 = Math.min(y0, ty0);
+    y1 = Math.max(y1, ty1);
+    z0 = Math.min(z0, tz0);
+    z1 = Math.max(z1, tz1);
   }
-  return closeBlocks(box, closed, starts, length, reach, rise);
+  return closeBlocks([x0, y0, z0, x1, y1, z1], closed, starts, length, reach, rise);
 }
 
 /**
@@ -126,44 +147,36 @@ export function instanceBlocks(mesh, { extentM = 48, maxTriangles = 512, reach =
   const m = mesh.instanceMatrix.array;
   const starts = [0];
   const closed = [];
-  const one = emptyBox();
-  let box = emptyBox();
+  const extent = cells ? Infinity : extentM;
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  let start = 0;
   for (let i = 0, at = 0; i < count; i++, at += 16) {
     // La boîte de la boîte transformée, sans passer par ses huit coins.
-    for (let k = 0; k < 3; k++) {
-      const a = m[at + k];
-      const b = m[at + 4 + k];
-      const c = m[at + 8 + k];
-      const middle = a * cx + b * cy + c * cz + m[at + 12 + k];
-      const half = Math.abs(a) * hx + Math.abs(b) * hy + Math.abs(c) * hz;
-      one[k] = middle - half;
-      one[k + 3] = middle + half;
+    const x = m[at] * cx + m[at + 4] * cy + m[at + 8] * cz + m[at + 12];
+    const y = m[at + 1] * cx + m[at + 5] * cy + m[at + 9] * cz + m[at + 13];
+    const z = m[at + 2] * cx + m[at + 6] * cy + m[at + 10] * cz + m[at + 14];
+    const w = Math.abs(m[at]) * hx + Math.abs(m[at + 4]) * hy + Math.abs(m[at + 8]) * hz;
+    const h = Math.abs(m[at + 1]) * hx + Math.abs(m[at + 5]) * hy + Math.abs(m[at + 9]) * hz;
+    const d = Math.abs(m[at + 2]) * hx + Math.abs(m[at + 6]) * hy + Math.abs(m[at + 10]) * hz;
+    if (i > start && ((cells ? cells[i] !== cells[i - 1] : i - start >= each)
+      || Math.max(x1, x + w) - Math.min(x0, x - w) > extent || Math.max(z1, z + d) - Math.min(z0, z - d) > extent)) {
+      closed.push([x0, y0, z0, x1, y1, z1]);
+      starts.push(start = i);
+      x0 = y0 = z0 = Infinity;
+      x1 = y1 = z1 = -Infinity;
     }
-    const room = cells ? cells[i] === cells[i - 1] : i - starts[starts.length - 1] < each;
-    box = joined(box, one, room, cells ? Infinity : extentM, closed, starts, i);
+    x0 = Math.min(x0, x - w);
+    x1 = Math.max(x1, x + w);
+    y0 = Math.min(y0, y - h);
+    y1 = Math.max(y1, y + h);
+    z0 = Math.min(z0, z - d);
+    z1 = Math.max(z1, z + d);
   }
-  return closeBlocks(box, closed, starts, count, reach, rise);
+  return closeBlocks([x0, y0, z0, x1, y1, z1], closed, starts, count, reach, rise);
 }
 
 export function trianglesOf(geometry) {
   return (geometry.index ? geometry.index.count : geometry.attributes.position.count) / 3;
-}
-
-/** Ajoute `part` au bloc ouvert, ou le ferme en `at` et en ouvre un autre. */
-function joined(box, part, room, extentM, closed, starts, at) {
-  if (at > starts[starts.length - 1]) {
-    const wide = (k) => Math.max(box[k + 3], part[k + 3]) - Math.min(box[k], part[k]);
-    if (!room || wide(0) > extentM || wide(2) > extentM) {
-      closed.push(box);
-      starts.push(at);
-      box = emptyBox();
-    }
-  }
-  for (let k = 0; k < 3; k++) {
-    if (part[k] < box[k]) box[k] = part[k];
-    if (part[k + 3] > box[k + 3]) box[k + 3] = part[k + 3];
-  }
-  return box;
 }
 
 function closeBlocks(box, closed, starts, end, reach, rise) {
@@ -174,18 +187,6 @@ function closeBlocks(box, closed, starts, end, reach, rise) {
   const boxes = new Float32Array(closed.length * 6);
   closed.forEach((b, i) => putBox(boxes, i, b, reach, rise));
   return { starts: Uint32Array.from(starts), boxes };
-}
-
-function emptyBox() {
-  return [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-}
-
-function grow(box, positions, at) {
-  for (let k = 0; k < 3; k++) {
-    const v = positions[at + k];
-    if (v < box[k]) box[k] = v;
-    if (v > box[k + 3]) box[k + 3] = v;
-  }
 }
 
 function putBox(boxes, b, box, reach, rise) {
