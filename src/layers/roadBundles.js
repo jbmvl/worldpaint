@@ -680,10 +680,20 @@ export function* absorbParallelLinesSteps(
     yield;
     const points = lines[li].points;
     let total = 0;
+    for (let i = 1; i < points.length; i++) {
+      const length = Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z);
+      if (!(length > 1e-6)) continue;
+      const count = Math.ceil(length / 5);
+      for (let j = 0; j < count; j++) total += length / count;
+    }
+    if (!(total > 0)) continue;
+    // Le verdict tombe dès qu'il est acquis ; le millimètre couvre les arrondis du cumul.
+    const spare = total * (1 - share) + 1e-3;
     let covered = 0;
+    let missed = 0;
     // Sonder les intervalles évite qu'une ligne à deux sommets compte son
     // milieu comme couvert simplement parce que ses deux bouts le sont.
-    for (let i = 1; i < points.length; i++) {
+    probe: for (let i = 1; i < points.length; i++) {
       const from = points[i - 1], to = points[i];
       const length = Math.hypot(to.x - from.x, to.z - from.z);
       if (!(length > 1e-6)) continue;
@@ -693,13 +703,15 @@ export function* absorbParallelLinesSteps(
       for (let j = 0; j < count; j++) {
         const t = (j + 0.5) / count;
         const x = from.x + (to.x - from.x) * t, z = from.z + (to.z - from.z) * t;
-        total += weight;
-        if (where && !where(x, z)) continue;
-        if (flanked(li, x, z, tx, tz)) covered += weight;
+        if ((!where || where(x, z)) && flanked(li, x, z, tx, tz)) {
+          covered += weight;
+          if (covered / total >= share) {
+            dropped.add(li);
+            break probe;
+          }
+        } else if ((missed += weight) > spare) break probe;
       }
     }
-
-    if (total > 0 && covered / total >= share) dropped.add(li);
   }
 
   return dropped.size === 0 ? lines : lines.filter((_, li) => !dropped.has(li));

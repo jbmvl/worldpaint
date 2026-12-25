@@ -499,14 +499,18 @@ export function pointInAreas(areas, x, z) {
 }
 
 function pointInRing(ring, x, z) {
+  if (ring.length === 0) return false;
   let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const zi = ring[i].z;
-    const zj = ring[j].z;
-    if (zi > z !== zj > z) {
-      const t = (z - zi) / (zj - zi || 1);
-      if (x < ring[i].x + t * (ring[j].x - ring[i].x)) inside = !inside;
+  let from = ring[ring.length - 1];
+  let above = from.z > z;
+  for (let i = 0; i < ring.length; i++) {
+    const to = ring[i];
+    if (to.z > z !== above) {
+      above = !above;
+      const t = (z - to.z) / (from.z - to.z || 1);
+      if (x < to.x + t * (from.x - to.x)) inside = !inside;
     }
+    from = to;
   }
   return inside;
 }
