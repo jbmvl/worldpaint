@@ -197,6 +197,7 @@ export const BUILDING_PERSONALITY_RANK = {
  * Trie les points d'intérêt classés et coupe au plafond : par rang d'abord,
  * les commerces nommés avant les anonymes, dont l'enseigne resterait muette,
  * par distance ensuite (le pendant du tri des empreintes, `BUILDING_MAX_COUNT`).
+ * Ce qui reste sort dans un ordre lu au sol, que l'observateur ne change pas.
  *
  * `list` n'est pas modifiée.
  *
@@ -204,13 +205,11 @@ export const BUILDING_PERSONALITY_RANK = {
  * @param {number} [limit]
  */
 export function sortPersonalities(list, limit = BUILDING_POI_MAX_COUNT) {
-  const sorted = list.slice().sort((a, b) => {
-    const ra = BUILDING_PERSONALITY_RANK[a.kind] ?? 99;
-    const rb = BUILDING_PERSONALITY_RANK[b.kind] ?? 99;
-    return ra - rb || !a.name - !b.name || a.distance - b.distance;
-  });
+  const rank = (p) => BUILDING_PERSONALITY_RANK[p.kind] ?? 99;
+  const byRank = (a, b) => rank(a) - rank(b) || !a.name - !b.name;
+  const sorted = list.slice().sort((a, b) => byRank(a, b) || a.distance - b.distance);
   if (sorted.length > limit) sorted.length = limit;
-  return sorted;
+  return sorted.sort((a, b) => byRank(a, b) || a.x - b.x || a.z - b.z);
 }
 
 /** Rayon sous lequel deux points d'intérêt de même nom et de même classe sont un seul commerce, en mètres. */
@@ -2074,11 +2073,13 @@ function buildPumpKit(colors) {
   return kit;
 }
 
+const nearestFirst = (a, b) => a.distance - b.distance || a.x - b.x || a.z - b.z;
+
 /** Coupe `candidates` au plafond, les plus lointaines d'abord ; rend le plafond. */
 function capFootprints(candidates) {
   // Le tri est ce qui rend le plafond acceptable : ce qui saute est toujours
   // le plus lointain, jamais ce qui est sous les yeux.
-  candidates.sort((a, b) => a.distance - b.distance || a.x - b.x || a.z - b.z);
+  candidates.sort(nearestFirst);
   const beyond = candidates.findIndex((c) => c.distance > DECOR_STABLE_RADIUS_M);
   const ceiling = Math.max(BUILDING_MAX_COUNT, beyond === -1 ? candidates.length : beyond);
   if (candidates.length > ceiling) {
@@ -2088,6 +2089,9 @@ function capFootprints(candidates) {
     );
     candidates.length = ceiling;
   }
+  // Coupé par la distance, réglé par la position : l'ordre des emprises décide
+  // de qui rabote l'autre, et il ne doit rien à l'observateur.
+  candidates.sort((a, b) => a.x - b.x || a.z - b.z);
   return ceiling;
 }
 
@@ -2337,6 +2341,8 @@ export class BuildingLayer {
     yield* this._infillSteps(view, { candidates, outlines, personalities, ceiling });
     const owners = yield* this._assignOwnersSteps(candidates, personalities, outlines);
 
+    // L'atlas des enseignes se remplit dans l'ordre de construction : le proche d'abord.
+    candidates.sort(nearestFirst);
     const grid = new FootprintGrid();
     for (const candidate of candidates) {
       candidate.heightM = buildingMinHeight(candidate.properties) > 0.5 ? 0 : buildingHeight(candidate.properties);
@@ -2681,7 +2687,7 @@ export class BuildingLayer {
       }
       this.syntheticCount = synthetic.length;
       if (candidates.length > ceiling) {
-        candidates.sort((a, b) => a.distance - b.distance || a.x - b.x || a.z - b.z);
+        candidates.sort(nearestFirst);
         candidates.length = ceiling;
       }
     }
