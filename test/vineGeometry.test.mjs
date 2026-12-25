@@ -4,6 +4,7 @@ import { appendFoliageRow, createFoliageBuffer, foliageView } from '../src/layer
 import { appendBareVineRow } from '../src/layers/vineGeometry.js';
 import { furnitureSpecsFor } from '../src/layers/furnitureKit.js';
 import { defaultTheme } from '../src/index.js';
+import { fillRandom, randomStream } from '../src/core/groundSeed.js';
 
 const frame = { zoom: 14, origin: { x: 8185, y: 5770 }, scale: 2445 };
 const path = [{ x: 0, z: 0 }, { x: 30, z: 0 }];
@@ -72,4 +73,13 @@ test('LOD de la vigne : un lobe allongé ne dépasse pas le bout du tracé', () 
   }
   const slack = style.foliage.lengthM * 1.4;
   assert.ok(min >= -slack && max <= 200 + slack, `${min} .. ${max}`);
+});
+
+test('les tirages versés d’un trait sont ceux de la suite', () => {
+  for (const seed of [0, 1, 733, 0xffffffff]) {
+    const draw = randomStream(seed);
+    const out = new Float64Array(40).fill(-1);
+    fillRandom(seed, out, 38);
+    assert.deepEqual([...out], [...Array.from({ length: 38 }, draw), -1, -1]);
+  }
 });

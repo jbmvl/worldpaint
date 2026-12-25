@@ -17,7 +17,7 @@
 import { facetJitter } from './facetJitter.js';
 import { GrowingArray } from './facetBuffers.js';
 import { pickShare } from './furniturePlacement.js';
-import { cellRandomAt, positionSeed, randomStream } from '../core/groundSeed.js';
+import { cellRandomAt, fillRandom, positionSeed } from '../core/groundSeed.js';
 import { defaultTheme } from '../themes/default.js';
 
 /** Pas de ré-échantillonnage d'un linéaire balayé, en mètres : il espace ses arêtes. */
@@ -167,6 +167,9 @@ export function lobeCentres(path, spacing, lengthM, start) {
   return out;
 }
 
+/** Tirages d'un lobe avant ceux de ses sommets : penché, hauteur, largeur, longueur, ton, teinte, rotation. */
+const LOBE_DRAWS = 7;
+
 /** Bornes de la hauteur relative que donnent ensemble ondes, quinconce et tirage. */
 const TALL_RANGE = [0.76 * 0.8 * 0.86, 1.24 * 1.14];
 
@@ -180,17 +183,22 @@ export function createFoliageBuffer() {
   return { positions: null, colors: null, indices: null };
 }
 
-/** Un triangle disjoint, d'une seule couleur. */
-export function pushFoliageTriangle(buffer, a, b, c, red, green, blue) {
+/** Garantit la place de `triangles` triangles disjoints de plus. */
+function reserveTriangles(buffer, triangles) {
   if (!buffer.positions) {
     buffer.positions = new GrowingArray(Float32Array);
     buffer.colors = new GrowingArray(Float32Array);
     buffer.indices = new GrowingArray(Uint32Array);
   }
+  buffer.positions.reserve(triangles * 9);
+  buffer.colors.reserve(triangles * 9);
+  buffer.indices.reserve(triangles * 3);
+}
+
+/** Un triangle disjoint, d'une seule couleur. */
+export function pushFoliageTriangle(buffer, a, b, c, red, green, blue) {
+  reserveTriangles(buffer, 1);
   const { positions, colors, indices } = buffer;
-  positions.reserve(9);
-  colors.reserve(9);
-  indices.reserve(3);
   const at = positions.length;
   const p = positions.data;
   p[at] = a[0]; p[at + 1] = a[1]; p[at + 2] = a[2];
@@ -241,7 +249,10 @@ export function appendFoliageRow(buffer, { frame, path, profile, foliage, salt, 
   let centres = lobeCentres(path, spacingM, lengthM, start);
   if (stride && start !== null) {
     // Un lobe allongé ne dépasse pas le bout du tracé : près d'un bout, tous les lobes restent.
-    for (const c of centres) c.stride = c.edge < lengthM * 1.4 * stride(c.x, c.z) ? 1 : stride(c.x, c.z);
+    for (const c of centres) {
+      const wanted = stride(c.x, c.z);
+      c.stride = c.edge < lengthM * 1.4 * wanted ? 1 : wanted;
+    }
     centres = centres.filter((c) => c.index % c.stride === 0);
   }
   if (!centres.length) return centres;
@@ -260,25 +271,40 @@ export function appendFoliageRow(buffer, { frame, path, profile, foliage, salt, 
   // Le sol se lit une fois par lobe ; la pente vient des lobes voisins.
   const heights = centres.map((c) => sampleElevation(c.x, c.z));
 
+  // Des centaines de milliers de lobes par relève : ni fermeture ni tableau par
+  // sommet, les coins d'un lobe et ses tirages tiennent dans deux tableaux
+  // repris d'un lobe à l'autre. L'ordre des tirages est celui des lectures.
+  const faces = segments * (rings.length * 2 - 1);
+  const draws = new Float64Array(LOBE_DRAWS + segments * (rings.length * 3 - 1) + 2 + faces);
+  const corners = new Float64Array((segments * rings.length + 1) * 3);
+  const apex = segments * rings.length * 3;
+  const [meanRed, meanGreen, meanBlue] = mean;
+
   for (let n = 0; n < centres.length; n++) {
     const { x, z, tx, tz, index } = centres[n];
     const grain = centres[n].stride ?? 1;
     const odd = (index / grain) % 2 !== 0;
-    const draw = randomStream(positionSeed(frame, x, z, salt + LOBE_SALT_OFFSET));
+    fillRandom(positionSeed(frame, x, z, salt + LOBE_SALT_OFFSET), draws, draws.length);
     // Houppes en quinconce, hautes et basses : un amas, pas un chapelet.
-    const lean = (odd ? 1 : -1) * half * stagger * (0.4 + draw() * 0.6);
-    const relative = swell.up[n] * (odd ? 0.8 : 1) * (0.86 + draw() * 0.28);
+    const lean = (odd ? 1 : -1) * half * stagger * (0.4 + draws[0] * 0.6);
+    const relative = swell.up[n] * (odd ? 0.8 : 1) * (0.86 + draws[1] * 0.28);
     const tall = heightM
       ? heightM[0] + (heightM[1] - heightM[0]) * (relative - TALL_RANGE[0]) / (TALL_RANGE[1] - TALL_RANGE[0]) - lift - foot
       : (top - foot) * relative;
-    const wide = half * swell.across[n] * (0.85 + draw() * 0.3) - Math.abs(lean) * 0.5;
-    const long = lengthM * grain * (0.85 + draw() * 0.3);
-    const tone = 1 + (draw() - 0.5) * 2 * shade;
+    const wide = half * swell.across[n] * (0.85 + draws[2] * 0.3) - Math.abs(lean) * 0.5;
+    const long = lengthM * grain * (0.85 + draws[3] * 0.3);
+    const tone = 1 + (draws[4] - 0.5) * 2 * shade;
     // Une teinte par houppe, comme un arbre : des bandes de couleur suivant la
     // hauteur dessinent un couvercle sur un bloc.
-    const own = profile[Math.floor(draw() * profile.length)].color;
-    const leaf = mean.map((v, k) => v * 0.65 + own[k] * 0.35);
-    const turn = draw() * Math.PI * 2;
+    const own = profile[Math.floor(draws[5] * profile.length)].color;
+    const leafRed = meanRed * 0.65 + own[0] * 0.35;
+    const leafGreen = meanGreen * 0.65 + own[1] * 0.35;
+    const leafBlue = meanBlue * 0.65 + own[2] * 0.35;
+    const tintRed = palette ? palette[n * 3] : 1;
+    const tintGreen = palette ? palette[n * 3 + 1] : 1;
+    const tintBlue = palette ? palette[n * 3 + 2] : 1;
+    const turn = draws[6] * Math.PI * 2;
+    let d = LOBE_DRAWS;
 
     // Le pied suit la pente du tracé, d'un bout du lobe à l'autre.
     const behind = Math.max(0, n - 1);
@@ -287,41 +313,64 @@ export function appendFoliageRow(buffer, { frame, path, profile, foliage, salt, 
     const slope = run ? (heights[ahead] - heights[behind]) / run : 0;
     const ground = heights[n] + lift + foot;
 
-    const vertex = (along, across, up) => [
-      x + tx * along + tz * (across + lean),
-      ground + slope * along + up,
-      z + tz * along - tx * (across + lean),
-    ];
-    const loops = rings.map(([height, radius], k) => Array.from({ length: segments }, (_, s) => {
-      // Anneaux en quinconce : aucune arête ne monte droit du pied à la cime.
-      const angle = turn + ((s + (k % 2) / 2 + (draw() - 0.5) * 0.5) * Math.PI * 2) / segments;
-      const reach = radius * (0.82 + draw() * 0.36);
-      const up = k ? height + (draw() - 0.5) * 0.3 : height;
-      return vertex(Math.cos(angle) * long * reach, Math.sin(angle) * wide * reach, up * tall);
-    }));
-    const apex = vertex((draw() - 0.5) * long * 0.4, (draw() - 0.5) * wide * 0.4, tall);
-
-    const face = (a, b, c, height) => {
-      const light = tone * (0.9 + height * 0.28 + (draw() - 0.5) * shade * 0.8);
-      const tint = (k) => Math.min(1, leaf[k] * light * (palette ? palette[n * 3 + k] : 1));
-      pushFoliageTriangle(buffer, a, b, c, tint(0), tint(1), tint(2));
-    };
-
-    for (let k = 0; k < rings.length; k++) {
-      const lower = loops[k];
-      const upper = loops[k + 1];
-      for (let s = 0; s < segments; s++) {
-        const t = (s + 1) % segments;
-        if (!upper) {
-          face(lower[s], lower[t], apex, (rings[k][0] + 1) / 2);
-          continue;
-        }
-        const height = (rings[k][0] + rings[k + 1][0]) / 2;
-        // La diagonale suit la quinconce, qui change de sens à chaque anneau.
-        face(lower[s], lower[t], upper[k % 2 ? t : s], height);
-        face(lower[k % 2 ? s : t], upper[t], upper[s], height);
+    for (let k = 0, at = 0; k < rings.length; k++) {
+      const height = rings[k][0], radius = rings[k][1];
+      for (let s = 0; s < segments; s++, at += 3) {
+        // Anneaux en quinconce : aucune arête ne monte droit du pied à la cime.
+        const angle = turn + ((s + (k % 2) / 2 + (draws[d++] - 0.5) * 0.5) * Math.PI * 2) / segments;
+        const reach = radius * (0.82 + draws[d++] * 0.36);
+        const up = k ? height + (draws[d++] - 0.5) * 0.3 : height;
+        const along = Math.cos(angle) * long * reach;
+        const across = Math.sin(angle) * wide * reach;
+        corners[at] = x + tx * along + tz * (across + lean);
+        corners[at + 1] = ground + slope * along + up * tall;
+        corners[at + 2] = z + tz * along - tx * (across + lean);
       }
     }
+    const along = (draws[d++] - 0.5) * long * 0.4;
+    const across = (draws[d++] - 0.5) * wide * 0.4;
+    corners[apex] = x + tx * along + tz * (across + lean);
+    corners[apex + 1] = ground + slope * along + tall;
+    corners[apex + 2] = z + tz * along - tx * (across + lean);
+
+    reserveTriangles(buffer, faces);
+    const positions = buffer.positions.data;
+    const colors = buffer.colors.data;
+    const indices = buffer.indices.data;
+    let p = buffer.positions.length;
+    let i = buffer.indices.length;
+    for (let k = 0; k < rings.length; k++) {
+      const lower = k * segments;
+      const upper = lower + segments;
+      const last = k === rings.length - 1;
+      const height = (rings[k][0] + (last ? 1 : rings[k + 1][0])) / 2;
+      for (let f = 0; f < (last ? segments : segments * 2); f++) {
+        const s = last ? f : f >> 1;
+        const t = (s + 1) % segments;
+        let a = lower + s, b = lower + t, c = upper;
+        if (!last) {
+          // La diagonale suit la quinconce, qui change de sens à chaque anneau.
+          if (f % 2) { a = lower + (k % 2 ? s : t); b = upper + t; c = upper + s; }
+          else c = upper + (k % 2 ? t : s);
+        }
+        a *= 3; b *= 3; c *= 3;
+        const light = tone * (0.9 + height * 0.28 + (draws[d++] - 0.5) * shade * 0.8);
+        const red = Math.min(1, leafRed * light * tintRed);
+        const green = Math.min(1, leafGreen * light * tintGreen);
+        const blue = Math.min(1, leafBlue * light * tintBlue);
+        const vertex = p / 3;
+        indices[i++] = vertex; indices[i++] = vertex + 1; indices[i++] = vertex + 2;
+        colors[p] = red; colors[p + 1] = green; colors[p + 2] = blue;
+        colors[p + 3] = red; colors[p + 4] = green; colors[p + 5] = blue;
+        colors[p + 6] = red; colors[p + 7] = green; colors[p + 8] = blue;
+        positions[p] = corners[a]; positions[p + 1] = corners[a + 1]; positions[p + 2] = corners[a + 2];
+        positions[p + 3] = corners[b]; positions[p + 4] = corners[b + 1]; positions[p + 5] = corners[b + 2];
+        positions[p + 6] = corners[c]; positions[p + 7] = corners[c + 1]; positions[p + 8] = corners[c + 2];
+        p += 9;
+      }
+    }
+    buffer.positions.length = buffer.colors.length = p;
+    buffer.indices.length = i;
   }
   return centres;
 }
