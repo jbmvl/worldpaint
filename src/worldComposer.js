@@ -107,6 +107,7 @@ import { planFaunaCrossing } from './layers/faunaCrossing.js';
 import { planCheer } from './layers/spectatorPlacement.js';
 import { defaultTheme } from './themes/default.js';
 import { hash32 } from './core/groundSeed.js';
+import { ShaderWarmup } from './materials/shaderWarmup.js';
 
 /** Part de bois sous l'observateur (min, max) qui le fait entrer en forêt. */
 const CANOPY_INSIDE_WOOD = [0.3, 0.7];
@@ -392,6 +393,38 @@ export class WorldComposer {
       [this.bridges,'rebuild','ponts'], [this.railways,'rebuild','rails'],
       [this.streets,'rebuild','rues'], [this.gardens,'rebuild','jardins'],
     ]) this.metrics.watch(object,method,label);
+  }
+
+  /**
+   * Ce que tout lieu montre dès sa première image, dit avant d'être bâti : de
+   * quoi occuper le GPU jusqu'aux premiers maillages, le plus lourd d'abord.
+   * @returns {import('./materials/shaderWarmup.js').ShaderSample[]}
+   */
+  shaderSamples() {
+    const { vegetation, buildings, roadMaterials } = this;
+    return [
+      { material: this.bubble.materials.material },
+      { material: vegetation.material, instanced: true, depthMaterial: vegetation.depthMaterial },
+      { material: buildings.material, shadow: true },
+      { material: roadMaterials.byProfile.major },
+      { material: roadMaterials.byProfile.path },
+      { material: roadMaterials.markings },
+    ];
+  }
+
+  /** Lance la compilation des shaders — voir `World.warmShaders`. */
+  warmShaders(renderer, camera, { hidden = false } = {}) {
+    if (this.disposed) return;
+    const first = !this._warmup;
+    this._warmup ??= new ShaderWarmup(this.THREE);
+    const extra = first ? this._warmup.carriers(this.shaderSamples()) : [];
+    this._warmup.start({ renderer, scene: this._scene, camera, extra, hidden });
+  }
+
+  /** Voir `World.shadersReady`. */
+  async shadersReady(renderer, camera) {
+    this.warmShaders(renderer, camera);
+    await this._warmup?.ready(renderer);
   }
 
   /** Repère local de la bulle, ou `null` avant le premier centrage. */
@@ -1267,6 +1300,7 @@ export class WorldComposer {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this._warmup?.dispose();
     this.generation?.dispose();
     this.life.dispose();
     this.fauna.dispose();
