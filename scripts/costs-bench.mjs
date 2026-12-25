@@ -6,11 +6,15 @@
  *   node scripts/costs-bench.mjs [--root <dépôt>] [--lieu station-montreuil-bellay]
  *        [--runs 3] [--out reports/costs.json] [--lng … --lat …] [--move 0]
  *        [--latence 100 --debit 20] [--cpu 3] [--near 0] [--detail 375] [--saison automne|hiver]
- *        [--court] [--jeu] [--avant <dépôt>] [--tout]
+ *        [--court] [--trajet 600] [--jeu] [--avant <dépôt>] [--tout]
  *
- * `--court` : une passe, un quart de tour et 400 m de trajet, une vingtaine de
+ * `--court` : une passe, un quart de tour et 133 m de trajet, une vingtaine de
  * secondes. Il suffit à voir une régression franche ; un écart de quelques
  * pour cent ne se juge qu'au banc long, trois passes.
+ *
+ * `--trajet <mètres>` allonge ou raccourcit le trajet. Le court ne contient qu'une
+ * relève, la première après le chargement, qui refait aussi le bord du premier
+ * montage : pour juger le coût en régime, 600 m.
  *
  * `--jeu` : les réglages d'une course de 1230 bornes — objets bornés à 375 m, abords
  * montés à 150 m puis élargis, bloc de 3 tuiles, 10 m/s sur 1 200 m jamais visités.
@@ -52,7 +56,12 @@ const root = resolve(flag('root', here));
 const lieu = flag('lieu', 'station-montreuil-bellay');
 const short = args.includes('--court');
 const runs = Number(flag('runs', short ? 1 : 3));
+// Trois images par mètre : 10 m/s à 30 images par seconde.
+const metres = Number(flag('trajet', 0));
+const ride = { ...(short && { turnFrames: 60, runFrames: 400 }), ...(metres && { runFrames: metres * 3 }) };
 const before = flag('avant', null);
+/** Avertissements du moteur qui disent qu'il manque du décor. */
+const PARTIAL = /partiel|non semée|interrompus|impossible/;
 const median = (values) => { const v = values.filter(Number.isFinite).sort((a, b) => a - b); return v.length ? v[Math.floor((v.length - 1) / 2)] : null; };
 const out = flag('out', null);
 const lng = flag('lng', null), lat = flag('lat', null);
@@ -133,6 +142,8 @@ try {
       const page = await browser.newPage({ viewport: { width: 480, height: 300 } });
       const errors = [], missing = [];
       page.on('pageerror', (e) => errors.push(e.message));
+      // Une couche en échec ne lève rien : elle prévient et laisse un décor incomplet, donc une mesure flatteuse.
+      page.on('console', (m) => { if (PARTIAL.test(m.text())) errors.push(m.text().split('\n')[0]); });
       page.on('response', (r) => { if (r.status() >= 400 && !r.url().endsWith('favicon.ico')) missing.push(new URL(r.url()).pathname); });
       await page.route('**/*', (r) => (new URL(r.request().url()).hostname === 'localhost' ? r.continue() : r.abort()));
       const cdp = await page.context().newCDPSession(page);
@@ -163,7 +174,7 @@ try {
       if (withMove) {
         peak = 0;
         const busyBefore = await busyMs();
-        move = await page.evaluate((options) => window.costsLab.move(options), short ? { turnFrames: 60, runFrames: 400 } : {});
+        move = await page.evaluate((options) => window.costsLab.move(options), ride);
         move.cpuPerKm = (await busyMs() - busyBefore - move.drawMs) / move.km;
         move.pssPeakBytes = peak;
         move.heapRetainedBytes = await heapAfterGc();

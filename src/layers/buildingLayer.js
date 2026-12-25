@@ -1,4 +1,4 @@
-import { LOT_MARGIN_M, lotOf } from '../core/decorLot.js';
+import { COLUMN_M, LOT_MARGIN_M, LotList, lotOf } from '../core/decorLot.js';
 import { visitFeatures } from '../core/featureSteps.js';
 import { finishGeneration } from '../core/generationSteps.js';
 /*
@@ -42,7 +42,7 @@ import { pointInAreas, nearestNamedPlace } from './settlement.js';
 import { clipPolygonOutsideCorridor } from './roadCorridor.js';
 import { roadStyleFor, hiddenInTown } from './roadStyle.js';
 import { Kit } from './furnitureKit.js';
-import { FLOODLIT_KINDS, createFloodlights, installFloodlight, aimFloodlights, floodlitSlots, setFloodlightNight, markFloodlitSteps } from '../materials/landmarkFloodlight.js';
+import { FLOODLIT_KINDS, createFloodlights, installFloodlight, floodlitRanks, lightRanks, setFloodlightNight, slotsOf, markFloodlitSteps } from '../materials/landmarkFloodlight.js';
 import { FootprintGrid, appendBlockDormers, appendBlockRoof, appendPartyStacks, appendRunningBalconies, blockRoofPlan, blockRoofRise, cityBlockFor, wallExposure } from './cityBlock.js';
 import { appendBellGable, appendChurchWindows, castleTowers, appendBattlements, appendRetailSign, stiltsKit, appendTimberFrame, facadeWordBand, facadeWordText, appendFacadeWord, wallStripeSpans } from './buildingCharacterGeometry.js';
 import { isAncientName, loneRuinGabarit, ruinFormByName, ruinFormFor, ruinGabaritIn, ruinKit } from './ruinGeometry.js';
@@ -57,6 +57,7 @@ import { appendSurveyed, placeSurveyed, surveyedCovering } from './surveyedBuild
 import { NAMED_BUILDINGS } from '../core/namedBuildings.js';
 import { createFacetBuffer, facetBufferSize, facetGeometrySteps, pushValues, settleFacets } from './facetBuffers.js';
 import { CellMeshes } from './cellMeshes.js';
+import { LotMeshes } from './lotMeshes.js';
 import { TerraceMeshes } from './terraceMeshes.js';
 import { ChimneySmoke } from './chimneySmoke.js';
 import { isGlassColour, surveyedWall } from './buildingColour.js';
@@ -142,6 +143,11 @@ export function buildingPersonalityFor(properties = {}) {
   if (SHOPFRONT_CLASSES.has(klass)) return 'shop';
   return PUBLIC_KINDS.get(`${klass}/${subclass}`) ?? null;
 }
+
+// Filtres de lecture nommés : la source retient leur verdict d'une relève à l'autre.
+const dressesBuilding = (properties) => isTransitStop(properties) || !!buildingPersonalityFor(properties);
+const isHistoric = (properties) => properties.class === 'historic';
+const isTunnel = (properties) => properties.brunnel === 'tunnel';
 
 /** Classes brutes de point d'intérêt qui reçoivent un auvent et une terrasse (`appendAwning`, `_appendTerrace`) — la salle déborde sur la rue, une boutique non. */
 const AWNING_CLASSES = new Set(['restaurant', 'bar', 'cafe']);
@@ -2096,6 +2102,11 @@ function capFootprints(candidates, lot) {
   return ceiling;
 }
 
+/** Les listes que la couche publie, tenues de lot en lot. */
+const HELD_LISTS = ['houses', 'garlandFacades', 'footprints', 'surveyedSites', 'terraces', 'smokes', 'shopfronts', 'landmarks', 'personalities', 'labels'];
+/** Distance au-delà d'un lot où un projecteur reste pris, en mètres : un mur gardé n'en sort jamais plus loin. */
+const FLOODLIT_KEEP_M = 2 * COLUMN_M;
+
 export class BuildingLayer {
   /**
    * @param {Object} options
@@ -2220,8 +2231,9 @@ export class BuildingLayer {
       fog: true,
     });
     this.windowMaterial.name = 'building-windows';
-    this.windowMesh = null;
-    this.windowGeometry = null;
+    // Après les murs : un panneau additif sans écriture de profondeur doit
+    // être dessiné une fois le mur en place.
+    this.windowMeshes = new LotMeshes({ THREE, parent: scene, material: this.windowMaterial, name: 'building-windows', renderOrder: 6 });
 
     // Enseignes : un nom peint est une texture, pas une couleur de sommet —
     // voir l'en-tête de `materials/labelAtlas.js`. Une enseigne est presque
@@ -2230,7 +2242,7 @@ export class BuildingLayer {
     // mur (attribut `painted`) reçoit au contraire soleil, ciel et ombre
     // portée comme lui : sans cela elle garde sa teinte pure et luit en
     // plein jour sur un mur que la lumière assombrit.
-    this.labelAtlas = new LabelAtlas({ THREE, width: 2048, height: 1024 });
+    this.labelAtlas = new LabelAtlas({ THREE, width: 2048, height: 1024, deferred: true });
     this.labelMaterial = new THREE.MeshLambertMaterial({
       map: this.labelAtlas.texture,
       transparent: true,
@@ -2250,6 +2262,11 @@ export class BuildingLayer {
     };
     this.labelMesh = null;
     this.labelGeometry = null;
+
+    /** Ce qui n'est pas un maillage, tenu de lot en lot. */
+    this._held = Object.fromEntries(HELD_LISTS.map((name) => [name, new LotList()]));
+    /** @type {Array<Object|undefined>} repère de chaque projecteur. */
+    this._floodRanks = [];
   }
 
   /** Vrai si l'observateur s'est assez éloigné pour justifier une reconstruction. */
@@ -2314,11 +2331,11 @@ export class BuildingLayer {
 
     const walls = createFacetBuffer(this._wallSize);
     const lamps = createFacetBuffer(this._lampSize);
-    const labels = { positions: [], uvs: [], normals: [], painted: [] };
+    const labels = { quads: [] };
     const houses = [];
     const garlandFacades = [];
     const garlands = this.theme.furniture?.christmas?.garlands;
-    this._garlands = garlands && this._roadIndex ? { rule: garlands, here, out: garlandFacades } : null;
+    this._garlands = garlands && this._roadIndex ? { rule: garlands, out: garlandFacades } : null;
     const terraces = [];
     this._terraceSink = terraces;
     const smokes = [];
@@ -2328,16 +2345,15 @@ export class BuildingLayer {
     const landmarks = [];
     this._landmarkSink = landmarks;
     const floodlit = [];
-    // Vidée avant d'être remplie : la géométrie qui référence ses cases
-    // (`labels`, ci-dessus) est de toute façon intégralement refaite dans
-    // cette même passe — voir l'en-tête de `LabelAtlas`.
+    const lot = lotOf(bubble);
+    // Vidée avant d'être remplie : `_applyLabels` y repose tout, enseignes gardées comprises.
     this.labelAtlas.reset();
 
     const { candidates, outlines } = yield* this._collectFootprintsSteps(view);
     const { personalities, stops } = yield* this._collectPersonalitiesSteps(view);
     const enclosures = yield* this._collectEnclosuresSteps(view);
     const passages = yield* this._collectPassagesSteps(view);
-    const ceiling = capFootprints(candidates, lotOf(this.bubble));
+    const ceiling = capFootprints(candidates, lot);
     const { tiny, crossed } = yield* this._settleFootprintsSteps(view, { candidates, outlines, stops, passages, personalities, enclosures });
     yield* this._infillSteps(view, { candidates, outlines, personalities, ceiling });
     const owners = yield* this._assignOwnersSteps(candidates, personalities, outlines);
@@ -2358,13 +2374,13 @@ export class BuildingLayer {
       // Un point d'intérêt fait d'une petite emprise une chapelle ou une échoppe.
       if (tiny.has(candidate) && !owners.has(candidate)) continue;
       if (crossed.has(candidate)) continue;
-      if (!lotOf(this.bubble).covers(candidate.x, candidate.z, Math.max(candidate.span ?? 15, LOT_MARGIN_M))) continue;
+      if (!lot.covers(candidate.x, candidate.z, Math.max(candidate.span ?? 15, LOT_MARGIN_M))) continue;
       // Deux portées, et elles ne sont pas les mêmes : de jour la baie n'est
       // qu'un contraste dans un mur, de nuit c'est une lumière dans le noir. La
       // seconde porte donc bien plus loin que la première.
       const openings =
-        candidate.distance <= Math.min(PANE_RADIUS_M, radius)
-          ? { panes: 0, lit: candidate.distance <= Math.min(WINDOW_RADIUS_M, radius) ? lamps : null, budget: Infinity }
+        !lot.whole || candidate.distance <= Math.min(PANE_RADIUS_M, radius)
+          ? { panes: 0, lit: !lot.whole || candidate.distance <= Math.min(WINDOW_RADIUS_M, radius) ? lamps : null, budget: Infinity }
           : null;
       // Rangs de sommets définitifs : ce qui précède est indexé avant d'être mesuré.
       settleFacets(walls);
@@ -2398,11 +2414,12 @@ export class BuildingLayer {
 
     for (const site of this._surveyed) {
       yield;
+      if (!lot.covers(site.x, site.z, Math.max(site.reachM, LOT_MARGIN_M))) continue;
       settleFacets(walls);
       const firstColor = walls.colors.length;
       const distance = Math.hypot(site.x - here.x, site.z - here.z);
-      const openings = { panes: 0, lit: distance <= Math.min(WINDOW_RADIUS_M, radius) ? lamps : null, budget: Infinity };
-      const landmark = this._appendSurveyed(site, walls, distance <= PANE_RADIUS_M + site.reachM ? openings : null);
+      const openings = { panes: 0, lit: !lot.whole || distance <= Math.min(WINDOW_RADIUS_M, radius) ? lamps : null, budget: Infinity };
+      const landmark = this._appendSurveyed(site, walls, !lot.whole || distance <= PANE_RADIUS_M + site.reachM ? openings : null);
       built++;
       panes += openings.panes;
       footprints.push({ x: site.x, z: site.z, ring: site.outline.map((p) => ({ x: site.x + p.x, z: site.z + p.z })) });
@@ -2416,9 +2433,10 @@ export class BuildingLayer {
     // Tout se prépare avant de paraître : les murs, leurs fenêtres et leurs projecteurs changent dans la même étape.
     const lampGeometry = lamps.positions.length ? yield* facetGeometrySteps(THREE, lamps) : null;
     let wallGeometry = null;
+    const floodRanks = floodlitRanks(landmarks, here, lot.fresh ? [] : this._floodRanks, lot.radius + FLOODLIT_KEEP_M);
     if (walls.positions.length) {
       settleFacets(walls);
-      const slots = floodlitSlots(landmarks, here);
+      const slots = slotsOf(floodRanks);
       for (let i = 2; i < floodlit.length; i += 3) floodlit[i] = slots.get(floodlit[i]) ?? 0;
       yield* markFloodlitSteps(walls.colors.data, walls.colors.length, floodlit);
       yield;
@@ -2426,29 +2444,31 @@ export class BuildingLayer {
       this._wallSize = facetBufferSize(walls);
       this._lampSize = facetBufferSize(lamps);
     }
-    yield* this.cells.setSteps(wallGeometry, lotOf(this.bubble));
-    this.terraceMeshes.set(terraces);
+    yield* this.cells.setSteps(wallGeometry, lot);
+    const held = (name, items, { at, context } = {}) => this._held[name].put(items, lot, at, context);
 
     this.count = built;
     this.paneCount = panes;
     this.windowCount = lamps.indices.length / 3;
-    this.houses = houses;
-    this.garlandFacades = garlandFacades;
+    this.houses = held('houses', houses, { context: true });
+    this.garlandFacades = held('garlandFacades', garlandFacades, { context: true });
     this._garlands = null;
-    this.footprints = footprints;
-    this.surveyedSites = this._surveyed;
-    this.terraces = terraces;
+    this.footprints = held('footprints', footprints, { context: true });
+    this.surveyedSites = held('surveyedSites', this._surveyed, { context: true });
+    this.terraces = held('terraces', terraces);
+    this.terraceMeshes.set(this.terraces);
     this._terraceSink = null;
-    this.smoke.set(smokes);
+    this.smoke.set(held('smokes', smokes));
     this._smokeSink = null;
-    this.shopfronts = shopfronts;
+    this.shopfronts = held('shopfronts', shopfronts, { at: (shop) => shop.a });
     this._shopfrontSink = null;
-    this.landmarks = landmarks;
+    this.landmarks = held('landmarks', landmarks);
     this._landmarkSink = null;
-    aimFloodlights(this.floodlights, landmarks, here);
-    this.personalities = personalities;
-    this._applyWindows(lampGeometry);
-    this._applyLabels(labels);
+    this._floodRanks = floodRanks;
+    lightRanks(this.floodlights, floodRanks);
+    this.personalities = held('personalities', personalities);
+    this._applyWindows(lampGeometry, lot);
+    this._applyLabels(held('labels', labels.quads), here);
   }
 
   /** Pose un édifice relevé (`surveyedBuilding`) et rend son repère. */
@@ -2541,7 +2561,7 @@ export class BuildingLayer {
       if (distance > radius || surveyedCovering(this._surveyed, x, z)) return;
       const { minAreaM2, maxHeightM } = regionalLookFor(kind, this.region, this.theme) ?? {};
       collected.push({ x, z, kind, minAreaM2, maxHeightM, distance, name: properties.name || null, class: properties.class || null, subclass: properties.subclass || null });
-    }, (properties) => isTransitStop(properties) || !!buildingPersonalityFor(properties));
+    }, dressesBuilding);
     yield;
     // Les bâtiments tenus à la main passent avant tout point d'intérêt : leur
     // allure est celle qu'on veut reconnaître, pas celle du café qu'ils abritent.
@@ -2569,7 +2589,7 @@ export class BuildingLayer {
         if (!enclosureByKey.has(key)) enclosureByKey.set(key, { name: properties.name || null, rings: [] });
         enclosureByKey.get(key).rings.push(local);
       }
-    }, (properties) => properties.class === 'historic');
+    }, isHistoric);
     return [...enclosureByKey.values()].map((e) => ({
       ...e,
       area: e.rings.reduce((sum, ring) => sum + ringArea(ring), 0),
@@ -2590,7 +2610,7 @@ export class BuildingLayer {
         const middle = passageMiddle(line.map(([lng, lat]) => ({ x: (lngToTileX(lng, zoom) - origin.x) * scale, z: (latToTileY(lat, zoom) - origin.y) * scale })));
         if (middle) passages.push(middle);
       }
-    }, (properties) => properties.brunnel === 'tunnel');
+    }, isTunnel);
 
     return passages;
   }
@@ -2953,8 +2973,7 @@ export class BuildingLayer {
 
     const lit = this._garlands;
     if (lit && box && !barn && !minHeight && properties.infill !== 'annex' && !(look?.spire || look?.dome || look?.minaret)
-      && !LANDMARK_PERSONALITIES.has(personality)
-      && Math.hypot(box.cx - lit.here.x, box.cz - lit.here.z) <= lit.rule.radiusM) {
+      && !LANDMARK_PERSONALITIES.has(personality)) {
       // `streetIndex` n'est cherché que pour une devanture.
       const facade = streetIndex >= 0 ? streetIndex : streetFacadeIndex(ordered, this._roadIndex);
       if (facade >= 0) {
@@ -2964,7 +2983,7 @@ export class BuildingLayer {
         const floor = Math.max(...profiles[facade].y);
         const y = Math.min(eaves - 0.2, floor + lit.rule.heightMaxM);
         if (y - floor >= 2.2) {
-          lit.out.push({ ax: a.x, az: a.y, bx: b.x, bz: b.y, nx: (b.y - a.y) / length, nz: -(b.x - a.x) / length, y, floor });
+          lit.out.push({ x: box.cx, z: box.cz, ax: a.x, az: a.y, bx: b.x, bz: b.y, nx: (b.y - a.y) / length, nz: -(b.x - a.x) / length, y, floor });
         }
       }
     }
@@ -3631,31 +3650,14 @@ export class BuildingLayer {
     }
   }
 
-  /** (Ré)alimente le maillage des fenêtres allumées. */
-  _applyWindows(geometry) {
-    const { THREE } = this;
+  /** (Ré)alimente les fenêtres allumées. */
+  _applyWindows(geometry, lot) {
+    this.windowMeshes.put(geometry, lot);
+    this._showWindows();
+  }
 
-    if (!geometry) {
-      this._clearWindows();
-      return;
-    }
-
-    if (this.windowMesh) {
-      this.windowGeometry?.dispose();
-      this.windowMesh.geometry = geometry;
-    } else {
-      const mesh = new THREE.Mesh(geometry, this.windowMaterial);
-      mesh.name = 'building-windows';
-      mesh.matrixAutoUpdate = false;
-      mesh.updateMatrix();
-      // Après les murs : un panneau additif sans écriture de profondeur doit
-      // être dessiné une fois le mur en place.
-      mesh.renderOrder = 6;
-      mesh.visible = this.windowMaterial.opacity > 0.01;
-      this.scene.add(mesh);
-      this.windowMesh = mesh;
-    }
-    this.windowGeometry = geometry;
+  _showWindows() {
+    for (const mesh of this.windowMeshes.meshes) mesh.visible = this.windowMaterial.opacity > 0.01;
   }
 
   /**
@@ -3665,14 +3667,21 @@ export class BuildingLayer {
    * via `appendShopfront`), donc après le remplissage de `labels` mais avant
    * que le maillage ne s'en serve.
    */
-  _applyLabels(labels) {
+  _applyLabels(asked, here) {
     const { THREE } = this;
+    // Du plus proche au plus loin : c'est l'atlas plein qui dit où les enseignes s'arrêtent.
+    const near = asked.map((quad) => ({ quad, d: Math.hypot(quad.x - here.x, quad.z - here.z) })).sort((a, b) => a.d - b.d);
+    this.labelAtlas.layAll(near.map(({ quad }) => quad.uv));
     this.labelAtlas.upload();
+    const quads = asked.filter((quad) => quad.uv.u1 > 0);
 
-    if (labels.positions.length === 0) {
+    if (quads.length === 0) {
       this._clearLabels();
       return;
     }
+
+    const labels = { positions: [], uvs: [], normals: [], painted: [] };
+    for (const { a, b, bottom, top, uv, painted } of quads) pushLabelQuad(labels, a, b, bottom, top, uv, painted);
 
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(labels.positions, 3));
@@ -3707,7 +3716,7 @@ export class BuildingLayer {
     const value = Math.min(1, Math.max(0, Number(mix) || 0));
     this.windowMaterial.opacity = value;
     setFloodlightNight(this.floodlights, value);
-    if (this.windowMesh) this.windowMesh.visible = value > 0.01;
+    this._showWindows();
     this.smoke.setNight(value);
   }
 
@@ -3719,14 +3728,6 @@ export class BuildingLayer {
   /** Direction du vent, en radians : elle couche la fumée des cheminées. */
   setWindDirection(direction) {
     this.smoke.setWindDirection(direction);
-  }
-
-  _clearWindows() {
-    if (!this.windowMesh) return;
-    this.scene.remove(this.windowMesh);
-    this.windowGeometry?.dispose();
-    this.windowMesh = null;
-    this.windowGeometry = null;
   }
 
   _clearLabels() {
@@ -3742,7 +3743,7 @@ export class BuildingLayer {
     this.disposed = true;
     this.cells.dispose();
     this.terraceMeshes.dispose();
-    this._clearWindows();
+    this.windowMeshes.dispose();
     this._clearLabels();
     this.smoke.dispose();
     this.material.dispose();

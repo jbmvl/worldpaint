@@ -134,7 +134,7 @@ export function* buildRoadsideSteps(layer, context, roadSegments, builtUp) {
     yield;
     // Une chaîne traverse la bulle de part en part : ses lignes ne se lisent
     // (dévers, sol des deux rives, emprises) que là où il y a de quoi poser.
-    const spans = reachedSpans(segment, here, reachedRadius(FURNITURE_RADIUS_M, layer.bubble));
+    const spans = reachedSpans(segment, here, reachedRadius(FURNITURE_RADIUS_M, layer.bubble), lotOf(layer.bubble));
     if (!spans.length) continue;
     const frames = segment.frames ?? pathFrames(segment.path);
     for (const [first, end] of spans) {
@@ -166,12 +166,12 @@ const ROADSIDE_MIN_ROWS = 4;
  * poteau, ni alignement d'arbres à cinquante mètres du sol. Le pont a ses
  * propres garde-corps, posés par `bridgeLayer` avec son tablier.
  */
-function reachedSpans({ path, works, supports }, here, radius) {
+function reachedSpans({ path, works, supports }, here, radius, lot) {
   const spans = [];
   let first = -1;
   for (let r = 0; r <= path.length; r++) {
     const kept = r < path.length && !works?.[r] && !supports?.[r]
-      && lotOf(layer.bubble).covers(path[r].x, path[r].z) && Math.hypot(path[r].x - here.x, path[r].z - here.z) <= radius;
+      && lot.covers(path[r].x, path[r].z) && Math.hypot(path[r].x - here.x, path[r].z - here.z) <= radius;
     if (kept && first < 0) first = r;
     else if (!kept && first >= 0) {
       if (r - first >= ROADSIDE_MIN_ROWS) spans.push([first, r]);

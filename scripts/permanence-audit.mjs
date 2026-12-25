@@ -40,7 +40,16 @@ await new Promise((ok, ko) => { server.stdout.once('data', ok); server.once('exi
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
 try {
   const page = await browser.newPage();
-  page.on('pageerror', (e) => console.error('erreur de page :', e.message));
+  page.on('pageerror', (e) => { process.exitCode = 1; console.error('erreur de page :', e.message); });
+  // Une couche en échec ne lève rien : elle prévient, et deux décors également incomplets se ressemblent.
+  const partial = new Set();
+  page.on('console', (m) => {
+    const line = m.text().split('\n')[0];
+    if (!/partiel|non semée|interrompus|impossible/.test(line) || partial.has(line)) return;
+    partial.add(line);
+    process.exitCode = 1;
+    console.error('décor incomplet :', line);
+  });
   await page.goto(`http://localhost:${port}/demo/lab/permanence.html?${query}`);
   await page.waitForFunction('window.permanenceLabReady === true', null, { timeout: 60000 });
   const options = { away: Number(flag('away', 700)), radius: Number(flag('radius', 150)), only: flag('visite', null), shifted: Number(flag('decale', 0)), reach: Number(flag('portee', 0)) };

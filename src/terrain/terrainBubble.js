@@ -275,6 +275,25 @@ export class TerrainBubble {
   }
 
   /**
+   * Finesse où le sol se lit en ce moment, par tuile (0 : pas encore levée).
+   * Elle suit la bulle aussitôt, quand la maille affichée la rattrape par la
+   * file : c'est elle, pas la maille, qui dit sur quoi un décor s'est posé.
+   */
+  surfaceFineness() {
+    return new Map([...this.tiles.values()].map((tile) => [tile.key, tile.mesh ? this.segmentsForTile(tile.x, tile.y) : 0]));
+  }
+
+  /** Où un relevé de `surfaceFineness` n'est plus vrai, en emprises locales `{minX, maxX, minZ, maxZ}`. */
+  surfaceMovedSince(fineness) {
+    const { origin, scale } = this.frame;
+    const now = this.surfaceFineness();
+    return [...this.tiles.values()].filter(({ key }) => now.get(key) !== fineness.get(key)).map(({ x, y }) => {
+      const minX = (x - origin.x) * scale, minZ = (y - origin.y) * scale;
+      return { minX, maxX: minX + scale, minZ, maxZ: minZ + scale };
+    });
+  }
+
+  /**
    * Portée demandée au décor, en mètres, ou `Infinity` : les couches la
    * combinent à leur propre rayon par `Math.min`, sans jamais l'étendre.
    */

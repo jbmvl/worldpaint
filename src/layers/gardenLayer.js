@@ -16,7 +16,7 @@
  * le compositeur les transmet au rendu commun de végétation.
  */
 
-import { lotOf } from '../core/decorLot.js';
+import { LotList, lotOf } from '../core/decorLot.js';
 import { finishGeneration } from '../core/generationSteps.js';
 import { randomAt } from '../core/groundSeed.js';
 import { pushPanel } from './panelGeometry.js';
@@ -301,6 +301,7 @@ export class GardenLayer {
     this.disposed = false;
     this.count = 0;
     this.trees = [];
+    this._heldTrees = new LotList();
 
     // Le matériau du mobilier (`DoubleSide` compris : une planche n'a pas
     // d'épaisseur) : les deux couches partagent un seul programme GPU.
@@ -353,7 +354,7 @@ export class GardenLayer {
     }
 
     this.count = built;
-    this.trees = trees;
+    this.trees = this._heldTrees.put(trees, lotOf(this.bubble));
     yield* this._applySteps(buffer);
     return built > 0;
   }
@@ -490,6 +491,7 @@ export class GardenLayer {
     if (this.disposed) return;
     this.disposed = true;
     this.meshes.dispose();
+    this._heldTrees.clear();
     this.material.dispose();
   }
 }

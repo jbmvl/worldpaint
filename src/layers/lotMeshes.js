@@ -151,13 +151,17 @@ export class LotMeshes {
     const { owned, edge } = geometry ? yield* splitByLotSteps(this.THREE, geometry, lot) : {};
     if (owned) setColumnBlocks(owned);
     if (edge) setBlocksInOrder(edge);
-    if (this._edge) this._remove(this._edge);
+    if (lot.fresh) for (const mesh of [...this.meshes]) this._remove(mesh);
+    else {
+      if (this._edge) this._remove(this._edge);
+      if (lot.released.size) this._release(lot.released);
+    }
     if (owned) this._add(owned);
     this._edge = edge ? this._add(edge) : null;
   }
 
   /** Masque les colonnes que plus aucun lot ne tient, et rend les maillages vidés. */
-  release(gone) {
+  _release(gone) {
     for (const mesh of [...this.meshes]) {
       const { columns, blocks } = mesh.geometry.userData;
       if (!columns) continue;

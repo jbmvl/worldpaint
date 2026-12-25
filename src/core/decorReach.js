@@ -89,15 +89,20 @@ export function lineContext(bubble) {
   return Number.isFinite(reach) && reach > 0 ? Math.min(LINE_CONTEXT_M, reach * (REACH_MARGIN - 1) + REACH_MARGIN_M) : 0;
 }
 
+/** Ce qu'une couche lit autour d'un lot, en mètres : la marge de construction, et celle des voisins qu'elle consulte. */
+const LOT_CONTEXT_M = 120;
+
 /**
  * Rayon d'une couche, plafonné à la portée du monde (`createWorld({ reach })`,
  * `setReach`) et au rayon du budget de murs. Sans portée, ou face à une bulle qui n'en déclare pas,
  * le rayon propre de la couche reste intact : la portée ne rallonge jamais rien.
+ * Une relève partielle lit au-delà de son lot, dont les prédicats font le tri.
  *
  * @param {number} radius Rayon propre de la couche, en mètres.
  * @param {{reachMeters?: number, decorReachMeters?: number}|null} [bubble]
  */
 export function reachedRadius(radius, bubble) {
+  if (bubble?.lot) return Math.min(radius, bubble.lot.radius + LOT_CONTEXT_M);
   const reach = bubble?.decorReachMeters ?? bubble?.reachMeters;
   return Number.isFinite(reach) && reach > 0 ? Math.min(radius, reach) : radius;
 }

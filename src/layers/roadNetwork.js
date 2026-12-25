@@ -1,10 +1,11 @@
-import { WHOLE_LOT, lotOf } from '../core/decorLot.js';
+import { LOT_MARGIN_M, WHOLE_LOT, lotOf } from '../core/decorLot.js';
 import { visitFeatures } from '../core/featureSteps.js';
 import { coloredProfileGeometrySteps, ribbonProfileGeometrySteps } from './profileGeometry.js';
 import { RoadGraphMemo } from './roadGraphMemo.js';
 import { collectTunnelBuildingsSteps, resolveTunnelProfiles } from './transportTunnels.js';
 import { passageMiddle } from './buildingInterpretation.js';
 import { finishGeneration } from '../core/generationSteps.js';
+import { movedRoads } from './roadMoves.js';
 import { DECOR_STEP_M, lineContext, reachedRadius } from '../core/decorReach.js';
 /*
  * La reconstruction expose des étapes entre tronçons et carrefours. Le
@@ -1405,6 +1406,32 @@ export function* collectRoadSegmentsSteps(
   };
 }
 
+/** Avance du réseau calculé sur l'observateur, en mètres : une construction sert à deux fois cette distance. */
+const NETWORK_GLIDE_M = 216;
+
+/** Un réseau calculé, et ce dont il dépend : tuiles lues, repère, sol naturel, disque couvert. */
+class KeptNetwork {
+  constructor(bubble, entries, reach, parts) {
+    this.entries = entries;
+    this.frame = bubble.frame;
+    this.water = bubble._waterRelief;
+    this.roofs = bubble._roofCut;
+    this.fineness = bubble.surfaceFineness?.();
+    this.reach = reach;
+    Object.assign(this, parts);
+  }
+
+  /** Vrai si le réseau vaut encore pour un disque de rayon `read` autour du point. */
+  serves(bubble, entries, here, read) {
+    const { reach } = this;
+    if (!entries || !this.entries || entries.length !== this.entries.length || entries.some((entry, i) => entry !== this.entries[i])) return false;
+    if (this.frame !== bubble.frame || this.water !== bubble._waterRelief || this.roofs !== bubble._roofCut || !this.fineness) return false;
+    if (Math.hypot(here.x - reach.x, here.z - reach.z) + read > reach.radius) return false;
+    return !bubble.surfaceMovedSince(this.fineness).some((r) =>
+      Math.hypot(Math.max(r.minX - here.x, 0, here.x - r.maxX), Math.max(r.minZ - here.z, 0, here.z - r.maxZ)) < read);
+  }
+}
+
 export class RoadNetwork {
   /**
    * @param {Object} options
@@ -1423,6 +1450,7 @@ export class RoadNetwork {
     this.segments = 0;
     this._anchor = null;
     this._frame = null;
+    this._moves = [];
     this._surface = -1;
 
     this.materials = materials;
@@ -1457,6 +1485,7 @@ export class RoadNetwork {
     this.transportCrossings = [];
     this.earthworks = null;
     this._graphMemo = new RoadGraphMemo();
+    this._network = null;
     /** Carrefours de la dernière reconstruction (un feu n'a de sens qu'à un carrefour). @type {Array<Object>} */
     this.junctions = [];
   }
@@ -1505,92 +1534,15 @@ export class RoadNetwork {
 
     const { bubble } = this;
     const worldOrigin = snowOrigin(bubble.frame);
-    // Terrain naturel, déblai exclu : la plate-forme décide de l'entaille, elle ne peut pas en dépendre.
-    const sampleElevation = (x, z) => bubble.naturalElevationAtLocal(x, z, 0) * bubble.verticalScale;
-
     // Tout se calcule sur la lecture large ; seul le dessin s'arrête à la portée.
     const shown = this._radius();
     const lot = lotOf(bubble);
-    const { segments: collected, junctions, areas, crossings } = yield* collectRoadSegmentsSteps(
-      source,
-      tiles,
-      here,
-      bubble.frame,
-      sampleElevation,
-      shown + lineContext(bubble),
-      this.theme.roads,
-      { waterAt, urban, roadUrban, railwaySegments, railwayBridges, bench: bubble.cutBenchM, tunnelTheme: this.theme, memo: this._graphMemo, lot }
-    );
-    // La marge doit couvrir toute la portée du déblai, raccord compris ;
-    // laissée à sa valeur par défaut, l'entaille finirait en marche verticale.
-    // Le fond plat est celui que la maille du terrain tient (`cutBenchM`), et
-    // non la seule emprise : c'est lui que `terrainBubble` interrogera.
-    yield;
-    const index = new RoadIndex(collected, { margin: bubble.cutBenchM + ROAD_CUT_BLEND_M });
-    yield;
-    const terrainIndex = new RoadIndex(collected.filter(segment => segment.paved), { margin: bubble.cutBenchM + ROAD_CUT_BLEND_M });
-    yield;
-    const earthworks = new TransportEarthworks([...collected.filter(s => s.paved || s.tunnelAccess), ...railwaySegments], {
-      bench: bubble.cutBenchM, scale: bubble.verticalScale,
-      vaults: collected.flatMap(s => s.tunnelStructures?.filter(t => t.cover) ?? []),
-    });
-    const finalElevation = (x, z) => {
-      const natural = sampleElevation(x, z) / bubble.verticalScale;
-      const earth = earthworks.sample(x, z, natural);
-      let ground = earth.elevation, over = Infinity;
-      const top = earthworks.vaultTopAt(x, z);
-      const hit = terrainIndex.query(x, z, bubble.cutBenchM + ROAD_CUT_BLEND_M);
-      const deck = hit && terrainIndex.deckAt(hit);
-      if (deck != null) {
-        const fills = hit.segment.earthFill;
-        const share = fills ? fills[hit.row] + (fills[Math.min(fills.length - 1, hit.row + 1)] - fills[hit.row]) * hit.t : 0;
-        if (share) ground += (fillElevationAt(ground, deck / bubble.verticalScale, hit.distance, hit.segment.halfWidth, bubble.cutBenchM) - ground) * share;
-        ground = cutElevationAt(ground, deck / bubble.verticalScale, hit.distance, hit.segment.halfWidth, bubble.cutBenchM);
-        if (deck / bubble.verticalScale >= top) over = ground;
-      }
-      if (earth.supported) ground = Math.max(ground, earth.elevation);
-      ground = Math.max(ground, earthworks.floorAt(x, z, natural, over, top));
-      return ground * bubble.verticalScale;
-    };
-    for (const segment of collected) {
-      yield;
-      segment.terrainSupport = new Uint8Array(segment.path.length);
-      for (let r = 0; r < segment.path.length; r++) {
-        if (r % 64 === 0) yield;
-        const p = segment.path[r];
-        if (segment.paved) {
-          segment.terrainSupport[r] = earthworks.sample(p.x, p.z, sampleElevation(p.x, p.z) / bubble.verticalScale).supported ? 1 : 0;
-        } else if (!segment.works?.[r] && !(segment.tunnelAccess && Math.abs(segment.platform[r]-segment.crossingBase[r])>.001)) {
-          segment.platform[r] = finalElevation(p.x, p.z);
-        }
-      }
-    }
-    yield;
-    gradeUnpavedNetwork(
-      collected.filter((segment) => !segment.paved),
-      (x, z) => {
-        const hit = terrainIndex.query(x, z, ROAD_CUT_M);
-        return !!hit && hit.distance <= hit.segment.halfWidth + ROAD_CUT_M;
-      }
-    );
-    yield;
-    // Même marge, tabliers compris : `platformPositionAt` doit pouvoir lire
-    // l'altitude d'un pont ou d'un tunnel, ce que `index` refuse par construction.
-    for (const segment of collected) segment.terrainPlatform = segment.platform.slice();
-    this.profileConstraints = yield* smoothRoadProfilesSteps(collected, { crossings });
-    yield;
-    yield* areas.updateDecksSteps();
-    yield;
-    yield* findRoadSupportsSteps(collected, finalElevation, areas);
-    // Après les appuis, qui se mesurent sur le sol non remblayé : une portion
-    // suspendue garde son tablier, le terrain ne monte pas la rejoindre.
-    yield* findEarthFillsSteps(collected);
-    const elevationIndex = new RoadIndex(collected, {
-      margin: ROAD_CUT_M + ROAD_CUT_BLEND_M,
-      includeWorks: true,
-    });
-    yield;
-    const deckIndex = new RoadIndex(collected, { margin: DECK_SHADOW_MARGIN_M, keep: isDeckRow });
+    const sampleElevation = (x, z) => bubble.naturalElevationAtLocal(x, z, 0) * bubble.verticalScale;
+    const read = shown + lineContext(bubble);
+    const kept = this._network?.serves(bubble, source.entriesOf?.(tiles), here, read) ? this._network : null;
+    const network = kept ?? (yield* this._networkSteps(source, tiles, here, read, { urban, roadUrban, railwaySegments, railwayBridges, waterAt }));
+    this._network = network;
+    const { segments: collected, junctions, areas, crossings, index, earthworks, finalElevation, elevationIndex, deckIndex } = network;
 
     const buffers = {};
     const markingBuffer = createProfileBuffer();
@@ -1677,9 +1629,10 @@ export class RoadNetwork {
     this.roadSegments = collected;
     this.junctions = junctions.filter((j) => Math.hypot(j.x - here.x, j.z - here.z) <= shown);
     this.junctionAreas = areas;
+    if (!kept) this._noteMoves(index.segments, here, shown);
     this.index = index;
     this.elevationIndex = elevationIndex;
-    this.revision++;
+    if (!kept) this.revision++;
     this.deckIndex = deckIndex;
     this.segments = segments;
     this.crossings = junctionsDrawn;
@@ -1687,7 +1640,7 @@ export class RoadNetwork {
     // L'emprise entaillée, c'est la chaussée entière : les rubans et les dalles
     // de carrefour, qui débordent d'eux. La voie ferrée s'y ajoute dans le même
     // appel : un second remettrait toute la bulle proche en reconstruction.
-    this.bubble.setRoadCut(cutIndexFor(collected, index, railwaySegments, bubble.cutBenchM + ROAD_CUT_BLEND_M), areas, earthworks);
+    if (!kept) this.bubble.setRoadCut(cutIndexFor(collected, index, railwaySegments, bubble.cutBenchM + ROAD_CUT_BLEND_M), areas, earthworks);
     this.transportCrossings = crossings;
     this.earthworks = earthworks;
     // Tous les profils sont visités, y compris ceux sans géométrie cette fois : leur ancien maillage doit disparaître.
@@ -1704,6 +1657,128 @@ export class RoadNetwork {
     this._frame = this.bubble.frame;
     this._surface = this.bubble.surfaceGeneration;
     return segments > 0;
+  }
+
+  /**
+   * Le réseau calculé (cotes, carrefours, terrassements, index) autour de
+   * `reach` : rien n'y dépend du dessin, il sert tant que `KeptNetwork` le dit.
+   */
+  *_networkSteps(source, tiles, here, read, { urban, roadUrban, railwaySegments, railwayBridges, waterAt }) {
+    const { bubble } = this;
+    const reach = this._networkReach(here, read);
+    // Terrain naturel, déblai exclu : la plate-forme décide de l'entaille, elle ne peut pas en dépendre.
+    const sampleElevation = (x, z) => bubble.naturalElevationAtLocal(x, z, 0) * bubble.verticalScale;
+
+    const { segments: collected, junctions, areas, crossings } = yield* collectRoadSegmentsSteps(
+      source,
+      tiles,
+      reach,
+      bubble.frame,
+      sampleElevation,
+      reach.radius,
+      this.theme.roads,
+      { waterAt, urban, roadUrban, railwaySegments, railwayBridges, bench: bubble.cutBenchM, tunnelTheme: this.theme, memo: this._graphMemo }
+    );
+    // La marge doit couvrir toute la portée du déblai, raccord compris ;
+    // laissée à sa valeur par défaut, l'entaille finirait en marche verticale.
+    // Le fond plat est celui que la maille du terrain tient (`cutBenchM`), et
+    // non la seule emprise : c'est lui que `terrainBubble` interrogera.
+    yield;
+    const index = new RoadIndex(collected, { margin: bubble.cutBenchM + ROAD_CUT_BLEND_M });
+    yield;
+    const terrainIndex = new RoadIndex(collected.filter(segment => segment.paved), { margin: bubble.cutBenchM + ROAD_CUT_BLEND_M });
+    yield;
+    const earthworks = new TransportEarthworks([...collected.filter(s => s.paved || s.tunnelAccess), ...railwaySegments], {
+      bench: bubble.cutBenchM, scale: bubble.verticalScale,
+      vaults: collected.flatMap(s => s.tunnelStructures?.filter(t => t.cover) ?? []),
+    });
+    const finalElevation = (x, z) => {
+      const natural = sampleElevation(x, z) / bubble.verticalScale;
+      const earth = earthworks.sample(x, z, natural);
+      let ground = earth.elevation, over = Infinity;
+      const top = earthworks.vaultTopAt(x, z);
+      const hit = terrainIndex.query(x, z, bubble.cutBenchM + ROAD_CUT_BLEND_M);
+      const deck = hit && terrainIndex.deckAt(hit);
+      if (deck != null) {
+        const fills = hit.segment.earthFill;
+        const share = fills ? fills[hit.row] + (fills[Math.min(fills.length - 1, hit.row + 1)] - fills[hit.row]) * hit.t : 0;
+        if (share) ground += (fillElevationAt(ground, deck / bubble.verticalScale, hit.distance, hit.segment.halfWidth, bubble.cutBenchM) - ground) * share;
+        ground = cutElevationAt(ground, deck / bubble.verticalScale, hit.distance, hit.segment.halfWidth, bubble.cutBenchM);
+        if (deck / bubble.verticalScale >= top) over = ground;
+      }
+      if (earth.supported) ground = Math.max(ground, earth.elevation);
+      ground = Math.max(ground, earthworks.floorAt(x, z, natural, over, top));
+      return ground * bubble.verticalScale;
+    };
+    for (const segment of collected) {
+      yield;
+      segment.terrainSupport = new Uint8Array(segment.path.length);
+      for (let r = 0; r < segment.path.length; r++) {
+        if (r % 64 === 0) yield;
+        const p = segment.path[r];
+        if (segment.paved) {
+          segment.terrainSupport[r] = earthworks.sample(p.x, p.z, sampleElevation(p.x, p.z) / bubble.verticalScale).supported ? 1 : 0;
+        } else if (!segment.works?.[r] && !(segment.tunnelAccess && Math.abs(segment.platform[r]-segment.crossingBase[r])>.001)) {
+          segment.platform[r] = finalElevation(p.x, p.z);
+        }
+      }
+    }
+    yield;
+    gradeUnpavedNetwork(
+      collected.filter((segment) => !segment.paved),
+      (x, z) => {
+        const hit = terrainIndex.query(x, z, ROAD_CUT_M);
+        return !!hit && hit.distance <= hit.segment.halfWidth + ROAD_CUT_M;
+      }
+    );
+    yield;
+    // Même marge, tabliers compris : `platformPositionAt` doit pouvoir lire
+    // l'altitude d'un pont ou d'un tunnel, ce que `index` refuse par construction.
+    for (const segment of collected) segment.terrainPlatform = segment.platform.slice();
+    const profileConstraints = yield* smoothRoadProfilesSteps(collected, { crossings });
+    yield;
+    yield* areas.updateDecksSteps();
+    yield;
+    yield* findRoadSupportsSteps(collected, finalElevation, areas);
+    // Après les appuis, qui se mesurent sur le sol non remblayé : une portion
+    // suspendue garde son tablier, le terrain ne monte pas la rejoindre.
+    yield* findEarthFillsSteps(collected);
+    const elevationIndex = new RoadIndex(collected, {
+      margin: ROAD_CUT_M + ROAD_CUT_BLEND_M,
+      includeWorks: true,
+    });
+    yield;
+    const deckIndex = new RoadIndex(collected, { margin: DECK_SHADOW_MARGIN_M, keep: isDeckRow });
+    this.profileConstraints = profileConstraints;
+    return new KeptNetwork(bubble, source.entriesOf?.(tiles), reach, {
+      segments: collected, junctions, areas, crossings, index, earthworks, finalElevation, elevationIndex, deckIndex,
+    });
+  }
+
+  /** Le disque à calculer : celui qui est lu, poussé en avant dans le sens de la marche. */
+  _networkReach(here, read) {
+    const last = this._anchor;
+    const run = last && this._frame === this.bubble.frame ? Math.hypot(here.x - last.x, here.z - last.z) : 0;
+    if (!lineContext(this.bubble) || run < 1) return { x: here.x, z: here.z, radius: read };
+    const ahead = NETWORK_GLIDE_M / run;
+    return { x: here.x + (here.x - last.x) * ahead, z: here.z + (here.z - last.z) * ahead, radius: read + NETWORK_GLIDE_M + 1 };
+  }
+
+  /** Retient ce que cette construction déplace d'un sol déjà connu, jusqu'à ce que `takeMoves` le lise. */
+  _noteMoves(segments, here, shown) {
+    const last = this._anchor;
+    if (!last || !this.index || this._frame !== this.bubble.frame) { this._moves = []; return; }
+    // Le décor du bord s'appuie sur la chaussée jusqu'à une marge de lot au-delà de la portée.
+    const reach = (shown + LOT_MARGIN_M) ** 2;
+    this._moves = this._moves.concat(movedRoads(this.index.segments, segments, (x, z) =>
+      (x - here.x) ** 2 + (z - here.z) ** 2 <= reach && (x - last.x) ** 2 + (z - last.z) ** 2 <= reach));
+  }
+
+  /** Emprises des chaussées déplacées depuis la dernière lecture (`movedRoads`). */
+  takeMoves() {
+    const moves = this._moves;
+    this._moves = [];
+    return moves;
   }
 
   /**

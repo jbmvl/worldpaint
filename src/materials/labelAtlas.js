@@ -188,6 +188,11 @@ export function signCardLayout(widthPx, heightPx, hasName) {
  *   lit le texte, seulement s'il porte un tableau `normals`.
  */
 export function pushLabelQuad(buffer, a, b, bottom, top, uv, painted = 0) {
+  // Panneau noté sans être versé : sa case n'a pas encore de place (`layAll`).
+  if (buffer.quads) {
+    buffer.quads.push({ x: (a.x + b.x) / 2, z: (a.y + b.y) / 2, a, b, bottom, top, uv, painted });
+    return;
+  }
   const { u0, v0, u1, v1 } = uv;
   // u1 (fin du texte) sur `a` (droite), u0 (début) sur `b` (gauche).
   const verts = [
@@ -209,6 +214,9 @@ export function pushLabelQuad(buffer, a, b, bottom, top, uv, painted = 0) {
   }
 }
 
+const NO_CELL = { u0: 0, v0: 0, u1: 0, v1: 0 };
+const cellOf = ({ u0, v0, u1, v1 }) => ({ u0, v0, u1, v1 });
+
 /**
  * Atlas de texte : un canvas, réparti en étagères au fil des demandes.
  * `place(text, …)` rend un nom une fois (mémorisé) et rend les UV de sa
@@ -222,8 +230,10 @@ export class LabelAtlas {
    * @param {Object} options.THREE
    * @param {number} [options.width]
    * @param {number} [options.height]
+   * @param {boolean} [options.deferred] Les cases ne reçoivent leur place qu'à `layAll`.
    */
-  constructor({ THREE, width = 1024, height = 512 } = {}) {
+  constructor({ THREE, width = 1024, height = 512, deferred = false } = {}) {
+    this.deferred = deferred;
     this.width = width;
     this.height = height;
     this.canvas = createCanvas(width, height);
@@ -258,6 +268,42 @@ export class LabelAtlas {
   }
 
   /**
+   * Refait l'atlas de ces cases, dans cet ordre : une fois plein, il refuse les suivantes.
+   *
+   * @param {Iterable<Object>} cells Cases rendues par `place` ou `placeSign`, répétitions admises.
+   */
+  layAll(cells) {
+    this.reset();
+    for (const uv of cells) {
+      if (this._cache.has(uv.key)) Object.assign(uv, cellOf(this._cache.get(uv.key)));
+      else {
+        this._cache.set(uv.key, uv);
+        this._lay(uv);
+      }
+    }
+  }
+
+  /** Donne une place à une case et la peint ; `u1` reste nul si l'atlas est plein. */
+  _lay(uv) {
+    const cell = this._reserve(uv.widthPx, uv.heightPx);
+    if (!cell) return Object.assign(uv, NO_CELL);
+    uv.u0 = cell.x0 / this.width;
+    uv.v0 = cell.y0 / this.height;
+    uv.u1 = (cell.x0 + uv.widthPx) / this.width;
+    uv.v1 = (cell.y0 + uv.heightPx) / this.height;
+    uv.paint(cell.x0, cell.y0);
+    return uv;
+  }
+
+  /** Une case neuve : posée tout de suite, ou seulement mesurée si l'atlas est différé (`layAll`). */
+  _cell(key, widthPx, heightPx, paint) {
+    const uv = { ...NO_CELL, widthPx, heightPx, key, paint };
+    if (!this.deferred && !this._lay(uv).u1) return null;
+    this._cache.set(key, uv);
+    return uv;
+  }
+
+  /**
    * Rend `text`, ou retrouve sa case si déjà posée cette reconstruction.
    *
    * @param {string} text
@@ -285,27 +331,14 @@ export class LabelAtlas {
     const cellW = Math.ceil(fit.widthPx) + LABEL_PADDING_PX * 2;
     const cellH = Math.ceil(fit.fontPx * LABEL_LINE_HEIGHT_RATIO) + LABEL_PADDING_PX * 2;
 
-    const cell = this._reserve(cellW, cellH);
-    if (!cell) return null;
-    const { x0, y0 } = cell;
-
-    this.ctx.font = `${LABEL_FONT_WEIGHT} ${fit.fontPx}px ${font}`;
-    this.ctx.fillStyle = color;
-    this.ctx.textBaseline = 'alphabetic';
-    this.ctx.textAlign = 'left';
-    const baselineY = y0 + LABEL_PADDING_PX + fit.fontPx * LABEL_BASELINE_RATIO;
-    drawSpacedText(this.ctx, text, x0 + LABEL_PADDING_PX, baselineY, fit.letterSpacingPx);
-
-    const uv = {
-      u0: x0 / this.width,
-      v0: y0 / this.height,
-      u1: (x0 + cellW) / this.width,
-      v1: (y0 + cellH) / this.height,
-      widthPx: cellW,
-      heightPx: cellH,
-    };
-    this._cache.set(key, uv);
-    return uv;
+    return this._cell(key, cellW, cellH, (x0, y0) => {
+      this.ctx.font = `${LABEL_FONT_WEIGHT} ${fit.fontPx}px ${font}`;
+      this.ctx.fillStyle = color;
+      this.ctx.textBaseline = 'alphabetic';
+      this.ctx.textAlign = 'left';
+      const baselineY = y0 + LABEL_PADDING_PX + fit.fontPx * LABEL_BASELINE_RATIO;
+      drawSpacedText(this.ctx, text, x0 + LABEL_PADDING_PX, baselineY, fit.letterSpacingPx);
+    });
   }
 
   /**
@@ -346,9 +379,10 @@ export class LabelAtlas {
     const cached = this._cache.get(key);
     if (cached) return cached;
 
-    const cell = this._reserve(cellW, cellH);
-    if (!cell) return null;
-    const { x0, y0 } = cell;
+    return this._cell(key, cellW, cellH, (x0, y0) => this._paintSign(x0, y0, cellW, cellH, { icon, name, background, ink }));
+  }
+
+  _paintSign(x0, y0, cellW, cellH, { icon, name, background, ink }) {
     const ctx = this.ctx;
     const layout = signCardLayout(cellW, cellH, !!name);
 
@@ -392,17 +426,6 @@ export class LabelAtlas {
       drawSpacedText(ctx, name, left, y0 + box.y + box.height / 2, fit.letterSpacingPx);
     }
     ctx.restore();
-
-    const uv = {
-      u0: x0 / this.width,
-      v0: y0 / this.height,
-      u1: (x0 + cellW) / this.width,
-      v1: (y0 + cellH) / this.height,
-      widthPx: cellW,
-      heightPx: cellH,
-    };
-    this._cache.set(key, uv);
-    return uv;
   }
 
   /** À appeler une fois toutes les cases de la reconstruction posées. */

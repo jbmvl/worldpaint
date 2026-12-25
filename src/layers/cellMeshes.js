@@ -153,10 +153,10 @@ export class CellMeshes {
     const { owned, edge } = lot.whole ? { owned: geometry } : geometry ? yield* splitByLotSteps(THREE, geometry, lot) : {};
     const parts = owned ? yield* splitByCellsSteps(THREE, owned) : null;
     const edgeParts = edge ? yield* splitByCellsSteps(THREE, edge) : null;
-    if (lot.whole) {
+    if (lot.fresh) {
       for (const meshes of this.lots) this._drop(meshes);
       this.lots = [];
-    }
+    } else if (lot.released.size) this._release(lot.released);
     if (this._edge) this._drop(this._edge);
     if (parts) this.lots.push(this._add(parts));
     this._edge = edgeParts ? this._add(edgeParts) : null;
@@ -164,14 +164,13 @@ export class CellMeshes {
   }
 
   /** Retire les cases des colonnes que plus aucun lot ne tient. */
-  release(gone) {
+  _release(gone) {
     this.lots = this.lots.filter((meshes) => {
       for (const mesh of meshes) if (gone.has(mesh.geometry.userData.column)) this.group.remove(mesh);
       if (meshes.some((mesh) => mesh.parent)) return true;
       this._drop(meshes);
       return false;
     });
-    this._attach();
   }
 
   dispose() {

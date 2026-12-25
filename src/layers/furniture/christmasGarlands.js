@@ -206,7 +206,7 @@ function appendSpan(buffer, span, frame, colors, wireColor) {
  *
  * @param {Object} layer `FurnitureLayer`.
  * @param {Object} buffer `context.buffers.garland`.
- * @param {Array<{ax:number,az:number,bx:number,bz:number,nx:number,nz:number,y:number,floor:number}>|null} facades
+ * @param {Array<{x:number,z:number,ax:number,az:number,bx:number,bz:number,nx:number,nz:number,y:number,floor:number}>|null} facades
  * @param {Object|null} roadIndex
  * @param {{x:number,z:number}} here
  * @param {Object|null} [fabric]
@@ -221,7 +221,7 @@ export function buildChristmasGarlands(layer, buffer, facades, roadIndex, here, 
   const colors = [C.garlandRed, C.garlandYellow, C.garlandGreen, C.garlandBlue, C.garlandPink];
   const wireColor = C.garlandWire;
   const distance = (f) => Math.hypot((f.ax + f.bx) / 2 - here.x, (f.az + f.bz) / 2 - here.z);
-  const near = facades.map((f) => ({ f, d: distance(f) })).sort((p, q) => p.d - q.d);
+  const near = facades.filter((f) => Math.hypot((f.x ?? f.ax) - here.x, (f.z ?? f.az) - here.z) <= rule.radiusM).map((f) => ({ f, d: distance(f) })).sort((p, q) => p.d - q.d);
 
   for (const { f } of near) {
     if (out.facades >= rule.maxFacades) break;

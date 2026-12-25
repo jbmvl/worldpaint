@@ -82,7 +82,7 @@ de chaque brin. La préparation est invalidée par le terrain, les paramètres
 de grain, la carte du sol ou le repère. Sans cible flottante disponible, le
 calcul direct reste utilisé. Les ressources sont libérées avec l’atlas.
 
-La reconstruction vectorielle se fait d'un bloc, toutes couches ensemble, à
+La reconstruction vectorielle passe par toutes les couches ensemble, à
 chaque pas de 250 m de l'observateur ou à l'arrivée de données nouvelles
 (`core/decorReach.js`). En ville, le rayon du détail est borné par un budget
 de murs bâtis (60 km) et le pas de relève se resserre avec lui : le coût d'une
@@ -96,6 +96,10 @@ suivante ; un recentrage garde 8 ms, car une image manquée s'y voit plus
 que l'attente. Les étapes publient les maillages à la fin de leur
 couche ; les semis par image attendent la fin de la génération.
 Les couches gardent aussi leur méthode synchrone `rebuild`.
+Le bâti, les rues et les jardins ne rebâtissent que le sol nouveau : une relève
+y est un **lot** (`core/decorLot.js`), dont la géométrie s'ajoute à celle des
+précédents (`layers/lotMeshes.js`). Tout repart de zéro si le repère, la région,
+le thème ou une tuile déjà lue changent. Les autres couches se refont entières.
 Le long des voies ferrées, l'entaille des chaussées est gardée d'une relève à
 l'autre (`terrain/keptCut.js`, 16 octets par point, environ 150 ko en gare) :
 elle n'est refaite que si le tracé, le terrain naturel ou le déblai alentour ont

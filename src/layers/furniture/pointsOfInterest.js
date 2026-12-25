@@ -204,7 +204,7 @@ export function buildPointsOfInterest(layer, context, roadSegments, builtUp = nu
     // la place définitive, pas à celle que la donnée annonçait.
     const yaw = facingRoad(layer, at.x, at.z, roadSegments);
     layer._place(placements, item, { x: at.x, z: at.z, yaw });
-  }, (properties) => poiItem(properties) !== null);
+  }, isFurnished);
 }
 
 /** Les édifices habillent leur empreinte dans `buildingLayer` ; seuls les objets autonomes sont du mobilier. */
@@ -219,6 +219,10 @@ export function poiItem(properties = {}) {
   if (subclass === 'theme_park') return 'ferrisWheel';
   return null;
 }
+
+// Filtres de lecture nommés : la source retient leur verdict d'une relève à l'autre.
+const isFurnished = (properties) => poiItem(properties) !== null;
+const isWorship = (properties) => properties.class === 'place_of_worship';
 
 /**
  * Lieux de culte relevés dans la couche `poi`, pour ce que ça implique
@@ -246,7 +250,7 @@ export function collectChurches(source, tiles, frame) {
       x: (lngToTileX(lng, zoom) - origin.x) * scale,
       z: (latToTileY(lat, zoom) - origin.y) * scale,
     });
-  }, (properties) => properties.class === 'place_of_worship');
+  }, isWorship);
 
   return churches;
 }

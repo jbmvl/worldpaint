@@ -2,6 +2,7 @@ import { collectCrossingRails } from './layers/transportCrossings.js';
 import { GenerationGate } from './core/generationGate.js';
 import { GenerationBudget, pauseBetweenTasks } from './core/generationBudget.js';
 import { DECOR_STEP_M, DETAIL_WALL_BUDGET_M, REACH_MARGIN, REACH_MARGIN_M, budgetedRadius, reachedRadius } from './core/decorReach.js';
+import { DecorLots, LOT_FRINGE_M, WHOLE_LOT } from './core/decorLot.js';
 import { KeptRead } from './core/keptRead.js';
 import { GenerationMetrics } from './inspect/generationMetrics.js';
 /*
@@ -121,6 +122,9 @@ const CANOPY_INSIDE_EASE_S = 1;
 /** Pas d'une image au-delà duquel l'observateur a bondi, en mètres. */
 const CANOPY_INSIDE_LEAP_M = 30;
 
+/** Débord d'un ouvrage hors de la colonne qui le tient : au-delà, un sol qui bouge ne le touche pas. */
+const SURFACE_MARGIN_M = 40;
+
 /**
  * Crédit des données affichées. Le décor vient d'OpenStreetMap via les tuiles
  * vectorielles de la carte, le relief de Mapterhorn et des MNT qu'il assemble.
@@ -137,6 +141,22 @@ const MOUNT_BUDGET_MS = 8;
 /** Réserve des sondes d'eau du réseau routier, lue aussitôt écrite. */
 const WATER_PROBE = {};
 
+
+/** Déroule les étapes d'une couche, le lot posé sur la bulle pendant chacune et jamais entre deux. */
+function* stepsInLot(bubble, lot, steps) {
+  try {
+    while (true) {
+      bubble.lot = lot;
+      const { value, done } = steps.next();
+      bubble.lot = null;
+      if (done) return;
+      yield value;
+    }
+  } finally {
+    bubble.lot = null;
+    steps.return();
+  }
+}
 
 /** L'occupation du sol du relief lointain : les mêmes tuiles, au zoom de son MNT. */
 function plugFarCover(far, bubble, vectorConfig) {
@@ -286,6 +306,9 @@ export class WorldComposer {
     // publiés par les chaussées, dont la plate-forme porte déjà les travées.
     this.bridges = new BridgeLayer({ THREE, scene, bubble, theme });
     this.waterSteps = new WaterSteps({ THREE, scene, theme });
+    /** Lots du bâti, des rues et des jardins, et ce dont ils ont été tirés. */
+    this._lots = new DecorLots();
+    this._lotSources = null;
     // Ce que les relèves relisent à l'identique tant que ni les tuiles ni le MNT n'ont changé.
     this._keptSettlement = new KeptRead();
     this._keptRoofs = new KeptRead();
@@ -740,6 +763,7 @@ export class WorldComposer {
     if (!force && !stale && this.vectorTiles.missing(wanted) === 0) return false;
 
     this._refreshing = true;
+    let lotBuilt = false;
     try {
       const loadStart = performance.now();
       const entries = await Promise.all(wanted.map((t) => this.vectorTiles.load(t.x, t.y, undefined)));
@@ -910,6 +934,10 @@ export class WorldComposer {
       if (!await checkpoint()) return false;
 
 
+      // Bâti, rues et jardins ne refont que le sol que personne ne tient encore.
+      const lot = this._nextLot(here, regionChanged, wanted, entries);
+      const inLot = (layer) => (lot.whole ? layer : { rebuildSteps: (...args) => stepsInLot(this.bubble, lot, layer.rebuildSteps(...args)) });
+
       // 4. Bâti — après les chaussées, dont l'emprise rabote ce qu'une
       //    empreinte pose sur la voie (la donnée en pose : le tracé de la route
       //    et le contour du bâti viennent de deux relevés différents).
@@ -921,7 +949,7 @@ export class WorldComposer {
         greens,
         blocked: (x, z) => { const surface = this.groundClass.surfaceAt(x, z); return surface === 'water' || surface === 'wetland'; },
       } : null;
-      if (!await rebuild(this.buildings, 'batiments', this.vectorTiles, near, here, {
+      if (!await rebuild(inLot(this.buildings), 'batiments', this.vectorTiles, near, here, {
         roadIndex: this.roads.index, builtUp, places, infill, surveyed: await surveyed,
         // La famille des baies lit la matière sous le bâtiment : `pavement` en ville, `bare` en zone d'activité.
         surfaceAt: (x, z) => this.groundClass.surfaceAt(x, z),
@@ -933,7 +961,7 @@ export class WorldComposer {
       // Le carré d'un monument compte comme bâti : rien n'y pousse, rien ne s'y pose.
       const standing = monumentFootprints(monumentsWithin(this.bubble.frame, here));
       const fabric = new FabricIndex([...this.buildings.footprints, ...standing]);
-      if (!await rebuild(this.streets, 'rues', this.roads.roadSegments, here, {
+      if (!await rebuild(inLot(this.streets), 'rues', this.roads.roadSegments, here, {
         builtUp,
         fabric,
         urban,
@@ -946,7 +974,9 @@ export class WorldComposer {
       if (!await checkpoint()) return false;
 
       // 4 ter. Jardins — après le bâti (maisons) et la voirie (bande revêtue).
-      if (!await rebuild(this.gardens, 'jardins', this.buildings.houses, here, this.streets.index)) return false;
+      if (!await rebuild(inLot(this.gardens), 'jardins', this.buildings.houses, here, this.streets.index)) return false;
+      if (!lot.whole) this._lots.keep(lot);
+      lotBuilt = true;
 
       if (!await checkpoint()) return false;
 
@@ -1019,10 +1049,39 @@ export class WorldComposer {
       console.warn('[world] décor partiel', e?.message || e);
       return false;
     } finally {
+      // Un lot posé à moitié ne se complète pas : le prochain remplacera tout.
+      if (!lotBuilt && this._building) this._lots.clear();
       this.vectorTiles?.endPass?.();
       this._refreshing = false;
       this._building = false;
     }
+  }
+
+  /**
+   * Le lot de cette relève. Ce que les précédents tiennent est oublié d'un bloc
+   * si leurs sources ont changé, et par colonnes une fois hors de portée.
+   */
+  _nextLot(here, regionChanged, tiles, entries) {
+    const reach = this.bubble.decorReachMeters;
+    if (!Number.isFinite(reach)) { this._lots.clear(); this._lotSources = null; return WHOLE_LOT; }
+    const before = this._lotSources;
+    const read = new Map(tiles.map((t, i) => [`${t.x}/${t.y}`, entries[i]]));
+    const sources = { frame: this.bubble.frame, surface: this.bubble.surfaceFineness(), theme: this.theme, reach, read };
+    this._lotSources = sources;
+    if (regionChanged || !before || before.frame !== sources.frame ||
+      before.theme !== sources.theme ||
+      [...read].some(([key, entry]) => before.read.has(key) && before.read.get(key) !== entry)) {
+      this._lots.clear();
+    }
+    // Le décor tenu repose sur le sol et les chaussées lus alors : là où ils ont bougé, il est à refaire.
+    const roads = this.roads.takeMoves?.() ?? [];
+    const moved = this._lots.kept.length ? [...this.bubble.surfaceMovedSince(before.surface), ...roads] : [];
+    this._lots.release(here.x, here.z, reach, moved.map((r) => ({
+      minX: r.minX - SURFACE_MARGIN_M, maxX: r.maxX + SURFACE_MARGIN_M, minZ: r.minZ - SURFACE_MARGIN_M, maxZ: r.maxZ + SURFACE_MARGIN_M,
+    })));
+    // Une portée qui s'ouvre est un chargement : son bord se montre sans attendre ses voisins.
+    const fringe = !this._lots.kept.length || reach > before.reach ? LOT_FRINGE_M : 0;
+    return this._lots.next({ x: here.x, z: here.z, radius: reach - fringe, fringe });
   }
 
   /**

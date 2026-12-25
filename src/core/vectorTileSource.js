@@ -177,7 +177,8 @@ export class VectorTileSource {
    * `keep(properties)`, s'il est donné, écarte une entité avant que sa
    * géométrie ne soit décodée : une couche `poi` de ville en compte des
    * dizaines de milliers, dont on ne garde que quelques classes. Il lit les
-   * propriétés par leur nom, sans les énumérer.
+   * propriétés par leur nom, sans les énumérer, et ne dépend que d'elles : son
+   * verdict est retenu tant que la tuile vit et que le même filtre revient.
    */
   forEachFeature(...args) { return finishGeneration(this.forEachFeatureSteps(...args)); }
 
@@ -206,7 +207,11 @@ export class VectorTileSource {
 
       let rejected = 0;
       let vertices = 0;
-      for (let i = 0; i < layer.length; i++) {
+      const known = keep && keptOf(layer, keep);
+      const kept = keep && !known ? [] : null;
+      const length = known ? known.length : layer.length;
+      for (let k = 0; k < length; k++) {
+        const i = known ? known[k] : k;
         let record = slots?.[i];
         let feature = null;
         if (!record) {
@@ -216,9 +221,12 @@ export class VectorTileSource {
             continue;
           }
         }
-        if (keep && !keep((record ?? feature).properties)) {
-          if (++rejected % REJECTED_PER_STEP === 0) yield;
-          continue;
+        if (kept) {
+          if (!keep((record ?? feature).properties)) {
+            if (++rejected % REJECTED_PER_STEP === 0) yield;
+            continue;
+          }
+          kept.push(i);
         }
         if (vertices >= VERTICES_PER_STEP) {
           vertices = 0;
@@ -241,6 +249,7 @@ export class VectorTileSource {
         vertices += vertexCount(record.geometry.coordinates);
         callback(record.geometry, record.properties, bounds, record.id);
       }
+      if (kept) VERDICTS.get(layer).set(keep, Uint32Array.from(kept));
     }
   }
 
@@ -264,6 +273,14 @@ export class VectorTileSource {
     this.tiles.clear();
     this.pending.clear();
   }
+}
+
+/** Couche de tuile → filtre → rangs gardés. Faible des deux côtés : part avec la tuile, ou avec un filtre de passage. */
+const VERDICTS = new WeakMap();
+
+function keptOf(layer, keep) {
+  if (!VERDICTS.has(layer)) VERDICTS.set(layer, new WeakMap());
+  return VERDICTS.get(layer).get(keep);
 }
 
 function decodedSlots(decoded, entry, sourceLayer, length) {

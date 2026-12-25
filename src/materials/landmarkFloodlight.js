@@ -41,22 +41,41 @@ export function createFloodlights(THREE, look = defaultTheme.floodlight) {
  * @returns {Map<Object, number>} repère → rang de sa boîte, à partir de 1.
  */
 export function aimFloodlights(floodlights, landmarks, here) {
-  const chosen = nearestFloodlit(landmarks, here);
-  chosen.forEach((l, i) => {
+  const ranks = floodlitRanks(landmarks, here);
+  lightRanks(floodlights, ranks);
+  return slotsOf(ranks);
+}
+
+/**
+ * Le repère de chaque rang. Un mur gardé porte son rang dans sa couleur : tant
+ * qu'il peut être affiché, son repère ne change pas de rang.
+ *
+ * @param {Array<Object|undefined>} [held] Rangs de la relève précédente.
+ * @param {number} [reach] Distance au-delà de laquelle un rang tenu se libère.
+ */
+export function floodlitRanks(landmarks, here, held = [], reach = 0) {
+  const ranks = held.map((l) => (l && Math.hypot(l.x - here.x, l.z - here.z) <= reach ? l : undefined));
+  for (const l of nearestFloodlit(landmarks, here)) {
+    let rank = ranks.findIndex((other) => other && other.x === l.x && other.z === l.z);
+    if (rank < 0) rank = ranks.findIndex((other) => !other);
+    if (rank < 0) rank = ranks.length;
+    if (rank < FLOODLIT_MAX) ranks[rank] = l;
+  }
+  return ranks;
+}
+
+export function lightRanks(floodlights, ranks) {
+  ranks.forEach((l, i) => {
+    if (!l) return;
     floodlights.box.value[i].set(l.x, l.z, Math.cos(l.angle), Math.sin(l.angle));
     floodlights.size.value[i].set(l.size, l.short ?? l.size, l.y, l.top);
   });
-  floodlights.lit = chosen.length;
+  floodlights.lit = ranks.length;
   setFloodlightNight(floodlights, floodlights.night);
-  return slotsOf(chosen);
 }
 
-/** Les rangs que `aimFloodlights` donnera, sans toucher aux projecteurs allumés. */
-export function floodlitSlots(landmarks, here) {
-  return slotsOf(nearestFloodlit(landmarks, here));
-}
-
-const slotsOf = (chosen) => new Map(chosen.map((l, i) => [l, i + 1]));
+/** Repère → rang, à partir de 1. */
+export const slotsOf = (ranks) => new Map(ranks.flatMap((l, i) => (l ? [[l, i + 1]] : [])));
 
 function nearestFloodlit(landmarks, here) {
   return (landmarks ?? [])

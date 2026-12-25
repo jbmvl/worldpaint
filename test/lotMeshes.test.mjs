@@ -66,12 +66,12 @@ test('une colonne rendue ne se dessine plus, et un maillage vidé part', () => {
   meshes.put(carpet(), lot);
   const before = drawn(meshes);
   lot.release(700, 0, 415);
-  meshes.release(lot.gone);
+  meshes.put(null, new DecorLot({ x: 700, z: 0, radius: 375 }, [lot], lot.gone));
   const left = before.filter((line) => { const [x, z] = line.split(',').map(Number); return !lot.gone.has(columnKey(x + 1, z + 1)); });
   assert.ok(left.length > 0 && left.length < before.length);
   assert.deepEqual(drawn(meshes), left);
   lot.release(5000, 0, 415);
-  meshes.release(lot.gone);
+  meshes.put(null, new DecorLot({ x: 5000, z: 0, radius: 375 }, [lot], lot.gone));
   assert.equal(scene.children.length, 0);
 });
 
@@ -100,12 +100,12 @@ test('le bâti par cases : chaque case d’un lot sort avec sa colonne, les tamp
   for (const mesh of cells.group.children) mesh.geometry.addEventListener('dispose', () => disposed++);
   const meshes = cells.group.children.length;
   second.release(700, 0, 415);
-  cells.release(second.gone);
+  cells.set(null, new DecorLot({ x: 700, z: 0, radius: 375 }, [second], second.gone));
   assert.ok(count() < inside(375) && count() > 0);
   const kept = disposed;
   assert.ok(kept < meshes);
   second.release(5000, 0, 415);
-  cells.release(second.gone);
+  cells.set(null, new DecorLot({ x: 5000, z: 0, radius: 375 }, [second], second.gone));
   assert.equal(disposed, meshes);
   assert.equal(scene.children.length, 0);
 });

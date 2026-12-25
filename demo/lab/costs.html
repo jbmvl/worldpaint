@@ -270,7 +270,7 @@ async function move({ turnFrames = jeu ? 60 : 240, runFrames = jeu ? 3600 : 1500
   };
 }
 
-window.costsLab = { mount, move, inventory, renderer, scene, get world() { return world; } };
+window.costsLab = { mount, move, inventory, generationMs, renderer, scene, get start() { return world.frame.toLocal(at.lng, at.lat); }, get world() { return world; } };
 window.costsLabReady = true;
 </script>
 </body>
