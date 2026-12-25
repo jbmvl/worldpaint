@@ -1,4 +1,4 @@
-import { treePrototype } from '../models/treeKit.js';
+import { treeLevels } from '../models/treeKit.js';
 import { vegetationDetail, VEGETATION_DETAIL_M, VEGETATION_DETAIL_LIGHT_M } from './vegetationDetail.js';
 import { finishGeneration } from '../core/generationSteps.js';
 import { installCanopyRide } from '../terrain/canopyRise.js';
@@ -1285,19 +1285,22 @@ export class VegetationLayer {
 
   /**
    * Silhouette d'une variante, fabriquée à sa première plantation : un pays
-   * n'en emploie qu'une part, et l'ouverture n'a pas à attendre les autres.
+   * n'en emploie qu'une part, et l'ouverture n'a pas à attendre les autres. Ses
+   * trois niveaux de détail sortent du même dessin.
    */
   prototype(variant, detail = 0) {
-    const made = this.detailPrototypes[detail];
-    if (made[variant]) return made[variant];
-    const { variants, volume } = this.theme.trees;
-    const geometry = treePrototype(variants[variant], variant, volume, detail).toGeometry(this.THREE, 'tree-volume');
-    geometry.computeVertexNormals();
-    if (this._snowLift) {
-      const weights = snowLiftWeights(geometry.attributes.position.array, geometry.attributes.normal.array);
-      geometry.setAttribute(SNOW_LIFT_ATTRIBUTE, new this.THREE.BufferAttribute(weights, 1));
+    if (!this.detailPrototypes[detail][variant]) {
+      const { variants, volume } = this.theme.trees;
+      treeLevels(variants[variant], variant, volume).forEach((level, index) => {
+        const geometry = level.toGeometry(this.THREE);
+        if (this._snowLift) {
+          const weights = snowLiftWeights(geometry.attributes.position.array, geometry.attributes.normal.array);
+          geometry.setAttribute(SNOW_LIFT_ATTRIBUTE, new this.THREE.BufferAttribute(weights, 1));
+        }
+        this.detailPrototypes[index][variant] = geometry;
+      });
     }
-    return (made[variant] = geometry);
+    return this.detailPrototypes[detail][variant];
   }
 
   /**

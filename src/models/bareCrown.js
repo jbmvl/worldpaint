@@ -148,23 +148,23 @@ const TRUNK_RADIAL = [6, 4, 3];
 const LIMB_RADIAL = [4, 3, 3];
 
 /**
- * Dessine le fût et la ramure sur `target` au niveau `detail` (0, 1, 2).
+ * Dessine le fût et la ramure sur chaque niveau de détail de `targets`.
  * @returns {{width: number, top: number}} Largeur et hauteur de l'enveloppe,
  *   pour normaliser comme la houppe d'été.
  */
-export function bareCrown(target, variant, profile, bark, random, detail = 0) {
+export function bareCrown(targets, variant, profile, bark, random) {
   const env = envelope(variant, profile);
   const parts = grow(env, variant.trunk, random);
-  const level = Math.min(2, detail);
-  const thick = THICKEN[level];
   // Vers les rameaux, l'écorce se grise et s'éclaircit d'au plus 1,3 fois.
   const twig = bark.map(v => v * 1.3);
   const branch = bark.map((v, i) => (v + twig[i]) / 2);
   for (const part of parts) {
-    if (level < part.near || level > part.far) continue;
-    const radial = part.trunk ? TRUNK_RADIAL[level] : part.limb ? LIMB_RADIAL[level] : 3;
     const color = part.trunk || part.limb ? bark : part.r1 > 0 ? branch : twig;
-    stick(target, part.a, part.b, part.r0 * thick, part.r1 * thick, radial, color);
+    for (let level = part.near; level <= part.far && level < targets.length; level++) {
+      const thick = THICKEN[level];
+      const radial = part.trunk ? TRUNK_RADIAL[level] : part.limb ? LIMB_RADIAL[level] : 3;
+      stick(targets[level], part.a, part.b, part.r0 * thick, part.r1 * thick, radial, color);
+    }
   }
   // Les rameaux dépassent l'enveloppe des bouts de charpentières : la boîte les contient.
   return { width: env.hw * 2.3, top: env.top * 1.08 };

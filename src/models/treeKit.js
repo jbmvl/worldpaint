@@ -3,7 +3,8 @@
  * propre. Les fruits font partie de la même géométrie et de sa projection,
  * sans instance supplémentaire ; le peuplement choisit la variante et sa rotation spatiale.
  * Les niveaux lointains échantillonnent les mêmes lobes et gardent le repère
- * normalisé du volume complet ; aucun nouveau tirage ne déplace une houppe.
+ * normalisé du volume complet ; aucun nouveau tirage ne déplace une houppe. Ils
+ * sortent donc du même dessin que le plein détail : `targets[niveau]`.
  * Une variante `bare` (hiver) n'a pas de lobes : sa ramure vient de `bareCrown.js`.
  * Un pin (`pine`) étage ses lobes en plateaux aplatis le long du haut du fût,
  * chacun porté par sa branche : au même budget qu'une houppe ronde. En
@@ -15,7 +16,10 @@ import { SNOW_GRIP_ATTRIBUTE } from '../terrain/snowCover.js';
 import { defaultTheme } from '../themes/default.js';
 import { bareCrown } from './bareCrown.js';
 
-/** Kit d'arbre : chaque triangle porte la rugosité (`grip`) qui retient la neige. */
+/**
+ * Kit d'arbre : chaque triangle porte la rugosité (`grip`) qui retient la neige.
+ * Les normales se lisent sur le volume mis à l'échelle, donc à la géométrie seulement.
+ */
 class TreeKit extends Kit {
   constructor() {
     super();
@@ -23,42 +27,35 @@ class TreeKit extends Kit {
     this.grips = [];
   }
 
-  tri(a, b, c, color, spin = 0) {
+  tri(a, b, c, color) {
+    this.positions.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    this.colors.push(color[0], color[1], color[2], color[0], color[1], color[2], color[0], color[1], color[2]);
     this.grips.push(this.grip, this.grip, this.grip);
-    return super.tri(a, b, c, color, spin);
-  }
-
-  decorate(THREE, geometry) {
-    geometry.setAttribute(SNOW_GRIP_ATTRIBUTE, new THREE.Float32BufferAttribute(this.grips, 1));
-  }
-}
-
-/** Plein détail d'un niveau lointain : seule sa boîte sert, au même repère que de près. */
-class ExtentKit extends TreeKit {
-  constructor() {
-    super();
-    this.width = 0;
-    this.height = 0;
-    this.bottom = Infinity;
-  }
-
-  tri(a, b, c) {
-    this._add(a);
-    this._add(b);
-    this._add(c);
     return this;
   }
 
-  _add([x, y, z]) {
-    this.width = Math.max(this.width, Math.abs(x) * 2, Math.abs(z) * 2);
-    this.height = Math.max(this.height, y);
-    this.bottom = Math.min(this.bottom, y);
+  toGeometry(THREE, name = 'tree-volume') {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(this.positions.length), 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3));
+    geometry.setAttribute(SNOW_GRIP_ATTRIBUTE, new THREE.Float32BufferAttribute(this.grips, 1));
+    geometry.computeVertexNormals();
+    geometry.computeBoundingSphere();
+    geometry.name = name;
+    return geometry;
   }
 }
 
+/** Un seul niveau de détail de l'arbre (0, le plein détail, à 2). */
 export function treePrototype(variant, index = 0, look = defaultTheme.trees.volume, detail = 0) {
-  const kit = detail > 0 ? new ExtentKit() : new TreeKit();
-  const reduced = detail > 0 ? new TreeKit() : null;
+  return treeLevels(variant, index, look, detail + 1)[detail];
+}
+
+/** Les `count` premiers niveaux de détail de l'arbre, tirés et dessinés en une fois. */
+export function treeLevels(variant, index = 0, look = defaultTheme.trees.volume, count = 3) {
+  const targets = Array.from({ length: count }, () => new TreeKit());
+  const kit = targets[0];
   const random = seededUnit(7901 + index * 131);
   const bark = variant.bark || look.bark;
   const profile = variant.volume || {};
@@ -72,24 +69,22 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
   const trunk = bush ? .18 : conifer ? .23 : column ? .3 : .4;
   if (variant.bare && variant.trunk > 0) {
     // Sans feuilles : la ramure remplace les lobes, dans l'enveloppe de la houppe d'été.
-    const result = reduced || kit;
-    const { width, top } = bareCrown(result, variant, profile, bark, random, detail);
-    return fitToUnitBox(result, width, top, 0);
+    const { width, top } = bareCrown(targets, variant, profile, bark, random);
+    for (const target of targets) fitToUnitBox(target, width, top, 0);
+    return targets;
   }
   // Sans fonds : l'un est au sol, l'autre dans la houppe.
-  const stem = variant.trunk > 0 ? drawStem(kit, reduced, variant, profile, bark, random, detail) : { x: 0, z: 0, tips: [] };
+  const stem = variant.trunk > 0 ? drawStem(targets, variant, profile, bark, random) : { x: 0, z: 0, tips: [] };
   const forked = stem.tips.length > 0;
   if (variant.kind === 'palm') {
-    palmCrown(kit, reduced, profile, leaf, random, detail, stem);
+    palmCrown(targets, profile, leaf, random, stem);
   } else if (fronds) {
-    groundFronds(kit, reduced, variant.kind, profile, leaf, random, detail);
+    groundFronds(targets, variant.kind, profile, leaf, random);
   } else if (conifer) {
     // Les aiguilles d'un étage retiennent la neige bien plus raide qu'une houppe lisse.
-    kit.grip = 1;
-    if (reduced) reduced.grip = 1;
-    coniferTiers(kit, reduced, profile, leafAt, detail, stem);
-    kit.grip = 0;
-    if (reduced) reduced.grip = 0;
+    for (const target of targets) target.grip = 1;
+    coniferTiers(targets, profile, leafAt, stem);
+    for (const target of targets) target.grip = 0;
   } else {
     const lobes = profile.lobes ?? (column ? 3 : 5);
     const layout = forked && profile.layout === 'limbs' ? 'limbs' : profile.layout === 'tiers' ? 'tiers' : 'cluster';
@@ -234,7 +229,8 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
           if(r<rings-1) kit.tri(points[r][b],points[r+1][a],points[r+1][b],color);
         }
       }
-      if (reduced) {
+      for (let detail = 1; detail < count; detail++) {
+        const reduced = targets[detail];
         const rows = boughs ? (detail === 1 ? [0, 1, 2, 3] : [0, 1, 3]) : detail === 1 ? [0, 1, 3, 4] : [0, 2, 4];
         const columns = boughs ? [0, 2, 4] : detail === 1 ? [0, 1, 3, 4, 6] : [0, 2, 4, 6];
         for (let r = 0; r < rows.length - 1; r++) for (let a = 0; a < columns.length; a++) {
@@ -266,18 +262,24 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
         limb(kit, stem.at(fromY), cx, cy, cz, profile.limbWidth ?? .025, bark);
       }
     }
-    if (profile.canes) drawCanes(kit, reduced, profile.canes, profile.canes.bark ? bark : leaf.map(v => v * (profile.canes.shade ?? .8)), random, detail);
+    if (profile.canes) drawCanes(targets, profile.canes, profile.canes.bark ? bark : leaf.map(v => v * (profile.canes.shade ?? .8)), random);
   }
   // Même boîte pour la projection et le volume, sans rognage de la houppe.
   // Les folioles d'un niveau lointain, plus larges, peuvent déborder du plein détail : la boîte les couvre tous deux.
-  let { width=0, height=0, bottom=Infinity } = kit;
-  const { positions } = reduced || kit;
-  for(let i=0;i<positions.length;i+=3) {
-    width=Math.max(width,Math.abs(positions[i])*2,Math.abs(positions[i+2])*2);
-    height=Math.max(height,positions[i+1]);
-    bottom=Math.min(bottom,positions[i+1]);
-  }
-  return fitToUnitBox(reduced || kit, width, height, bottom);
+  const boxes = targets.map(({ positions }) => {
+    let width = 0, height = 0, bottom = Infinity;
+    for (let i = 0; i < positions.length; i += 3) {
+      width = Math.max(width, Math.abs(positions[i]) * 2, Math.abs(positions[i + 2]) * 2);
+      height = Math.max(height, positions[i + 1]);
+      bottom = Math.min(bottom, positions[i + 1]);
+    }
+    return { width, height, bottom };
+  });
+  targets.forEach((target, level) => {
+    const own = boxes[level], full = boxes[0];
+    fitToUnitBox(target, Math.max(full.width, own.width), Math.max(full.height, own.height), Math.min(full.bottom, own.bottom));
+  });
+  return targets;
 }
 
 /** Lobes d'un peuplier, par rang : demi-largeur et demi-hauteur. */
@@ -302,15 +304,17 @@ function lobeTurn(j, lobes, layout, pine, column) {
   return j ? .45 : .3;
 }
 
+/** Pans d'un fût et d'un étage de conifère, par niveau de détail. */
+const STEM_RADIAL = [6, 4, 3];
+const CONE_RADIAL = [7, 5, 3];
+
 /**
  * Le fût : droit, penché (`lean`), arqué (`bend`), bicolore (`barkTop`), ou
  * divisé en charpentières (`mainLimbs`) au-dessus d'un pied court, ou en
  * troncs dès le sol (`stems`, une cépée). Rend le haut du fût, le bout des
  * charpentières, et `at(y)`, le point du fût à une hauteur.
  */
-function drawStem(kit, reduced, variant, profile, bark, random, detail) {
-  const targets = reduced ? [kit, reduced] : [kit];
-  const radialOf = (target) => (target === kit ? 6 : detail === 1 ? 4 : 3);
+function drawStem(targets, variant, profile, bark, random) {
   const count = profile.stems ?? profile.mainLimbs ?? 0;
   const lean = profile.lean ?? 0;
   const bend = profile.bend ?? 0;
@@ -320,17 +324,17 @@ function drawStem(kit, reduced, variant, profile, bark, random, detail) {
   if (!count) {
     const height = profile.trunkHeight ?? .7;
     if (straight) {
-      for (const target of targets) target.cylinder({radiusBottom: r * .45, radiusTop: r * .24, height, radial: radialOf(target), color: bark, cap: false});
+      targets.forEach((target, level) => target.cylinder({radiusBottom: r * .45, radiusTop: r * .24, height, radial: STEM_RADIAL[level], color: bark, cap: false}));
       return { x: 0, z: 0, tips: [], at: (y) => [0, y, 0] };
     }
     // Penché vers +x : la rotation de l'instance choisit le côté.
     const top = [Math.sin(lean) * height, Math.cos(lean) * height, 0];
     const mid = [top[0] * .45, top[1] * .5, bend * height * .3];
-    for (const target of targets) {
+    for (const [level, target] of targets.entries()) {
       // De loin, un seul tronçon : la sinuosité ne s'y lit plus.
-      if (target !== kit && detail === 2) { stick(target, [0, 0, 0], top, r * .45, r * .24, 3, bark); continue; }
-      stick(target, [0, 0, 0], mid, r * .45, r * .34, radialOf(target), bark);
-      stick(target, mid, top, r * .34, r * .24, radialOf(target), barkTop);
+      if (level === 2) { stick(target, [0, 0, 0], top, r * .45, r * .24, 3, bark); continue; }
+      stick(target, [0, 0, 0], mid, r * .45, r * .34, STEM_RADIAL[level], bark);
+      stick(target, mid, top, r * .34, r * .24, STEM_RADIAL[level], barkTop);
     }
     return { x: top[0], z: top[2], tips: [], at: (y) => along([0, 0, 0], mid, top, y) };
   }
@@ -355,13 +359,13 @@ function drawStem(kit, reduced, variant, profile, bark, random, detail) {
     const reach = length / Math.cos(tilt);
     return [feet[k][0] + Math.sin(t) * Math.sin(yaw) * reach, fork[1] + Math.cos(t) * reach, feet[k][2] + Math.sin(t) * Math.cos(yaw) * reach];
   });
-  for (const target of targets) {
+  for (const [level, target] of targets.entries()) {
     // De loin, la fourche se fond dans la houppe : un seul fût jusqu'à elle.
-    if (target !== kit && detail === 2) {
+    if (level === 2) {
       stick(target, [0, 0, 0], [fork[0], fork[1] + length * .5, fork[2]], r * .5, r * .3, 3, bark);
       continue;
     }
-    const radial = target === kit ? 6 : 3;
+    const radial = level === 0 ? 6 : 3;
     if (!cepee) {
       if (lean) stick(target, [0, 0, 0], [fork[0], forkY + .02, 0], r * .5, r * .38, radial, bark);
       else target.cylinder({radiusBottom: r * .5, radiusTop: r * .38, height: forkY + .02, radial, color: bark, cap: false});
@@ -401,7 +405,7 @@ function stick(target, from, to, radiusBottom, radiusTop, radial, color) {
  * recouvre pas le suivant (le jour passe entre les étages d'un mélèze) ;
  * `droop` : jupe festonnée qui retombe ; `crownTop: 'flat'` : cime émoussée.
  */
-function coniferTiers(kit, reduced, profile, leafAt, detail, stem) {
+function coniferTiers(targets, profile, leafAt, stem) {
   const tiers = profile.tiers ?? 4;
   const taper = profile.taper ?? .3;
   const base = profile.crownBase ?? .12;
@@ -417,16 +421,13 @@ function coniferTiers(kit, reduced, profile, leafAt, detail, stem) {
     // Cime émoussée : le dernier étage est un tronc de cône, fermé d'un plateau.
     const blunt = flat && last;
     const tier = {radiusBottom, radiusTop: blunt ? radiusBottom * .45 : 0, cap: blunt || undefined, height: !last ? cover * step : (1 - y) * (blunt ? .5 : 1), y, yaw: i * 2.1, color: leaf, colorTop: leaf.map(v=>v*1.15), x: stem.x, z: stem.z};
-    if (!droop) {
-      // Le plateau coûte des faces : le tronc de cône en prend moins autour.
-      const fewer = blunt ? 2 : 0;
-      kit.cylinder({...tier, radial: 7 - fewer});
-      if (reduced && detail === 1) reduced.cylinder({...tier, radial: 5 - fewer});
-      else if (reduced) reduced.cylinder({...tier, radiusTop: 0, cap: undefined, radial: 3});
-      continue;
+    for (const [level, target] of targets.entries()) {
+      const radial = CONE_RADIAL[level];
+      if (droop) skirtCone(target, tier, radial, droop * step);
+      // Le plateau coûte des faces : le tronc de cône en prend moins autour, et finit en pointe au loin.
+      else if (level === 2) target.cylinder({...tier, radiusTop: 0, cap: undefined, radial});
+      else target.cylinder({...tier, radial: radial - (blunt ? 2 : 0)});
     }
-    skirtCone(kit, tier, 7, droop * step);
-    if (reduced) skirtCone(reduced, tier, detail === 1 ? 5 : 3, droop * step);
   }
 }
 
@@ -460,7 +461,7 @@ function fitToUnitBox(result, width, height, bottom) {
  * retombée qui fait lire un palmier ; dressées, elles font un plumeau.
  * `fan` : palmes en éventail au bout d'un pétiole (palmier nain).
  */
-function palmCrown(kit, reduced, profile, leaf, random, detail, stem) {
+function palmCrown(targets, profile, leaf, random, stem) {
   const base = profile.trunkHeight ?? .75;
   // En cépée, les palmes se partagent les stipes.
   const crowns = stem.tips.length ? stem.tips : [[0, base, 0]];
@@ -475,8 +476,7 @@ function palmCrown(kit, reduced, profile, leaf, random, detail, stem) {
     const roll = (random() - .5) * .6;
     const shade = leaf.map(v => v * (1.12 - age * .22));
     const frond = { origin: crowns[i % crowns.length], angle, length, rise, droop, width, roll, color: shade };
-    for (const target of reduced ? [kit, reduced] : [kit]) {
-      const level = target === kit ? 0 : detail;
+    for (const [level, target] of targets.entries()) {
       if (profile.fan) fanFrond(target, frond, level);
       else pinnateFrond(target, { ...frond, hang: .45, rounded: level < 2 }, FROND_SEGMENTS >> level);
     }
@@ -484,7 +484,7 @@ function palmCrown(kit, reduced, profile, leaf, random, detail, stem) {
 }
 
 /** Frondes qui partent du sol : fougère pennée, ou lames arquées d'une touffe. */
-function groundFronds(kit, reduced, kind, profile, leaf, random, detail) {
+function groundFronds(targets, kind, profile, leaf, random) {
   const fern = kind === 'fern';
   const width = profile.bladeWidth ?? .035;
   const count = profile.fronds ?? 9;
@@ -492,7 +492,7 @@ function groundFronds(kit, reduced, kind, profile, leaf, random, detail) {
   const tiers = fern ? profile.tiers ?? 0 : 0;
   const stiff = profile.stiffness ?? 0;
   const stalk = .36;
-  if (tiers) for (const target of reduced ? [kit, reduced] : [kit]) bladeFrond(target, { origin: [0, 0, 0], angle: 0, length: .001, rise: stalk / 2, droop: stalk, bend: .5, width: .12, roll: 0, color: leaf.map(v => v * .7) }, 1);
+  if (tiers) for (const target of targets) bladeFrond(target, { origin: [0, 0, 0], angle: 0, length: .001, rise: stalk / 2, droop: stalk, bend: .5, width: .12, roll: 0, color: leaf.map(v => v * .7) }, 1);
   for (let i = 0; i < count; i++) {
     const tier = tiers ? Math.floor(i * tiers / count) / Math.max(1, tiers - 1) : 0;
     const length = fern ? (tiers ? .42 - tier * .16 : .38) + random() * .14 : .3 + random() * .2;
@@ -503,8 +503,7 @@ function groundFronds(kit, reduced, kind, profile, leaf, random, detail) {
     const droop = tiers ? sag - .04 : fern ? sag : sag + (rise * 1.6 - sag) * stiff;
     const origin = [0, tiers ? .12 + tier * (stalk - .12) : .02, 0];
     const frond = { origin, angle: i * 2.4, length, rise, droop, bend: fern ? .3 : .2 + .3 * stiff, width, roll: (random() - .5) * .6, color: leaf };
-    for (const target of reduced ? [kit, reduced] : [kit]) {
-      const level = target === kit ? 0 : detail;
+    for (const [level, target] of targets.entries()) {
       if (fern) pinnateFrond(target, { ...frond, hang: .3 }, FROND_SEGMENTS >> level);
       else bladeFrond(target, frond, Math.max(1, BLADE_SEGMENTS >> level));
     }
@@ -516,7 +515,7 @@ function groundFronds(kit, reduced, kind, profile, leaf, random, detail) {
  * retombent au sol, les verges dressées d'un genêt, le pied d'un arbuste.
  * `segments` au plein détail, moitié moins à chaque niveau, aucune quand il n'en reste pas.
  */
-function drawCanes(kit, reduced, canes, color, random, detail) {
+function drawCanes(targets, canes, color, random) {
   for (let i = 0; i < canes.count; i++) {
     const angle = i * 2.4 + (random() - .5) * .8;
     const foot = canes.foot ?? 0;
@@ -525,8 +524,8 @@ function drawCanes(kit, reduced, canes, color, random, detail) {
       length: canes.length * (.8 + random() * .4), rise: canes.rise, droop: canes.droop,
       bend: canes.bend ?? .5, width: canes.width ?? .015, roll: 0, color,
     };
-    for (const target of reduced ? [kit, reduced] : [kit]) {
-      const segments = (canes.segments ?? 4) >> (target === kit ? 0 : detail);
+    for (const [level, target] of targets.entries()) {
+      const segments = (canes.segments ?? 4) >> level;
       if (segments) bladeFrond(target, frond, segments);
     }
   }

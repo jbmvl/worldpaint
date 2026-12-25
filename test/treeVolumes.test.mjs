@@ -12,10 +12,11 @@ test('les prototypes sont déterministes, bornés et sans triangle dégénéré'
   defaultTheme.trees.variants.forEach((v,i) => {
     const p=treePrototype(v,i);
     assert.deepEqual(p.positions,treePrototype(v,i).positions);
+    const normals=p.toGeometry(THREE).attributes.normal.array;
     for(let j=0;j<p.positions.length;j+=3) {
       assert.ok(Math.abs(p.positions[j])<=.5);
       assert.ok(p.positions[j+1]>=0 && p.positions[j+1]<=1);
-      const length=Math.hypot(...p.normals.slice(j,j+3));
+      const length=Math.hypot(...normals.slice(j,j+3));
       assert.ok(length>.99 && length<1.01);
     }
   });
