@@ -496,7 +496,7 @@ marches. Les limites sont donc **redessinées en traits**, puis seulement
 cassées en segments. Cinq étapes, dans trois fichiers :
 
 1. **Le contour tombe au bon demi-texel** (`repairSurfaceEdges`, dans
-   `groundClassMap.js`). Le lissage du canevas est défait après coup, et le
+   `groundClassFinish.js`). Le lissage du canevas est défait après coup, et le
    seuil de reprise est celui de la couverture : un texel couvert à plus de la
    moitié par une matière la prend.
 2. **L'escalier redevient un trait** (`surfaceContours.js`). Les arêtes entre

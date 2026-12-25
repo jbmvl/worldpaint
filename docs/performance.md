@@ -161,6 +161,19 @@ page avec la version précédente, allocations échantillonnées par
 coûts varie de plusieurs dizaines de mégaoctets d'une passe à l'autre selon
 le moment des collectes : le volume alloué est le chiffre qui se compare.
 
+## Ce qui se fait hors du fil principal
+
+La finition de la carte du sol (`groundClassFinish.js`) passe par un worker,
+piloté par `GroundFinisher`. Les pixels partent et reviennent par transfert, et
+les tableaux de travail ne vivent que d'un côté. Trois règles :
+
+- rien n'attend le chargement du worker : tant qu'il n'a pas dit `ready`, ou
+  s'il disparaît, le même code finit sur le fil principal ;
+- seul le composeur demande `offload: true` : une étape rend alors une promesse,
+  que `rebuild` attend. `finishGeneration` (tests, Node) ne doit jamais en voir ;
+- le worker n'importe que des modules relatifs et légers : un import nu ne s'y
+  résout pas sans bundler, et chaque module y pèse une seconde fois.
+
 ## Le coût d'une image
 
 `node scripts/frame-bench.mjs --lieu lyon` mesure ce que le GPU dessine depuis

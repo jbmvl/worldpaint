@@ -14,8 +14,11 @@
  * (pas depuis le tronçon découpé, qui bouge avec l'observateur).
  */
 
+import { CROP_KINDS, CROP_ID_STEP } from '../core/cropKinds.js';
 import { cellRandomAt, randomAt, randomStream } from '../core/groundSeed.js';
 import { HERD_KINDS, cropForFarming, plantationForFarming, sharesFor } from '../core/regionInterpretation.js';
+
+export { CROP_KINDS, CROP_ID_STEP };
 
 /**
  * Répartit des points à pas constant le long d'une polyligne ré-échantillonnée.
@@ -393,28 +396,6 @@ export function orchardPlantationFor(farming, variant) {
 export const ROW_CROPS = new Set(['vineyard', 'orchard', 'lavender', 'greenhouse']);
 
 /**
- * Les cultures, dans l'ordre de leur identifiant (`indice + 1`, zéro = aucune
- * culture). Peint dans la carte des cultures (`groundClassMap`) et relu par
- * le shader de terrain et `cropLayer` — l'ordre est gravé, le changer repeint
- * des champs d'une autre culture.
- */
-export const CROP_KINDS = [
-  'wheat',
-  'maize',
-  'sunflower',
-  'plough',
-  'vineyard',
-  'orchard',
-  'lavender',
-  'rapeseed',
-  'rice',
-  'wheatStubble',
-  'wheatSprouts',
-  'sunflowerResidue',
-  'coverCrop',
-];
-
-/**
  * États d'une culture entre deux saisons (chaume, levée, résidus) : chacun a
  * son identifiant, donc son albédo et ses tiges, mais reste la culture de sa
  * parcelle pour qui raisonne en culture (`cropOf`) — clôture, serre,
@@ -425,13 +406,6 @@ export const CROP_STAGE_OF = {
   wheatSprouts: 'wheat',
   sunflowerResidue: 'sunflower',
 };
-
-/**
- * Pas entre deux identifiants dans le canal vert : treize cultures tiennent à
- * 19 (13 × 19 = 247), avec huit de marge à l'arrondi de la texture. Un
- * quatorzième identifiant exige de baisser le pas.
- */
-export const CROP_ID_STEP = 19;
 
 /** Identifiant d'une culture dans la carte, ou 0. Fonction pure. */
 export function cropId(crop) {

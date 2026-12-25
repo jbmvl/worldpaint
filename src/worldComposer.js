@@ -725,6 +725,8 @@ export class WorldComposer {
               this.metrics.record(`${label}Etape`, ms);
             }
             if (result.done) return true;
+            // Une étape confiée à un worker : le fil principal est libre jusqu'à sa réponse.
+            if (result.value instanceof Promise) { await result.value; budget.resume(); }
           }
         } finally {
           steps.return?.();
@@ -799,6 +801,7 @@ export class WorldComposer {
         demElevationAt,
         roadTiles: near,
         roadRadius: reachedRadius(ROAD_RADIUS_M, this.bubble),
+        offload: true,
       })) return false;
       this.bubble.materials.syncGroundClass();
       const classArrived = !wasReady && this.groundClass.ready;

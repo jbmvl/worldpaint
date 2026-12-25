@@ -49,6 +49,15 @@ export class ScratchArrays {
     this._arrays.delete(key);
   }
 
+  /**
+   * Rend tous les tableaux et leur mémoire tout de suite, sans attendre le
+   * ramasse-miettes, qui ne passe guère dans un worker au repos.
+   */
+  free() {
+    for (const array of this._arrays.values()) array.buffer.transfer?.(0);
+    this._arrays.clear();
+  }
+
   /** Rend tous les tableaux (au démontage). */
   clear() {
     this._arrays.clear();

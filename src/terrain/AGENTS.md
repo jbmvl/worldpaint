@@ -18,6 +18,8 @@
 | `waterLips.js` | la marche d'une retenue (lac à indice d'ouvrage) : où court son barrage |
 | `roofCut.js` | le sol rendu sous une emprise de bâtiment dont le MNT a gardé le toit |
 | `groundClassMap.js` | la carte des matières et des cultures, rasterisée pour toute la scène |
+| `groundClassFinish.js` | la finition de la carte relue : identifiants et signatures, bords réparés, lits et emprises reposés, contours. Sans three ni thème : il se charge aussi dans le worker |
+| `groundFinisher.js`, `groundFinishWorker.js` | cette finition hors du fil principal quand un worker est chargé, sur le fil sinon, au même résultat |
 | `surfaceContours.js` | les limites de la carte redessinées en traits : chaînes, simplification, distance au trait |
 | `surfaceClassification.js` | ce qu'une entité de tuile **dit** du sol |
 | `rockFill.js` | quels triangles de la bulle sont de la roche, triangle entier, par la pente de leur facette (et les facettes raides prises entre deux de roche) : marqués à la construction, passés au shader dans `roadMask` au-delà de 1 |
