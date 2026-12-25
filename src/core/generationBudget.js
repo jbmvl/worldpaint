@@ -32,7 +32,12 @@ export class ImageRoom {
     this.cost = cost >= this.cost || this.cost === Infinity ? cost : this.cost + (cost - this.cost) * 0.2;
   }
   get milliseconds() {
-    return Math.min(BUDGET_MAX_MS, Math.max(BUDGET_MS, this.interval - this.cost - IMAGE_MARGIN_MS));
+    if (this.cost === Infinity) return BUDGET_MS;
+    let free = this.interval - this.cost;
+    // Le plancher fait déjà manquer l'image suivante (écran à 120 Hz, image chère) :
+    // la tranche s'étend jusqu'à celle d'après, à cadence égale.
+    while (free < BUDGET_MS) free += this.interval;
+    return Math.min(BUDGET_MAX_MS, Math.max(BUDGET_MS, free - IMAGE_MARGIN_MS));
   }
 }
 

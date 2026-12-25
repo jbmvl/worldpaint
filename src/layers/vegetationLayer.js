@@ -777,16 +777,8 @@ export class VegetationLayer {
     this.group.name = 'vegetation';
     scene.add(this.group);
 
-    this.prototypes = theme.trees.variants.map((look, variant) => {
-      const geometry = treePrototype(look, variant, theme.trees.volume).toGeometry(THREE, 'tree-volume');
-      geometry.computeVertexNormals();
-      return geometry;
-    });
-    this.detailPrototypes = [this.prototypes, ...[1, 2].map(detail => theme.trees.variants.map((look, variant) => {
-      const geometry = treePrototype(look, variant, theme.trees.volume, detail).toGeometry(THREE, 'tree-volume');
-      geometry.computeVertexNormals();
-      return geometry;
-    }))];
+    /** Géométries déjà fabriquées, par niveau de détail puis par variante (`prototype`). */
+    this.detailPrototypes = [[], [], []];
     const foliage = () => createFoliageMaterial({
       THREE,
       map: null,
@@ -815,12 +807,7 @@ export class VegetationLayer {
     installSightlineClearing(this.understoryMaterial, this.sightline);
     const snow = bubble?.materials?.surfaceUniforms?.snow ?? null;
     const layer = snow ? snowLook(theme.terrain?.snow) : null;
-    if (layer?.layerM > 0) {
-      for (const geometry of new Set(this.detailPrototypes.flat())) {
-        const weights = snowLiftWeights(geometry.attributes.position.array, geometry.attributes.normal.array);
-        geometry.setAttribute(SNOW_LIFT_ATTRIBUTE, new THREE.BufferAttribute(weights, 1));
-      }
-    }
+    this._snowLift = layer?.layerM > 0;
     installFoliageSnow(this.material, snow, true, layer);
     installFoliageSnow(this.understoryMaterial, snow, true, layer);
     installFoliageSnowLift(this.depthMaterial, snow, layer);
@@ -1297,6 +1284,23 @@ export class VegetationLayer {
   }
 
   /**
+   * Silhouette d'une variante, fabriquée à sa première plantation : un pays
+   * n'en emploie qu'une part, et l'ouverture n'a pas à attendre les autres.
+   */
+  prototype(variant, detail = 0) {
+    const made = this.detailPrototypes[detail];
+    if (made[variant]) return made[variant];
+    const { variants, volume } = this.theme.trees;
+    const geometry = treePrototype(variants[variant], variant, volume, detail).toGeometry(this.THREE, 'tree-volume');
+    geometry.computeVertexNormals();
+    if (this._snowLift) {
+      const weights = snowLiftWeights(geometry.attributes.position.array, geometry.attributes.normal.array);
+      geometry.setAttribute(SNOW_LIFT_ATTRIBUTE, new this.THREE.BufferAttribute(weights, 1));
+    }
+    return (made[variant] = geometry);
+  }
+
+  /**
    * Un `InstancedMesh` par bloc (`VEGETATION_BLOCKS_PER_TILE`) et par silhouette.
    * `thinned` range les instances par poids croissant (`understoryWeight`) :
    * le nombre d'instances dessinées d'un bloc suit alors son point le plus
@@ -1315,7 +1319,7 @@ export class VegetationLayer {
     const variants = this.theme.trees.variants;
     const bareShare = this.theme.trees.bareShare ?? 0;
     for (const item of placements) {
-      if (!this.prototypes[item.variant]) continue;
+      if (!variants[item.variant]) continue;
       // Un buisson bas disparaît sous la neige ; arbres et grands buissons dépassent.
       if (snow && snowBuriesAt(snow, snowFrom, item.x, item.y, item.z, item.height)) continue;
       // Sous un pont, seul ce qui tient sous le tablier pousse.
@@ -1331,7 +1335,7 @@ export class VegetationLayer {
     const meshes = [];
     for (const { variant, list } of groups.values()) {
       if (thinned) list.sort((a, b) => understoryWeight(a) - understoryWeight(b));
-      const mesh = new this.THREE.InstancedMesh(this.prototypes[variant], material, list.length);
+      const mesh = new this.THREE.InstancedMesh(this.prototype(variant), material, list.length);
       mesh.name = name;
       mesh.castShadow = castShadow;
       mesh.receiveShadow = true; // un bois s'ombre lui-même
@@ -1407,7 +1411,7 @@ export class VegetationLayer {
     const distance = Math.max(0, Math.hypot(sphere.center.x - x, sphere.center.z - z) - sphere.radius);
     const detail = vegetationDetail(distance, mesh.userData.treeDetail, this._detailM);
     mesh.userData.treeDetail = detail;
-    mesh.geometry = this.detailPrototypes[detail][mesh.userData.treeVariant];
+    mesh.geometry = this.prototype(mesh.userData.treeVariant, detail);
   }
 
   /**
@@ -1497,7 +1501,7 @@ export class VegetationLayer {
     this.meshes.clear();
     this._descriptions.clear();
     this.scene.remove(this.group);
-    for (const geometries of this.detailPrototypes) for (const geometry of geometries) geometry.dispose();
+    for (const geometries of this.detailPrototypes) for (const geometry of geometries) geometry?.dispose();
     this.material.dispose();
     this.understoryMaterial.dispose();
     this.depthMaterial.dispose();

@@ -28,7 +28,7 @@ test('toutes les silhouettes des essences ont un volume', () => {
   const layer = couche();
   const plants = defaultTheme.trees.variants.map((_, i) => placement(i, 0));
   layer.setPlants('essences', plants);
-  const variants = new Set(layer.meshes.get('essences').map(m => layer.prototypes.indexOf(m.geometry)));
+  const variants = new Set(layer.meshes.get('essences').map(m => m.userData.treeVariant));
   for (const indices of Object.values(defaultTheme.trees.essences)) for (const i of indices) {
     assert.ok(variants.has(i), `volume absent pour ${i}`);
   }
@@ -59,10 +59,10 @@ test('une relève retire les anciennes instances sans toucher au prototype parta
   layer.setPlants('t', [placement(0, 10)]);
   const [previous] = layer.meshes.get('t');
   let disposed = 0;
-  layer.prototypes[0].addEventListener('dispose', () => disposed++);
+  layer.prototype(0).addEventListener('dispose', () => disposed++);
   layer.setPlants('t', [placement(0, 12)]);
   assert.equal(previous.parent, null);
-  assert.equal(layer.meshes.get('t')[0].geometry, layer.prototypes[0]);
+  assert.equal(layer.meshes.get('t')[0].geometry, layer.prototype(0));
   layer.setPlants('t', []);
   assert.equal(layer.meshes.has('t'), false);
   assert.equal(disposed, 0);

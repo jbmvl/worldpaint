@@ -68,7 +68,6 @@ import { ObstacleLights } from './obstacleLights.js';
 import { CemeteryGhosts } from './cemeteryGhosts.js';
 import {
   Kit,
-  FURNITURE_BUILDERS,
   createFurnitureGeometries,
   createFurnitureMaterial,
   createFurnitureRotorMaterial,
@@ -101,7 +100,6 @@ import {
   MARKET_CHALET_ITEMS,
   GROUND_GRAIN_ITEMS,
   WIND_SWAY_ITEMS,
-  ON_DEMAND_ITEMS,
   PLANTED_TREE,
 } from './furniture/catalog.js';
 import { buildRoadsideSteps } from './furniture/roadsideFurniture.js';
@@ -248,22 +246,27 @@ export class FurnitureLayer {
       this.clearingMaterial = createFurnitureMaterial(THREE, { groundOrigin });
       this.clearingMaterial.name = 'furniture-sightline';
       installSightlineClearing(this.clearingMaterial, sightline);
-      // Compilé avec le décor, pas au premier passage de la caméra.
-      const warm = new THREE.Mesh(new THREE.BufferGeometry(), this.clearingMaterial);
-      warm.name = 'furniture-sightline-warmup';
-      warm.frustumCulled = false;
-      this.group.add(warm);
-      this._sightWarm = warm;
       this.foliageClearingMaterial = createFurnitureMaterial(THREE, { foliage: true, groundOrigin });
       installSightlineClearing(this.foliageClearingMaterial, sightline);
       installFoliageSnow(this.foliageClearingMaterial, snow);
-      this._foliageWarm = new THREE.Mesh(warm.geometry, this.foliageClearingMaterial);
-      this._foliageWarm.name = 'furniture-foliage-sightline-warmup';
-      this._foliageWarm.frustumCulled = false;
-      this.group.add(this._foliageWarm);
       this.rockClearingMaterial = createFurnitureMaterial(THREE, { groundOrigin });
       installSightlineClearing(this.rockClearingMaterial, sightline);
       installFoliageSnow(this.rockClearingMaterial, snow, false, this._snowLayer);
+      // Compilés avec le décor (`renderer.compile`), pas au premier passage de la caméra :
+      // porteurs jamais dessinés, faits comme les vrais (sommets, instances), dont dépend
+      // le programme. Dans leur groupe, `updateSightline` ne les rhabille pas.
+      const vertex = new THREE.BufferGeometry();
+      for (const name of ['position', 'normal', 'color']) vertex.setAttribute(name, new THREE.Float32BufferAttribute(3, 3));
+      this._sightWarm = new THREE.Group();
+      this._sightWarm.name = 'furniture-sightline-warmup';
+      this._sightWarm.visible = false;
+      this._sightWarm.add(
+        new THREE.Mesh(vertex, this.clearingMaterial),
+        new THREE.InstancedMesh(vertex, this.clearingMaterial, 1),
+        new THREE.Mesh(vertex, this.foliageClearingMaterial),
+        new THREE.InstancedMesh(vertex, this.rockClearingMaterial, 1),
+      );
+      this.group.add(this._sightWarm);
       this._sightSphere = new THREE.Sphere();
     }
     // Matériau à part pour la seule pièce qui tourne — voir son en-tête dans
@@ -288,13 +291,8 @@ export class FurnitureLayer {
     /** Placements publiés et ce que leur reconstruction a lu du lieu : de quoi y ajouter un point d'eau sans tout refaire. */
     this._placements = null;
     this._extraSite = null;
-    this.geometries = createFurnitureGeometries(
-      THREE,
-      theme.furniture.colors,
-      Object.keys(FURNITURE_BUILDERS).filter((name) => !ON_DEMAND_ITEMS.has(name)),
-      this._placeNameSign,
-      theme.furniture
-    );
+    /** Formes déjà fabriquées, chacune à sa première pose (`_geometry`). */
+    this.geometries = {};
     /** Nuancier dont les formes en pierre de `geometries` sont faites (`setRegion`). */
     this._stoneColors = theme.furniture.colors;
 
@@ -462,17 +460,24 @@ export class FurnitureLayer {
     this.specs = furnitureSpecsFor(colors);
     if (colors === this._stoneColors || this.disposed) return;
     this._stoneColors = colors;
-    const stoned = createFurnitureGeometries(
-      this.THREE,
-      colors,
-      stoneFurnitureItems(this.theme.furniture.colors)
-    );
-    for (const [item, geometry] of Object.entries(stoned)) {
-      this.geometries[item]?.dispose();
-      this.geometries[item] = this._snowCapped(item, geometry);
+    // Le nuancier du pays ne change que les tons de pierre : les autres formes restent.
+    for (const item of stoneFurnitureItems(this.theme.furniture.colors, Object.keys(this.geometries))) {
+      this.geometries[item].dispose();
+      delete this.geometries[item];
       const mesh = this.instanced.get(item);
-      if (mesh) mesh.geometry = geometry;
+      if (mesh) mesh.geometry = this._geometry(item);
     }
+  }
+
+  /** La géométrie d'une forme, dans la pierre du pays : fabriquée à sa première pose. */
+  _geometry(item) {
+    return (this.geometries[item] ??= this._snowCapped(item, createFurnitureGeometries(
+      this.THREE,
+      this._stoneColors,
+      [item],
+      this._placeNameSign,
+      this.theme.furniture
+    )[item]));
   }
 
   /**
@@ -1235,8 +1240,7 @@ export class FurnitureLayer {
             : SNOW_CAPPED_ITEMS.has(item)
               ? this.rockMaterial
               : this.material;
-      this.geometries[item] ??= this._snowCapped(item, createFurnitureGeometries(THREE, this.theme.furniture.colors, [item])[item]);
-      mesh = new THREE.InstancedMesh(this.geometries[item], material, capacity);
+      mesh = new THREE.InstancedMesh(this._geometry(item), material, capacity);
       mesh.name = `furniture-${item}`;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       // La géométrie est partagée entre toutes les instances ; la sphère
@@ -1718,7 +1722,6 @@ export class FurnitureLayer {
     this.foliageClearingMaterial?.dispose();
     this.rockMaterial.dispose();
     this.rockClearingMaterial?.dispose();
-    this._sightWarm?.geometry.dispose();
     this.rotorMaterial.dispose();
     this.greenhouseMaterial.dispose();
     this._turbines = [];
