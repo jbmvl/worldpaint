@@ -25,6 +25,8 @@
  * plate-forme comme sous une chaussée (`roadNetwork.cutIndexFor`) : les ponts
  * routiers peuvent y imposer une tranchée locale, calculée sur les tracés
  * naturels avant les maillages.
+ * D'une relève à l'autre, l'entaille lue le long d'une voie inchangée est
+ * reprise tant que le déblai n'a pas bougé autour du point (`KeptCut`).
  * Les passages à niveau ne déclenchent aucun déblai. Les ouvrages propres
  * aux voies ferrées restent hors de cette couche.
  */
@@ -45,6 +47,7 @@ import { createRoadCanvas, ROAD_TEXTURE_LENGTH } from '../materials/proceduralTe
 import { RoadIndex, ROAD_INDEX_MARGIN_M, knownCoverage, mergeRoadLines } from './roadGraph.js';
 import { defaultTheme } from '../themes/default.js';
 import { reachedRadius } from '../core/decorReach.js';
+import { KeptCut } from '../terrain/keptCut.js';
 import { Kit } from '../models/kit.js';
 import { createFurnitureMaterial } from './furnitureKit.js';
 
@@ -172,13 +175,15 @@ function pathBetween(path, distances, from, to, step) {
  * (publiée dans `tracks`), `sampleElevation` rend la cote du ballast relevé.
  * Un poteau se met du côté que le ballast d'une autre voie (`index`) laisse
  * libre, et manque quand aucun ne l'est — une voie médiane de faisceau ; le
- * porteur ne se tend qu'entre deux poteaux posés.
+ * porteur ne se tend qu'entre deux poteaux posés. `heights` : cotes de `track`
+ * déjà relevées.
  */
-export function appendCatenary(kit, wires, chain, track, sampleElevation, colors, wireProfile, frame, index = null) {
+export function appendCatenary(kit, wires, chain, track, sampleElevation, colors, wireProfile, frame, index = null, heights = null) {
   appendProfile(wires, {
     path: track,
     profile: wireProfile,
     sampleElevation,
+    baseHeights: heights,
     lift: RAILWAY_RAIL_TOP_M + CATENARY_CONTACT_M,
     closed: true,
   });
@@ -286,6 +291,7 @@ export class RailwayLayer {
     this.count = 0;
     this._anchor = null;
     this._frame = null;
+    this._cut = new KeptCut();
 
     /** Emprise ferroviaire, au même format que celle des routes (`RoadIndex`). @type {Object|null} */
     this.index = null;
@@ -317,6 +323,12 @@ export class RailwayLayer {
     const { origin, scale, zoom } = this.bubble.frame;
     const sampleElevation = (x, z) =>
       this.bubble.surfaceElevationAtLocal(x, z, 0) * this.bubble.verticalScale + RAILWAY_LIFT_M;
+
+    // Le long d'un tracé, l'entaille des chaussées est reprise de la relève précédente.
+    const kept = this._cut;
+    kept.begin(this.bubble);
+    const sampleAlong = (x, z) =>
+      this.bubble.surfaceElevationAtLocal(x, z, 0, kept) * this.bubble.verticalScale + RAILWAY_LIFT_M;
 
     const ballastBuffer = createRibbonBuffer();
     const railBuffer = createProfileBuffer();
@@ -362,10 +374,11 @@ export class RailwayLayer {
       const path = resamplePath(local, RAILWAY_SAMPLE_M);
       if (path.length < 2) continue;
 
+      kept.open(path);
       appendRibbon(ballastBuffer, {
         path,
         halfWidth: RAILWAY_BALLAST_HALF_M,
-        sampleElevation,
+        sampleElevation: sampleAlong,
         textureLength: ROAD_TEXTURE_LENGTH,
         level: false, // suit le terrain point par point, voir l'en-tête
       });
@@ -379,7 +392,7 @@ export class RailwayLayer {
         appendProfile(railBuffer, {
           path: rail,
           profile: this.railProfile,
-          sampleElevation,
+          sampleElevation: sampleAlong,
           closed: true,
         });
       }
@@ -397,12 +410,15 @@ export class RailwayLayer {
       const track = resamplePath(chain.points, RAILWAY_SAMPLE_M);
       if (track.length < 2) continue;
       yield;
-      appendCatenary(masts, railBuffer, chain.points, track, sampleElevation, colors, this.wireProfile, this.bubble.frame, index);
-      tracks.push(track.map((p) => ({ x: p.x, y: sampleElevation(p.x, p.z), z: p.z })));
+      kept.open(track);
+      const heights = track.map((p) => sampleAlong(p.x, p.z));
+      appendCatenary(masts, railBuffer, chain.points, track, sampleElevation, colors, this.wireProfile, this.bubble.frame, index, heights);
+      tracks.push(track.map((p, i) => ({ x: p.x, y: heights[i], z: p.z })));
     }
 
     const ballast = yield* ribbonProfileGeometrySteps(this.THREE, ballastBuffer);
     const rails = yield* coloredProfileGeometrySteps(this.THREE, railBuffer);
+    kept.commit();
     this.count = ballastBuffer.indices.length / 3;
     this.index = index;
     this.tracks = tracks;
@@ -473,6 +489,7 @@ export class RailwayLayer {
 
   dispose() {
     this.disposed = true;
+    this._cut?.clear();
     this.catenaryMesh?.geometry.dispose();
     this.catenaryMaterial.dispose();
     this.catenaryMesh = null;
