@@ -1274,7 +1274,7 @@ export class FurnitureLayer {
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
     // Seule la neige soulève une pièce : l'épaisseur de sa couche, au plus.
-    if (!MOVING_ITEMS.has(item)) setInstanceBlocks(THREE, mesh, { reach: this._snowLayer?.layerM ?? 0 });
+    if (!MOVING_ITEMS.has(item)) setInstanceBlocks(mesh, { reach: this._snowLayer?.layerM ?? 0 });
     // Le verre allumé ne naît qu'à la première nuit : de jour, son programme se compilerait pour rien.
     if (this.lampGlassGeometries[item] && (this.lampGlassMeshes.has(item) || this.lampGlassMaterial.opacity > 0)) this._applyLampGlass(item, mesh);
   }

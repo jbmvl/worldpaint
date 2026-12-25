@@ -112,24 +112,37 @@ export function blocksInOrder(geometry, { extentM = 48, maxTriangles = 256, reac
  * l'ordre où la couche les a posées.
  * @param {Object} mesh `InstancedMesh` aux matrices déjà écrites.
  * @param {number} [reach] Déplacement d'un sommet par le shader, en mètres de scène.
+ * @param {number} [rise] Le même, vers le haut seulement.
+ * @param {number} [slack] Marge autour de la géométrie, dans son repère : ses autres niveaux de détail.
+ * @param {ArrayLike<number>} [cells] Case de chaque exemplaire, déjà rangés par case : un bloc par case.
  */
-export function instanceBlocks(THREE, mesh, { extentM = 48, maxTriangles = 512, reach = 0 } = {}) {
+export function instanceBlocks(mesh, { extentM = 48, maxTriangles = 512, reach = 0, rise = 0, slack = 0, cells = null } = {}) {
   const { geometry, count } = mesh;
   if (!geometry.boundingBox) geometry.computeBoundingBox();
   const each = Math.max(1, Math.floor(maxTriangles / trianglesOf(geometry)));
-  const matrix = new THREE.Matrix4();
-  const placed = new THREE.Box3();
+  const { min, max } = geometry.boundingBox;
+  const [cx, cy, cz] = [(min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2];
+  const [hx, hy, hz] = [(max.x - min.x) / 2 + slack, (max.y - min.y) / 2 + slack, (max.z - min.z) / 2 + slack];
+  const m = mesh.instanceMatrix.array;
   const starts = [0];
   const closed = [];
   const one = emptyBox();
   let box = emptyBox();
-  for (let i = 0; i < count; i++) {
-    placed.copy(geometry.boundingBox).applyMatrix4(matrix.fromArray(mesh.instanceMatrix.array, i * 16));
-    placed.min.toArray(one, 0);
-    placed.max.toArray(one, 3);
-    box = joined(box, one, i - starts[starts.length - 1] < each, extentM, closed, starts, i);
+  for (let i = 0, at = 0; i < count; i++, at += 16) {
+    // La boîte de la boîte transformée, sans passer par ses huit coins.
+    for (let k = 0; k < 3; k++) {
+      const a = m[at + k];
+      const b = m[at + 4 + k];
+      const c = m[at + 8 + k];
+      const middle = a * cx + b * cy + c * cz + m[at + 12 + k];
+      const half = Math.abs(a) * hx + Math.abs(b) * hy + Math.abs(c) * hz;
+      one[k] = middle - half;
+      one[k + 3] = middle + half;
+    }
+    const room = cells ? cells[i] === cells[i - 1] : i - starts[starts.length - 1] < each;
+    box = joined(box, one, room, cells ? Infinity : extentM, closed, starts, i);
   }
-  return closeBlocks(box, closed, starts, count, reach, 0);
+  return closeBlocks(box, closed, starts, count, reach, rise);
 }
 
 export function trianglesOf(geometry) {
@@ -188,17 +201,19 @@ function putBox(boxes, b, box, reach, rise) {
  * fondus par-dessus les trous qui ne valent pas un appel. Un bloc douteux est
  * dessiné : la boîte est jugée plan par plan.
  *
- * @param {{starts: ArrayLike<number>, boxes: Float32Array}} blocks
+ * @param {{starts: ArrayLike<number>, boxes: Float32Array, ends?: ArrayLike<number>}} blocks
+ *        `ends` : fin de ce qui se dessine d'un bloc, quand il n'est montré qu'en partie.
  * @param {Array<{normal: {x, y, z}, constant: number}>} planes Six plans, vers l'intérieur.
  * @param {number[]} out Reçoit `début, fin` par plage.
  * @returns {number} Nombre de plages.
  */
-export function visibleRanges({ starts, boxes }, planes, out, minSkip, maxRanges) {
+export function visibleRanges({ starts, boxes, ends = null }, planes, out, minSkip, maxRanges) {
   out.length = 0;
   for (let b = 0; b < starts.length - 1; b++) {
-    if (starts[b + 1] === starts[b] || outside(boxes, b * 6, planes)) continue;
-    if (out.length && starts[b] - out[out.length - 1] < minSkip) out[out.length - 1] = starts[b + 1];
-    else out.push(starts[b], starts[b + 1]);
+    const end = ends ? ends[b] : starts[b + 1];
+    if (end === starts[b] || outside(boxes, b * 6, planes)) continue;
+    if (out.length && starts[b] - out[out.length - 1] < minSkip) out[out.length - 1] = end;
+    else out.push(starts[b], end);
   }
   while (out.length / 2 > maxRanges) {
     let least = 1;
@@ -346,10 +361,10 @@ export function setBlocksInOrder(geometry, options) {
 }
 
 /** Découpe les exemplaires d'un `InstancedMesh`, à chaque réécriture de ses matrices. */
-export function setInstanceBlocks(THREE, mesh, options) {
+export function setInstanceBlocks(mesh, options) {
   const { geometry, count } = mesh;
   mesh.userData.blocks = trianglesOf(geometry) * count < 2 * MIN_SKIP_TRIANGLES
     ? null
-    : { ...instanceBlocks(THREE, mesh, options), wide: geometry.index?.array.BYTES_PER_ELEMENT === 4 };
+    : { ...instanceBlocks(mesh, options), wide: geometry.index?.array.BYTES_PER_ELEMENT === 4 };
   return mesh;
 }

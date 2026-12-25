@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { blocksInOrder, drawVisibleBlocks, drawVisibleInstances, gridBlocks, gridBoxes, setBlocks, setInstanceBlocks, visibleRanges } from '../src/layers/visibleBlocks.js';
 import { farGrid } from '../src/terrain/farRelief.js';
+import { TREE_DETAIL_SLACK, TREE_WIND_MAX, UNDERSTORY_RECOUNT_M, understoryShare, VegetationLayer } from '../src/layers/vegetationLayer.js';
+import { treePrototype } from '../src/models/treeKit.js';
+import { DEFAULT_WEATHER, windField } from '../src/environment/weather.js';
+import { autumnTheme, defaultTheme, winterTheme } from '../src/index.js';
 
 /** Suite reproductible dans [0, 1[. */
 function noise(seed) {
@@ -215,7 +219,7 @@ function posts(count) {
     mesh.setColorAt(i, new THREE.Color(i));
   }
   mesh.count = count;
-  return drawVisibleInstances(THREE, setInstanceBlocks(THREE, mesh), { minSkip: 200 });
+  return drawVisibleInstances(THREE, setInstanceBlocks(mesh), { minSkip: 200 });
 }
 
 /** Les exemplaires tirés, lus aux pointeurs d'attributs comme le ferait le GPU. */
@@ -278,10 +282,85 @@ test('drawVisibleInstances : aucun exemplaire du champ ne manque, image et ombre
 test('setInstanceBlocks : la marge du shader élargit les boîtes, une pose légère part entière', () => {
   const mesh = posts(300);
   const tight = mesh.userData.blocks.boxes.slice();
-  setInstanceBlocks(THREE, mesh, { reach: 0.5 });
+  setInstanceBlocks(mesh, { reach: 0.5 });
   assert.ok(Math.abs(mesh.userData.blocks.boxes[4] - tight[4] - 0.5) < 1e-3);
   mesh.count = 3;
-  setInstanceBlocks(THREE, mesh);
+  setInstanceBlocks(mesh);
   assert.equal(mesh.userData.blocks, null);
   assert.deepEqual(drawnInstances(mesh, camera(noise(3)), false), [0, 1, 2]);
+});
+
+/** Un bois d'une tuile, semé pour de vrai, vu par `layer`. */
+function wood(observer) {
+  const tile = { key: 't', x: 0, y: 0, ring: 0 };
+  const layer = new VegetationLayer({
+    THREE, scene: new THREE.Scene(),
+    bubble: { frame: { zoom: 15, scale: 834, origin: { x: 0, y: 0 } }, tiles: new Map([['t', tile]]), surfaceElevationAtLocal: () => 0, verticalScale: 1 },
+    groundClass: { woodAt: () => 1, coverageOf: () => 1 },
+  });
+  layer.update(...observer, { force: true });
+  layer._build(tile);
+  return layer;
+}
+
+test('un bois rangé par cases : un bloc par case, bout à bout, chaque arbre dans sa boîte à tous les niveaux', () => {
+  const layer = wood([417, 417]);
+  const celled = [...layer.meshes.values()].flat().filter((mesh) => mesh.userData.blocks);
+  assert.ok(celled.length > 10, `${celled.length} maillages rangés`);
+  const box = new THREE.Box3();
+  const matrix = new THREE.Matrix4();
+  for (const mesh of celled) {
+    const { starts, boxes } = mesh.userData.blocks;
+    assert.equal(starts[0], 0);
+    assert.equal(starts.at(-1), mesh.instanceMatrix.count);
+    assert.ok(starts.length <= 17, 'au plus une case par seizième de bloc');
+    for (const detail of [0, 1, 2]) {
+      const geometry = layer.prototype(mesh.userData.treeVariant, detail);
+      geometry.computeBoundingBox();
+      for (let b = 0; b < starts.length - 1; b++) for (let i = starts[b]; i < starts[b + 1]; i++) {
+        box.copy(geometry.boundingBox).applyMatrix4(matrix.fromArray(mesh.instanceMatrix.array, i * 16));
+        [box.min.x, box.min.y, box.min.z].forEach((v, k) => assert.ok(v >= boxes[b * 6 + k] - 1e-3));
+        [box.max.x, box.max.y, box.max.z].forEach((v, k) => assert.ok(v <= boxes[b * 6 + k + 3] + 1e-3));
+      }
+    }
+  }
+  layer.dispose();
+});
+
+test('les cases éclaircies gardent toute plante que le shader montre, jusqu’au prochain compte', () => {
+  const layer = wood([417, 417]);
+  let kept = 0;
+  let all = 0;
+  for (const [x, z] of [[417, 417], [1100, 417], [417, -160]]) {
+    layer.update(x, z, { force: true });
+    for (const mesh of layer.meshes.get('t/sous-etage')) {
+      const { blocks, full } = mesh.userData;
+      if (!blocks) continue;
+      all += full;
+      const a = mesh.instanceMatrix.array;
+      for (let b = 0; b < blocks.ends.length; b++) {
+        if (mesh.visible) kept += blocks.ends[b] - blocks.starts[b];
+        for (let i = mesh.visible ? blocks.ends[b] : blocks.starts[b]; i < blocks.starts[b + 1]; i++) {
+          const turn = Math.atan2(-a[i * 16 + 2], a[i * 16]) / (Math.PI * 2);
+          const near = Math.hypot(a[i * 16 + 12] - x, a[i * 16 + 14] - z);
+          assert.ok(turn - Math.floor(turn) >= understoryShare(mesh.visible ? near - UNDERSTORY_RECOUNT_M : near), 'plante montrée par le shader, hors du tirage');
+        }
+      }
+    }
+  }
+  assert.ok(kept > 0 && kept < all * 0.8, `${kept} plantes sur ${all}`);
+  layer.dispose();
+});
+
+test('les marges du feuillage couvrent le vent le plus fort et les houppes simplifiées de chaque silhouette', () => {
+  assert.ok(windField({ ...DEFAULT_WEATHER, wind: 1 }).amplitude <= TREE_WIND_MAX);
+  for (const theme of [defaultTheme, winterTheme, autumnTheme]) theme.trees.variants.forEach((variant, i) => {
+    const [full, ...light] = [0, 1, 2].map((detail) => {
+      const geometry = treePrototype(variant, i, theme.trees.volume, detail).toGeometry(THREE, 'essai');
+      geometry.computeBoundingBox();
+      return geometry.boundingBox;
+    });
+    full.expandByScalar(TREE_DETAIL_SLACK);
+    for (const box of light) assert.ok(full.containsBox(box), `silhouette ${i}`);
+  });
 });

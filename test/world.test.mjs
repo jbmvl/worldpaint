@@ -15253,6 +15253,6 @@ test('le vent se mesure sur la hauteur de la plante, pas sur la largeur du panne
   assert.match(source, /float slim = length\(instanceMatrix\[1\]\.xyz\) \/ max\(length\(instanceMatrix\[0\]\.xyz\), 1e-4\);/);
   assert.match(source, /float bend = transformed\.y \* transformed\.y \* uWindStrength \* slim\$\{weightAttribute/);
   assert.match(source, /float slim = 1\.0;/);
-  assert.match(readFileSync('src/layers/vegetationLayer.js', 'utf8'), /windStrength: 0\.05 \* TREE_ASPECT,/);
+  assert.match(readFileSync('src/layers/vegetationLayer.js', 'utf8'), /windStrength: TREE_WIND_STRENGTH \* TREE_ASPECT,/);
   assert.match(readFileSync('src/layers/cropLayer.js', 'utf8'), /windStrength: CROP_WIND_STRENGTH,/);
 });
