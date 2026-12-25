@@ -58,8 +58,11 @@ function disquesDeCarrefour(junctions) {
   };
 }
 
-function atteint(points, { x, z, radius }) {
+function atteint(points, boite, { x, z, radius }) {
   const portee = radius + MARGE_PORTEE_M;
+  // La boîte d'abord, au centimètre près : l'essentiel du graphe est loin.
+  const dx = Math.max(boite.minX - x, x - boite.maxX, 0), dz = Math.max(boite.minZ - z, z - boite.maxZ, 0);
+  if (dx * dx + dz * dz > (portee + 0.01) ** 2) return false;
   for (let r = 0; r + 1 < points.length; r++) {
     const a = points[r], b = points[r + 1];
     if (distanceToSegment(x, z, a.x, a.z, b.x, b.z).distance <= portee) return true;
@@ -83,8 +86,9 @@ function emprise(points) {
  * dont un échantillon peut encore contraindre l'une d'elles.
  */
 function* chainesUtiles(chains, near) {
-  const utiles = chains.map((chain) => atteint(chain.points, near));
   const boites = chains.map((chain) => emprise(chain.points));
+  const utiles = chains.map((chain, i) => atteint(chain.points, boites[i], near));
+  const proches = boites.filter((_, i) => utiles[i]);
   const large = chains.reduce((max, chain) => Math.max(max, chain.halfWidth), 0);
   const parcourues = [];
   for (let i = 0; i < chains.length; i++) {
@@ -94,8 +98,8 @@ function* chainesUtiles(chains, near) {
     // Écart le plus grand qu'une contrainte accepte (`facteur < 1`), cellule comprise.
     const marge = (chain.halfWidth + large) / BUNDLE_PARALLEL_COS + PAS_M;
     const a = boites[i];
-    parcourues.push(boites.some((b, j) => utiles[j] &&
-      a.minX - marge <= b.maxX && a.maxX + marge >= b.minX && a.minZ - marge <= b.maxZ && a.maxZ + marge >= b.minZ));
+    const minX = a.minX - marge, maxX = a.maxX + marge, minZ = a.minZ - marge, maxZ = a.maxZ + marge;
+    parcourues.push(proches.some((b) => minX <= b.maxX && maxX >= b.minX && minZ <= b.maxZ && maxZ >= b.minZ));
   }
   return { utiles, parcourues };
 }
