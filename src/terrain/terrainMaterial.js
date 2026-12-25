@@ -1138,15 +1138,12 @@ export class TerrainMaterialFactory {
                );
              } else {
                // Hors carte : la matiere de repli.
-               for (int i = 1; i <= ${SURFACE_KINDS.length}; i++) {
-                 if (float(i) == uUnclassified) {
-                   albedo = mix(uSurfaceAlbedo[i - 1], uSurfacePatch[i - 1].rgb, uSurfacePatch[i - 1].a * gPatch);
-                   standing = uSurfaceTerms[i - 1].x;
-                   macroAmp = uSurfaceTerms[i - 1].y;
-                   macroNear = uSurfaceTerms[i - 1].z;
-                   gReed = uSurfaceTerms[i - 1].w;
-                 }
-               }
+               int kind = int(uUnclassified) - 1;
+               albedo = mix(uSurfaceAlbedo[kind], uSurfacePatch[kind].rgb, uSurfacePatch[kind].a * gPatch);
+               standing = uSurfaceTerms[kind].x;
+               macroAmp = uSurfaceTerms[kind].y;
+               macroNear = uSurfaceTerms[kind].z;
+               gReed = uSurfaceTerms[kind].w;
                albedo = canopyLook(uUnclassified, albedo);
                gCover = gLookCover;
                gGlacier = uUnclassified == ${SURFACE_KINDS.indexOf('ice') + 1}.0 ? 1.0 : 0.0;
@@ -1316,7 +1313,7 @@ export class TerrainMaterialFactory {
     };
 
     // Clé constante pour éviter une recompilation à chaque matériau.
-    material.customProgramCacheKey = () => `terrain-bubble-v28-canopy-${canopyKinds.join('-')}-rise-${canopyRiseKey(this.surfaces)}`;
+    material.customProgramCacheKey = () => `terrain-bubble-v29-canopy-${canopyKinds.join('-')}-rise-${canopyRiseKey(this.surfaces)}`;
     return material;
   }
 
