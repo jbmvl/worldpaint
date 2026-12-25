@@ -75,6 +75,8 @@ const TERRAIN_REBUILD_BUDGET_MS = 4;
 
 /** En deçà, deux arêtes d'un même tracé sont à égale distance d'un point. */
 const EDGE_TIE_M = 0.01;
+/** Côté du carré de sommets dont l'altitude est gardée (`_vertexSample`) : une puissance de deux. */
+const VERTEX_SIDE = 64;
 /** Marque d'une arête remplacée par sa voisine plus proche (`_roadCutWithMask`). */
 const SKIPPED = -1e9;
 /** Réserves des lectures par point, lues aussitôt écrites : le terrain en fait cinq par sommet. */
@@ -505,6 +507,34 @@ export class TerrainBubble {
     return this.elevation.sampleTile(tx * this._demScale, ty * this._demScale, fallback);
   }
 
+  /**
+   * `_sample` au sommet (i, j) d'une maille à `n` cellules par tuile. Le décor
+   * relit les mêmes sommets d'un point au suivant et d'un calque à l'autre : les
+   * derniers lus sont gardés, en double précision, tant que le MNT n'a pas bougé.
+   */
+  _vertexSample(i, j, n, fallback) {
+    const tx = i / n, ty = j / n;
+    const { elevation } = this;
+    // Une source sans révision ne dit pas quand elle change.
+    if (elevation?.revision == null) return this._sample(tx, ty, fallback);
+    const known = (this._vertices ??= { source: null, revision: 0, at: new Float64Array(VERTEX_SIDE * VERTEX_SIDE * 3) });
+    if (known.source !== elevation || known.revision !== elevation.revision) {
+      known.at.fill(NaN);
+      known.source = elevation;
+      known.revision = elevation.revision;
+    }
+    const { at } = known;
+    const slot = ((j & (VERTEX_SIDE - 1)) * VERTEX_SIDE + (i & (VERTEX_SIDE - 1))) * 3;
+    if (at[slot] === tx && at[slot + 1] === ty) return at[slot + 2];
+    const height = this._sample(tx, ty, NaN);
+    // MNT absent : la réponse dépend de l'appelant, elle ne se garde pas.
+    if (height !== height) return fallback;
+    at[slot] = tx;
+    at[slot + 1] = ty;
+    at[slot + 2] = height;
+    return height;
+  }
+
   /** Altitude brute du MNT sous un point géographique, en mètres. */
   getElevation(lng, lat, fallback = 0) {
     const t = lngLatToTile(lng, lat, this.zoom);
@@ -531,10 +561,10 @@ export class TerrainBubble {
     const fx = gx - i0;
     const fy = gy - j0;
 
-    const a = this._sample(i0 / n, j0 / n, fallback);
-    const b = this._sample((i0 + 1) / n, j0 / n, fallback);
-    const c = this._sample(i0 / n, (j0 + 1) / n, fallback);
-    const d = this._sample((i0 + 1) / n, (j0 + 1) / n, fallback);
+    const a = this._vertexSample(i0, j0, n, fallback);
+    const b = this._vertexSample(i0 + 1, j0, n, fallback);
+    const c = this._vertexSample(i0, j0 + 1, n, fallback);
+    const d = this._vertexSample(i0 + 1, j0 + 1, n, fallback);
 
     const top = a + (b - a) * fx;
     const bottom = c + (d - c) * fx;
@@ -1358,6 +1388,7 @@ export class TerrainBubble {
     this._roadCut = null;
     this._junctions = null;
     this._fingerprint = null;
+    this._vertices = null;
     this._waterRelief = null;
     this._rebuildQueue.length = 0;
     this._clearTiles();
