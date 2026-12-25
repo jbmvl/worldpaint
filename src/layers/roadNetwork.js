@@ -4,7 +4,7 @@ import { RoadGraphMemo } from './roadGraphMemo.js';
 import { collectTunnelBuildingsSteps, resolveTunnelProfiles } from './transportTunnels.js';
 import { passageMiddle } from './buildingInterpretation.js';
 import { finishGeneration } from '../core/generationSteps.js';
-import { DECOR_STEP_M, reachedRadius } from '../core/decorReach.js';
+import { DECOR_STEP_M, lineContext, reachedRadius } from '../core/decorReach.js';
 /*
  * La reconstruction expose des étapes entre tronçons et carrefours. Le
  * compositeur fixe les pauses ; index et maillages sont publiés ensemble.
@@ -98,6 +98,7 @@ import { lngToTileX, latToTileY } from '../core/tileMath.js';
 import { absorbParallelLinesSteps, facingRows } from './roadBundles.js';
 import { fitParallelRoadWidthsSteps } from './roadWidths.js';
 import {
+  distanceToSegment,
   mergeRoadLinesSteps,
   RoadIndex,
   CombinedIndex,
@@ -495,6 +496,26 @@ export function unpavedRun(segment, run, continued) {
 }
 
 /**
+ * La part montrée d'une plage déjà calculée : lue large, elle ne se dessine que
+ * dans la portée. Un bout coupé ici n'est ni une bouche ni une pointe.
+ *
+ * @param {{path:Array, platform:Float32Array, head?:number, tail?:number, tips?:Object|null}} run
+ */
+function shownRuns(run, here, radius) {
+  return clipToRadius(run.path, here.x, here.z, radius).map(({ points, startIndex }) => {
+    const starts = startIndex === 0, ends = startIndex + points.length === run.path.length;
+    if (starts && ends) return run;
+    return {
+      path: points,
+      platform: run.platform.subarray(startIndex, startIndex + points.length),
+      head: starts ? run.head : -1,
+      tail: ends ? run.tail : -1,
+      tips: run.tips ? { head: starts && run.tips.head, tail: ends && run.tips.tail } : null,
+    };
+  });
+}
+
+/**
  * Terrassement consenti pour aplanir le profil en long (`gradeRoadNetwork`), en
  * mètres : ce dont la plate-forme s'autorise à s'écarter du terrain dressé
  * section par section.
@@ -795,22 +816,19 @@ export function clipToRadius(points, centerX, centerZ, radius) {
     if (i > 0) {
       travelled += Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z);
     }
-    const inside = Math.hypot(points[i].x - centerX, points[i].z - centerZ) <= radius;
-
-    if (inside) {
-      if (!current) {
-        // On garde le point précédent, dehors, pour ne pas commencer pile sur la frontière du disque.
-        const back = i > 0 ? 1 : 0;
-        const step = back ? Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z) : 0;
-        current = { points: [], startDistance: travelled - step, startIndex: i - back };
-        if (back) current.points.push(points[i - 1]);
-        runs.push(current);
-      }
-      current.points.push(points[i]);
-    } else if (current) {
-      current.points.push(points[i]);
+    if (i === 0) continue;
+    const a = points[i - 1], b = points[i];
+    // L'arête, et non ses sommets : une ligne droite traverse le disque sans en poser un seul.
+    const reached = distanceToSegment(centerX, centerZ, a.x, a.z, b.x, b.z).distance <= radius;
+    if (!reached) {
       current = null;
+      continue;
     }
+    if (!current) {
+      current = { points: [a], startDistance: travelled - Math.hypot(b.x - a.x, b.z - a.z), startIndex: i - 1 };
+      runs.push(current);
+    }
+    current.points.push(b);
   }
 
   return runs.filter((run) => run.points.length >= 2);
@@ -1700,13 +1718,15 @@ export class RoadNetwork {
     // Terrain naturel, déblai exclu : la plate-forme décide de l'entaille, elle ne peut pas en dépendre.
     const sampleElevation = (x, z) => bubble.naturalElevationAtLocal(x, z, 0) * bubble.verticalScale;
 
+    // Tout se calcule sur la lecture large ; seul le dessin s'arrête à la portée.
+    const shown = this._radius();
     const { segments: collected, junctions, areas, crossings } = yield* collectRoadSegmentsSteps(
       source,
       tiles,
       here,
       bubble.frame,
       sampleElevation,
-      this._radius(),
+      shown + lineContext(bubble),
       this.theme.roads,
       { waterAt, urban, roadUrban, continuity: this._continuity, railwaySegments, railwayBridges, bench: bubble.cutBenchM, tunnelTheme: this.theme, memo: this._graphMemo }
     );
@@ -1791,6 +1811,7 @@ export class RoadNetwork {
     const profiles = this.theme.roads.profiles;
     for (const segment of collected) {
       yield;
+      if (!clipToRadius(segment.path, here.x, here.z, shown).length) continue;
       const spec = profiles[segment.profile];
       if (!buffers[segment.profile]) {
         buffers[segment.profile] = createRibbonBuffer({ tips: spec.ragged > 0 });
@@ -1808,10 +1829,10 @@ export class RoadNetwork {
       // en marches (`appendSteps`) plutôt que balayée telle quelle.
       const geometryFor = spec.steps ? appendSteps : appendRibbon;
       for (const run of junctionRibbonRuns(segment, areas, drawable)) {
-        const ribbon = isPaved(spec) ? run : unpavedRun(segment, run, continued);
-        const added =
-          ribbon &&
-          geometryFor(buffer, {
+        const whole = isPaved(spec) ? run : unpavedRun(segment, run, continued);
+        // Les marches se comptent depuis le pied de l'escalier : il se pose entier.
+        for (const ribbon of !whole ? [] : spec.steps ? [whole] : shownRuns(whole, here, shown)) {
+          const added = geometryFor(buffer, {
             path: ribbon.path,
             halfWidth: segment.halfWidth,
             sampleElevation: segment.paved ? sampleElevation : finalElevation,
@@ -1821,7 +1842,8 @@ export class RoadNetwork {
             tips: ribbon.tips,
             origin: worldOrigin,
           });
-        if (added) segments++;
+          if (added) segments++;
+        }
         if (buffer.ground) {
           const { positions, ground } = buffer;
           for (let i = ground.length * 3; i < positions.length; i += 3) {
@@ -1830,7 +1852,7 @@ export class RoadNetwork {
         }
         // Le marquage se pose sur la **même** plage que le ruban : il hérite
         // donc de sa découpe aux carrefours sans règle à lui.
-        markings += this._appendMarkings(markingBuffer, segment, run, areas, paint);
+        for (const part of shownRuns(run, here, shown)) markings += this._appendMarkings(markingBuffer, segment, part, areas, paint);
       }
     }
 
@@ -1841,6 +1863,7 @@ export class RoadNetwork {
     for (const area of areas.areas) {
       yield;
       if (!Number.isFinite(area.deck)) continue;
+      if (!area.vertices?.some((p) => Math.hypot(p.x - here.x, p.z - here.z) <= shown)) continue;
       // La rive fait le tour de la surface : posée ici, et non dans
       // `_appendMarkings`, qui ne connaît qu'une plage de ruban.
       markings += this._appendJunctionEdges(markingBuffer, area, paint);
@@ -1861,7 +1884,7 @@ export class RoadNetwork {
     }
 
     this.roadSegments = collected;
-    this.junctions = junctions;
+    this.junctions = junctions.filter((j) => Math.hypot(j.x - here.x, j.z - here.z) <= shown);
     this.junctionAreas = areas;
     this.index = index;
     this.elevationIndex = elevationIndex;
@@ -1873,7 +1896,7 @@ export class RoadNetwork {
     // L'emprise entaillée, c'est la chaussée entière : les rubans et les dalles
     // de carrefour, qui débordent d'eux. La voie ferrée s'y ajoute dans le même
     // appel : un second remettrait toute la bulle proche en reconstruction.
-    this.bubble.setRoadCut(cutIndexFor(segments > 0 ? collected : [], index, railwaySegments, bubble.cutBenchM + ROAD_CUT_BLEND_M), areas, earthworks);
+    this.bubble.setRoadCut(cutIndexFor(collected, index, railwaySegments, bubble.cutBenchM + ROAD_CUT_BLEND_M), areas, earthworks);
     this.transportCrossings = crossings;
     this.earthworks = earthworks;
     // Tous les profils sont visités, y compris ceux sans géométrie cette fois : leur ancien maillage doit disparaître.

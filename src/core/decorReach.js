@@ -71,6 +71,22 @@ export const REACH_MARGIN = 1.25;
 export const REACH_MARGIN_M = 60;
 
 /**
+ * Ce que les voies lisent au-delà de ce qui est montré, en mètres, au plus.
+ * Profils en long, coutures et carrefours se calculent de proche en proche :
+ * bâtis sur la seule portée, ils changeraient au bord avec l'observateur.
+ */
+export const LINE_CONTEXT_M = 150;
+
+/**
+ * Marge de lecture des voies autour de la portée : jamais plus que ce que la
+ * marge du terrain charge déjà. Sans portée, tout le bloc est lu : aucune.
+ */
+export function lineContext(bubble) {
+  const reach = bubble?.decorReachMeters ?? bubble?.reachMeters;
+  return Number.isFinite(reach) && reach > 0 ? Math.min(LINE_CONTEXT_M, reach * (REACH_MARGIN - 1) + REACH_MARGIN_M) : 0;
+}
+
+/**
  * Rayon d'une couche, plafonné à la portée du monde (`createWorld({ reach })`,
  * `setReach`) et au rayon du budget de murs. Sans portée, ou face à une bulle qui n'en déclare pas,
  * le rayon propre de la couche reste intact : la portée ne rallonge jamais rien.
