@@ -56,8 +56,9 @@ npm run demo
 ```
 
 opens a standalone demo (plain three.js, no framework) at
-<http://localhost:4173/demo/> — free-fly keyboard navigation, click to
-teleport, an "show object names" checkbox and a place search field. The same
+<http://localhost:4173/demo/> — fly anywhere from the keyboard or a touch
+screen, search a place or pick one on the map, and try the public API live:
+sky and weather, events, regions, rendering cost, debug overlays. The same
 demo is also hosted at <https://jbmvl.github.io/worldpaint/demo/>, no install
 needed. See [`demo/README.md`](./demo/README.md) for details. Short of that,
 the other way to see WorldPaint running is through an application that
@@ -494,6 +495,11 @@ Attribution for whatever you display is your responsibility;
 the OpenMapTiles schema specifically — a different vector-tile schema will
 need its own mapping in `layers/`.
 
+`src/core/landmarks/` embeds building shapes extracted from OpenStreetMap,
+© OpenStreetMap contributors, under the
+[ODbL](https://opendatacommons.org/licenses/odbl/): it stays under that licence,
+whatever the licence of the code.
+
 ## Status
 
 - WorldPaint is currently used in [Dot Racing](https://github.com/jbmvl/1230-bornes)
@@ -502,9 +508,8 @@ need its own mapping in `layers/`.
   change before a 1.0.
 - A standalone demo exists — hosted at
   <https://jbmvl.github.io/worldpaint/demo/>, or `npm run demo` locally (see
-  `demo/README.md`) — free-fly keyboard navigation, click-to-teleport, an
-  object-name overlay and a place search. It is a thin application, not a
-  reference UI.
+  `demo/README.md`) — it exposes the whole public API, on desktop and mobile.
+  It is a demonstration, not a reference UI.
 - There is no published npm package yet.
 
 ## Philosophy / roadmap

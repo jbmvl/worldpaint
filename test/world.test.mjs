@@ -1358,10 +1358,13 @@ test('la personnalité d’un bâtiment suit le point d’intérêt qui tombe de
   assert.equal(buildingPersonalityFor({ class: 'bank', subclass: 'bank' }), 'shop');
   assert.equal(buildingPersonalityFor({ class: 'lodging', subclass: 'hotel' }), 'shop');
 
-  // Pas de façade sur rue : un cabinet, un bureau, une école n'en ont pas.
+  // Pas de façade sur rue : un cabinet, un bureau n'en ont pas.
   assert.equal(buildingPersonalityFor({ class: 'doctors', subclass: 'doctors' }), null);
   assert.equal(buildingPersonalityFor({ class: 'office', subclass: 'lawyer' }), null);
-  assert.equal(buildingPersonalityFor({ class: 'school', subclass: 'school' }), null);
+  assert.equal(buildingPersonalityFor({ class: 'school', subclass: 'school' }), 'school');
+  assert.equal(buildingPersonalityFor({ class: 'town_hall', subclass: 'townhall' }), 'civic');
+  assert.equal(buildingPersonalityFor({ class: 'railway', subclass: 'station' }), 'station');
+  assert.equal(buildingPersonalityFor({ class: 'town_hall', subclass: 'community_centre' }), null, 'une salle polyvalente n’est pas un palais');
 
   // Le château habille son empreinte ; le monument reste autonome.
   assert.equal(buildingPersonalityFor({ class: 'castle', subclass: 'castle' }), 'castle');
@@ -6424,7 +6427,9 @@ test('la famille des baies se lit sur la hauteur, le toit et le sol', async () =
   assert.equal(windowFamilyFor({ house: false, height: 9, surface: 'settled' }), 'townhouse');
   assert.equal(windowFamilyFor({ height: 18, surface: 'pavement' }), 'cityBlock');
   assert.equal(windowFamilyFor({ height: 18, flat: true, length: 60, surface: 'pavement' }), 'ribbon');
-  assert.equal(windowFamilyFor({ height: 40, surface: 'pavement' }), 'curtain');
+  assert.equal(windowFamilyFor({ height: 60, surface: 'pavement' }), 'curtain');
+  assert.equal(windowFamilyFor({ height: 40, surface: 'pavement' }), 'cityBlock', 'un grand immeuble n’est pas une tour de verre');
+  assert.equal(windowFamilyFor({ height: 12, surface: 'pavement', glass: true }), 'curtain', 'le verre relevé');
   assert.equal(windowFamilyFor({ height: 18, surface: 'bare' }), 'curtain', 'bureaux en zone d’activité');
   assert.equal(windowFamilyFor({ height: 8, surface: 'bare' }), 'workshop');
   assert.equal(windowFamilyFor({ house: true, height: 6, surface: 'bare' }), 'house', 'une maison reste une maison');

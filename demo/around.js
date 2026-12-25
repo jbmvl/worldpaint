@@ -9,9 +9,13 @@ import { LABEL_BUILDING_PERSONALITY } from '../src/inspect/objectLabels.js';
 const LANDMARK_NAMES = {
   castle: 'Château',
   church: 'Église',
+  civic: 'Édifice public',
+  culture: 'Lieu de culture',
+  monument: 'Monument',
   mosque: 'Mosquée',
   rampart: 'Remparts',
   ruin: 'Ruine',
+  station: 'Gare',
 };
 const FOUNTAIN_NAMES = {
   fountain: 'Fontaine',

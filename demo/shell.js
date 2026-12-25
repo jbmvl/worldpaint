@@ -152,7 +152,9 @@ export function createShell({ onOpen } = {}) {
   window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') touch(); }, { capture: true });
 
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && current !== null && !document.querySelector('.overlay:not([hidden])')) close();
+    if (e.key !== 'Escape' || document.querySelector('#map.open')) return;
+    if (document.body.classList.contains('bare')) toggleBare(false);
+    else if (current !== null) close();
   });
 
   const stick = createStick();

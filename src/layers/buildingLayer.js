@@ -53,10 +53,13 @@ import { defaultTheme } from '../themes/default.js';
 import { LabelAtlas, pushLabelQuad, labelFontPxForCellHeight, LABEL_PX_PER_M } from '../materials/labelAtlas.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
 import { monumentCovering, monumentsWithin } from '../core/monuments.js';
+import { appendSurveyed, placeSurveyed, surveyedCovering } from './surveyedBuilding.js';
 import { NAMED_BUILDINGS } from '../core/namedBuildings.js';
 import { createFacetBuffer, facetGeometrySteps, pushValues } from './facetBuffers.js';
 import { CellMeshes } from './cellMeshes.js';
 import { ChimneySmoke } from './chimneySmoke.js';
+import { isGlassColour, surveyedWall } from './buildingColour.js';
+import { appendPublicFacade } from './publicFacade.js';
 
 /** Couche vectorielle portant les empreintes. */
 export const BUILDING_SOURCE_LAYER = 'building';
@@ -95,6 +98,15 @@ const SHOPFRONT_CLASSES = new Set([
   'shop',
 ]);
 
+/** Édifices publics, par `classe/sous-classe` : une salle polyvalente (`community_centre`) n'est pas un palais. */
+const PUBLIC_KINDS = new Map([
+  ['town_hall/townhall', 'civic'], ['town_hall/courthouse', 'civic'], ['town_hall/public_building', 'civic'],
+  ['office/government', 'civic'],
+  ['museum/museum', 'culture'], ['theatre/theatre', 'culture'], ['library/library', 'culture'], ['art_gallery/arts_centre', 'culture'],
+  ['railway/station', 'station'],
+  ['school/school', 'school'], ['college/college', 'school'], ['college/university', 'school'],
+]);
+
 /**
  * Ce qu'un point d'intérêt fait du bâtiment qui le contient, ou `null`.
  * Transforme le bâtiment qui existe déjà à cet endroit (couleur, toit,
@@ -127,7 +139,7 @@ export function buildingPersonalityFor(properties = {}) {
   // porterait la couleur d'un commerce quelconque, pas les pompes en façade.
   if (klass === 'fuel') return 'fuel';
   if (SHOPFRONT_CLASSES.has(klass)) return 'shop';
-  return null;
+  return PUBLIC_KINDS.get(`${klass}/${subclass}`) ?? null;
 }
 
 /** Classes brutes de point d'intérêt qui reçoivent un auvent et une terrasse (`appendAwning`, `_appendTerrace`) — la salle déborde sur la rue, une boutique non. */
@@ -137,7 +149,7 @@ const AWNING_CLASSES = new Set(['restaurant', 'bar', 'cafe']);
 const FUEL_CLASSES = new Set(['fuel']);
 
 /** Personnalités qu'une caméra peut aller chercher au loin : elles signent le lieu. */
-export const LANDMARK_PERSONALITIES = new Set(['castle', 'church', 'mosque', 'rampart', 'ruin']);
+export const LANDMARK_PERSONALITIES = new Set(['castle', 'church', 'civic', 'culture', 'monument', 'mosque', 'rampart', 'ruin', 'station']);
 /** Au-delà de cette hauteur, un bâtiment sans personnalité se voit aussi de loin. */
 export const LANDMARK_MIN_HEIGHT_M = 25;
 
@@ -171,6 +183,10 @@ export const BUILDING_PERSONALITY_RANK = {
   mosque: 0,
   church: 0,
   hospital: 1,
+  civic: 1,
+  culture: 1,
+  station: 1,
+  school: 2,
   retail: 2,
   bakery: 3,
   shop: 4,
@@ -224,6 +240,26 @@ export function mergeTwinPersonalities(list, radius = PERSONALITY_TWIN_RADIUS_M)
 /** Débord, en mètres, au-delà duquel une partie n'appartient plus à la ruine qu'elle longe. */
 export const RUIN_PART_MARGIN_M = 2;
 
+/** Débord toléré d'une partie sur le contour de son édifice : les tuiles arrondissent l'un et l'autre à la quarantaine de centimètres. */
+export const STRUCTURE_PART_MARGIN_M = 1;
+
+/** Une partie de l'église qui dépasse son volume principal d'autant est son clocher. */
+const STEEPLE_RATIO = 1.3;
+/** Égout d'une nef dont la hauteur manque : sa largeur, dans une proportion d'église, bornée. */
+const CHURCH_HEIGHT_RATIO = 0.55;
+const CHURCH_MAX_EAVES_M = 24;
+/** Au-delà de cette hauteur de mur, les baies d'une église grandissent avec lui. */
+const CHURCH_WINDOW_WALL_M = 10;
+
+/** Baies d'église à l'échelle du mur : une cathédrale n'a pas les lancettes d'une chapelle. */
+function churchWindowsFor(windows, wallM) {
+  const k = Math.min(2.6, Math.max(1, wallM / CHURCH_WINDOW_WALL_M));
+  return k === 1 ? windows : { ...windows, heightM: windows.heightM * k, sillM: windows.sillM * k, widthM: windows.widthM * Math.sqrt(k), spacingM: windows.spacingM * Math.sqrt(k) };
+}
+
+/** Personnalités dont les parties contenues prennent l'allure. */
+const STRUCTURAL_KINDS = new Set(['church', 'mosque', 'castle', 'rampart', 'civic', 'culture', 'station', 'school']);
+
 /**
  * Donne à chaque point d'intérêt un seul bâtiment : le plus grand de ceux qui
  * le contiennent. Deux empreintes superposées (contour et partie, fragments)
@@ -269,10 +305,16 @@ export function* assignPersonalitiesSteps(candidates, personalities, outlines = 
       const bw = best && (best.whole || best);
       if (!best || w.area > bw.area || (w.area === bw.area && (c.area > best.area || c.area === best.area && (c.x - best.x || c.z - best.z) < 0))) best = c;
     }
+    // Une bibliothèque en pied d'immeuble n'en fait pas un palais, ni un ministère d'une tour.
+    if (best && p.minAreaM2 && (best.whole || best).area < p.minAreaM2) continue;
+    if (best && p.maxHeightM && buildingHeight(best.properties) > p.maxHeightM) continue;
     if (best && !taken.has(best)) {
       taken.add(best);
-      const structural = p.named || ['church', 'mosque', 'castle', 'rampart'].includes(p.kind);
-      const whole = (best.whole || best).footprint;
+      const structural = p.named || STRUCTURAL_KINDS.has(p.kind);
+      const holder = best.whole || best;
+      const whole = holder.footprint;
+      const beside = (c) => c.maxX > holder.minX - RUIN_PART_MARGIN_M && c.minX < holder.maxX + RUIN_PART_MARGIN_M &&
+        c.maxZ > holder.minZ - RUIN_PART_MARGIN_M && c.minZ < holder.maxZ + RUIN_PART_MARGIN_M;
       const within = (q, margin) => pointInRing(whole, q.x, q.z) || whole.some((a, i, ring) => {
         const b = ring[(i + 1) % ring.length];
         const dx = b.x - a.x, dz = b.z - a.z;
@@ -280,6 +322,7 @@ export function* assignPersonalitiesSteps(candidates, personalities, outlines = 
         return Math.hypot(q.x - a.x - t * dx, q.z - a.z - t * dz) < margin;
       });
       const contains = (q) => within(q, 0.05);
+      const holds = (q) => within(q, STRUCTURE_PART_MARGIN_M);
       // Une ruine absorbe les parties qui la touchent : son kit dessine l'édifice
       // entier, et les marches d'un monument modélisé en volumes sont des
       // jumelles dont une seule est gardée, pas forcément la plus large. Un
@@ -287,11 +330,13 @@ export function* assignPersonalitiesSteps(candidates, personalities, outlines = 
       const absorbs = p.kind === 'ruin' || p.named;
       const grouped = structural || outlines.includes(best);
       const touches = (c) => within(c, RUIN_PART_MARGIN_M) || c.footprint.some(contains);
-      const members = candidates.filter(c => c === best || c.footprint && !claimed.has(c) && (grouped && c.footprint.every(contains) || absorbs && touches(c)));
+      const members = candidates.filter(c => c === best || c.footprint && !claimed.has(c) && beside(c) && (grouped && c.footprint.every(holds) || absorbs && touches(c)));
       members.sort((a, b) => (b === best) - (a === best) || b.area - a.area || a.x - b.x || a.z - b.z);
       if (!structural && !absorbs) members.length = Math.min(1, members.length);
+      // Un clocher relevé dispense d'en inventer un.
+      const steepled = p.kind === 'church' && members.some((c) => c !== members[0] && buildingHeight(c.properties) > buildingHeight(members[0].properties) * STEEPLE_RATIO);
       for (const [i, c] of members.entries()) {
-        if (!owners.has(c)) owners.set(c, i === 0 ? p : { ...p, secondary: true });
+        if (!owners.has(c)) owners.set(c, i ? { ...p, secondary: true } : steepled ? { ...p, steepled } : p);
       }
     }
   }
@@ -1943,6 +1988,8 @@ export class BuildingLayer {
      * @type {Array<{x:number,z:number}>}
      */
     this.footprints = [];
+    /** Édifices bâtis sur leur relevé (`surveyedBuilding`) : un point nommé dans leur emprise les désigne. */
+    this.surveyedSites = [];
     /**
      * Tables de terrasse posées à la dernière reconstruction (restaurant, bar,
      * café), publiées pour qu'une application y installe un personnage : la
@@ -2082,13 +2129,15 @@ export class BuildingLayer {
    */
   rebuild(...args) { return finishGeneration(this.rebuildSteps(...args)); }
 
-  *rebuildSteps(source, tiles, here, { roadIndex = null, builtUp = null, places = null, infill = null, surfaceAt = null } = {}) {
+  *rebuildSteps(source, tiles, here, { roadIndex = null, builtUp = null, places = null, infill = null, surfaceAt = null, surveyed = null } = {}) {
     if (this.disposed || !this.bubble?.frame || !source) return false;
     this._roadIndex = roadIndex;
     this._surfaceAt = surfaceAt;
     this._builtUp = builtUp;
     this._villages = places?.filter((place) => place.class === 'village') ?? [];
     this._infill = infill;
+    this._surveyed = (surveyed ?? []).map((landmark) => placeSurveyed(landmark, this.bubble.frame))
+      .filter((site) => Math.hypot(site.x - here.x, site.z - here.z) <= reachedRadius(BUILDING_RADIUS_M, this.bubble) + site.reachM);
     // Les pièces partagées ne vivent que le temps d'une reconstruction : gardées, elles pèseraient sur le tas retenu.
     this._kits = new Map();
     try {
@@ -2185,6 +2234,20 @@ export class BuildingLayer {
       if (openings) panes += openings.panes;
     }
 
+    for (const site of this._surveyed) {
+      yield;
+      const firstColor = walls.colors.length;
+      const distance = Math.hypot(site.x - here.x, site.z - here.z);
+      const openings = { panes: 0, lit: distance <= Math.min(WINDOW_RADIUS_M, radius) ? lamps : null, budget: Infinity };
+      const landmark = this._appendSurveyed(site, walls, distance <= PANE_RADIUS_M + site.reachM ? openings : null);
+      built++;
+      panes += openings.panes;
+      footprints.push({ x: site.x, z: site.z, ring: site.outline.map((p) => ({ x: site.x + p.x, z: site.z + p.z })) });
+      if (!landmark) continue;
+      landmarks.push(landmark);
+      if (FLOODLIT_KINDS.has(landmark.kind)) floodlit.push(firstColor, walls.colors.length, landmark);
+    }
+
     // Tout se prépare avant de paraître : les murs, leurs fenêtres et leurs projecteurs changent dans la même étape.
     const lampGeometry = lamps.positions.length ? yield* facetGeometrySteps(THREE, lamps) : null;
     let wallGeometry = null;
@@ -2206,6 +2269,7 @@ export class BuildingLayer {
     this.garlandFacades = garlandFacades;
     this._garlands = null;
     this.footprints = footprints;
+    this.surveyedSites = this._surveyed;
     this.terraces = terraces;
     this._terraceSink = null;
     this.smoke.set(smokes);
@@ -2218,6 +2282,24 @@ export class BuildingLayer {
     this.personalities = personalities;
     this._applyWindows(lampGeometry);
     this._applyLabels(labels);
+  }
+
+  /** Pose un édifice relevé (`surveyedBuilding`) et rend son repère. */
+  _appendSurveyed(site, walls, openings) {
+    const { theme, bubble, region } = this;
+    const look = regionalLookFor(site.kind, region, theme);
+    const vertical = bubble.verticalScale || 1;
+    const groundAt = (x, z) => bubble.surfaceElevationAtLocal(x, z) * vertical;
+    const share = theme.roofs.snow ? snowSettledAt(theme.terrain.snow, snowOrigin(bubble.frame), site.x, groundAt(site.x, site.z), site.z) : 0;
+    const { base, top } = appendSurveyed(walls, site, {
+      THREE: this.THREE, groundAt, look, survey: theme.surveyed, near: !!openings,
+      snow: share > 0 ? { share, look: theme.roofs.snow } : null,
+      pierce: openings && look.windows
+        ? (a, b, nx, nz, floor, crown) => appendOpenings(openings, walls, a, b, nx, nz, floor, crown - floor, 0, look, look.windows, { frame: bubble.frame })
+        : null,
+    });
+    const outline = site.outline.map((p) => ({ x: site.x + p.x, z: site.z + p.z }));
+    return buildingLandmark({ personality: site.kind, name: site.name, box: orientedBox(outline), base, top });
   }
 
   /** Empreintes à portée : celles qu'on bâtit, et celles qui ne font que tenir leur place. */
@@ -2248,7 +2330,9 @@ export class BuildingLayer {
         if (seen.has(key)) continue;
         seen.add(key);
 
-        (isHiddenOutline(properties) || monumentCovering(monuments, x, z) ? outlines : candidates).push({ ring, properties, distance, x, z });
+        (isHiddenOutline(properties) || monumentCovering(monuments, x, z) || surveyedCovering(this._surveyed, x, z, () => ring.map(([lng, lat]) => ({
+          x: (lngToTileX(lng, zoom) - origin.x) * scale, z: (latToTileY(lat, zoom) - origin.y) * scale,
+        }))) ? outlines : candidates).push({ ring, properties, distance, x, z });
       }
     });
 
@@ -2279,8 +2363,9 @@ export class BuildingLayer {
       if (stop) stops.push({ x, z });
       if (!kind) return;
       const distance = Math.hypot(x - here.x, z - here.z);
-      if (distance > radius) return;
-      collected.push({ x, z, kind, distance, name: properties.name || null, class: properties.class || null, subclass: properties.subclass || null });
+      if (distance > radius || surveyedCovering(this._surveyed, x, z)) return;
+      const { minAreaM2, maxHeightM } = regionalLookFor(kind, this.region, this.theme) ?? {};
+      collected.push({ x, z, kind, minAreaM2, maxHeightM, distance, name: properties.name || null, class: properties.class || null, subclass: properties.subclass || null });
     }, (properties) => isTransitStop(properties) || !!buildingPersonalityFor(properties));
     yield;
     // Les bâtiments tenus à la main passent avant tout point d'intérêt : leur
@@ -2556,7 +2641,12 @@ export class BuildingLayer {
     const regional = (inTown || townHouse) && !look && buildingHeightUnknown(properties)
       ? townHeightFor(bubble.frame, box?.cx ?? footprint[0].x, box?.cz ?? footprint[0].z, this.region, BUILDING_LEVEL_HEIGHT)
       : null;
-    const height = look?.heightM || Math.max(regional ?? buildingHeight(properties), look?.minHeightM || 0);
+    // Une aile basse relevée reste basse ; une église sans hauteur prend celle que sa nef appelle.
+    const untold = buildingHeightUnknown(properties);
+    const least = look?.order && !untold ? 0
+      : personality === 'church' && untold && box && !assigned?.secondary ? Math.max(look.minHeightM, Math.min(CHURCH_MAX_EAVES_M, box.short * 2 * CHURCH_HEIGHT_RATIO))
+      : look?.minHeightM || 0;
+    const height = look?.heightM || Math.max(regional ?? buildingHeight(properties), least);
     const minHeight = buildingMinHeight(properties);
     const bottom = base + minHeight - 0.6; // un peu enterré : pas de jour sous les murs
     const top = crest + height;
@@ -2600,7 +2690,7 @@ export class BuildingLayer {
     // Le plancher d'un raccard se cale sur le sol le plus haut : les pilotis allongent vers l'aval.
     const wallBottom = barn?.stiltM ? crest + barn.stiltM : bottom;
 
-    const wallColor = barn?.wall || look?.wall || style.wall;
+    const wallColor = barn?.wall || surveyedWall(properties.colour, look?.wall || style.wall, this.theme.buildingColour);
     const roofColor = look?.roof || style.roof;
 
     // Publication des maisons : la couche des jardins en a besoin, et elle n'a
@@ -2634,6 +2724,7 @@ export class BuildingLayer {
             flat: shape === 'flat',
             length: box?.long ?? 0,
             surface,
+            glass: isGlassColour(properties.colour),
           }),
           this.theme
         );
@@ -2740,7 +2831,7 @@ export class BuildingLayer {
       randomAt(this.bubble.frame, box.cx, box.cz, 431) < BALCONY_SHARE;
 
     // L'immeuble de ville ouvre sur la rue : son pan le plus long est souvent un mitoyen.
-    const streetDoor = blockPlan && this._roadIndex ? streetFacadeIndex(ordered, this._roadIndex) : -1;
+    const streetDoor = (blockPlan || look?.order) && this._roadIndex ? streetFacadeIndex(ordered, this._roadIndex) : -1;
     const entryIndex = streetDoor >= 0 ? streetDoor : frontIndex;
     const entryColor = block ? block.doorColor : style.shutter;
 
@@ -2783,6 +2874,12 @@ export class BuildingLayer {
       } else {
         pushPanel(walls, a, b, wallBottom, eaves, nx, nz, wallColor, wallColor);
       }
+      if (look?.order && openings && !minHeight) {
+        appendPublicFacade(walls, a, b, nx, nz, {
+          floor: Math.max(...profile.y), eaves, order: look.order, wall: wallColor, bayM: windowLook.widthM,
+          grid: windowGrid(length, eaves - base, windowLook), front: i === entryIndex && !assigned?.secondary,
+        });
+      }
       if (i === doorIndex) appendFacadeDoor(walls, a, b, nx, nz, profile, look.door);
 
       if (openings && !barn) {
@@ -2814,7 +2911,7 @@ export class BuildingLayer {
         const band = i === shopIndex ? wordBand : null;
         const glazedTop = band ? band.bottom - wordTheme.windowGapM : eaves;
         if (personality === 'church' && look?.windows) {
-          appendChurchWindows(openings, walls, a, b, nx, nz, base, eaves, profile, look.windows);
+          appendChurchWindows(openings, walls, a, b, nx, nz, base, eaves, profile, churchWindowsFor(look.windows, eaves - base));
         } else if (look?.windows !== false && windowLook.kind) {
           appendGlazing(openings, walls, a, b, nx, nz, base, glazedTop - base, minHeight, windowLook, {
             frame: this.bubble.frame, skipGroundLevel: devanture, ground: profile,
@@ -2974,7 +3071,7 @@ export class BuildingLayer {
         const dormerRoof = roofSnowColor(roofColor, snowShare, 0.7, roofSnow);
         this._appendDormers(walls, footprint, box, eaves + snowLift, rise, shape, roofs, look.dormers, look.wall, dormerRoof);
       }
-      if (look.spire) this._appendSteeple(walls, look.spire, box, base, top, dome);
+      if (look.spire && !assigned?.steepled) this._appendSteeple(walls, look.spire, box, base, top, dome);
       if (look.dome || look.minaret) this._appendDomeAndMinaret(walls, look, box, base, eaves);
     }
 

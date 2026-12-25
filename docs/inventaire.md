@@ -480,7 +480,7 @@ une personnalité qui a ses propres baies (église, château) les garde.
 | bourg | ni maison ni ville | fenêtres plus hautes, à meneau, volets un bâtiment sur deux |
 | immeuble de ville | sur `pavement`, au moins 9 m | portes-fenêtres à meneau, rez-de-chaussée de 4,2 m |
 | barre | toit plat, au moins 12 m, plus long côté d'au moins 30 m | une bande vitrée par étage, meneaux tous les 1,8 m |
-| tour, bureaux | au moins 28 m, ou au moins 15 m sur `bare` | mur-rideau, un étage de 3,6 m vitré presque en entier |
+| tour, bureaux | au moins 45 m, au moins 15 m sur `bare`, ou façade relevée en verre | mur-rideau, un étage de 3,6 m vitré presque en entier |
 | atelier | sur `bare`, au plus 14 m, pas une maison | une bande haute sous la toiture, une porte de quai au milieu du pan d'entrée |
 
 Par bâtiment, tirés de son centre : l'entraxe (une valeur de la liste de la
@@ -506,16 +506,42 @@ comble à la Mansart suit l'empreinte réelle ; un contour qui ne se rentre pas
 proprement reste en terrasse. Garde-corps et souches ne sont montés que de
 près. L'église, le château et un édifice à l'allure propre gardent la leur.
 
+### Les édifices publics (`publicFacade`)
+
+Mairie, palais de justice, théâtre, musée, gare, école, monument : la nature
+vient du `poi` qui tombe dans l'emprise, l'allure de sa personnalité dans le
+thème (`civic`, `culture`, `station`, `school`, `monument`). Une personnalité
+qui porte un `order` reçoit pilastres entre les travées, corniche, fronton sur
+la façade d'entrée, horloge pour une gare. **Inventé** : rien dans les tuiles
+ne décrit une façade. Une emprise trop petite (`minAreaM2`) ou trop haute
+(`maxHeightM`) garde l'habillage ordinaire.
+
+### Les grands édifices relevés (`surveyedBuilding`)
+
+**Lus**, mais pas dans les tuiles : `core/landmarks/` embarque, par ville, les
+volumes qu'OpenStreetMap relève à des cathédrales, hôtels de ville et palais
+(`building:part` : cotes, formes de toit, couleurs). L'emprise des tuiles
+qu'un relevé couvre n'est pas bâtie. Une ville n'est chargée que si
+l'observateur en approche, sans requête à un service tiers. La liste est dans
+`scripts/landmarks/list.mjs`, le relevé dans `scripts/landmarks/extract.mjs` :
+un édifice dont OpenStreetMap ne décrit pas les volumes est écarté, et garde
+l'allure de sa personnalité. **Déclarés** à la main dans la liste, quand
+OpenStreetMap les tait : la hauteur d'un corps, le comble d'un palais, une
+coupole, une flèche, la teinte des murs, le tracé des baies (plein cintre ou ogive).
+
 ### Les monuments (`monumentLayer`)
 
 `core/monuments.js` liste à la main les ouvrages que leurs emprises ne peuvent
-pas rendre : la tour Eiffel, modelée dans `models/eiffelTower.js`. Le bâti ne
+pas rendre : la tour Eiffel (`models/eiffelTower.js`), l'Arc de triomphe, le
+Colisée et la porte de Brandebourg (`models/stoneMonuments.js`). Le bâti ne
 dessine rien dans leur carré, et ils se voient bien au-delà du décor proche.
 
 ### La couleur : un village, pas une maison
 
-Les tuiles ne portent ni matériau, ni couleur, ni forme de toit. La palette est
-donc tirée **par bourg** (maille de 1400 m), parmi celles dont un matériau
+Les tuiles ne portent ni matériau ni forme de toit, et une couleur (`colour`)
+pour une minorité de bâtiments seulement : **lue**, elle se mêle à la palette
+(`layers/buildingColour.js`, dosage dans `theme.buildingColour`). La palette est
+tirée **par bourg** (maille de 1400 m), parmi celles dont un matériau
 figure dans le `building` du pays :
 
 | Palette | Matériaux |
@@ -575,7 +601,7 @@ un commerce ou une grange (`buildingPersonalityFor` n'y a rien reconnu).
 | climatiseurs | toit-terrasse d'au moins 40 m², 4 m de large | 2 à 16, un par 50 m² au plus |
 | antenne | toit-terrasse d'au moins 40 m² | une sur deux, une de plus par 300 m², 3 au plus |
 
-Une cheminée sur trois fume (`chimneySmoke` du thème, `layers/chimneySmoke.js`) :
+L'hiver seulement, une cheminée sur trois fume (`chimneySmoke` du thème, `layers/chimneySmoke.js`) :
 six bouffées douces face caméra, d'un gris sombre qui pâlit en montant, qui
 s'élargissent, se couchent sous le vent et s'effacent ; le mouvement est dans le shader. Le balcon —
 plancher et garde-corps sur trois côtés — se pose sur le pan le plus long de
@@ -601,7 +627,7 @@ Une grande surface garde une entrée sur son plus long pan lorsque son parking
 la sépare de la rue.
 
 La nuit, les trente et un repères les plus proches de l'observateur parmi les églises,
-mosquées, châteaux, murailles et ruines sont mis en lumière par des
+mosquées, châteaux, murailles, ruines, mairies, musées et théâtres, gares et monuments sont mis en lumière par des
 projecteurs encastrés au pied des pans, tous les 3,5 m : un point vif au sol,
 un cône qui s'évase en montant, les toits laissés dans l'ombre
 (`materials/landmarkFloodlight`). Ce n'est pas de la géométrie : le matériau du
@@ -1617,8 +1643,9 @@ Leur teinte et leur géométrie ne dépendent pas d'une taille en pixels.
 
 ### Articulation des animaux
 
-Les modèles du catalogue partagent une flexion de hanche puis de genou,
-avec un volume facetté au joint. Les oreilles suivent le rabattement de la
+Les modèles du catalogue partagent une flexion de hanche puis de genou.
+Chaque patte est une peau continue de la hanche au sabot, qui plie au genou ;
+l'encolure fléchit peu à peu du poitrail à la nuque. Les oreilles suivent le rabattement de la
 tête tout en conservant leur mouvement propre ; oreilles et queue utilisent
 une horloge même quand la distance parcourue reste nulle.
 Les espèces marquées `bound` alternent appui et trajectoire aérienne parabolique,

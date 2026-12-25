@@ -15,7 +15,7 @@ import { srgb } from '../core/color.js';
 import { defaultTheme } from '../themes/default.js';
 
 /** Hauteurs qui départagent les familles, en mètres. */
-export const TOWER_HEIGHT_M = 28;
+export const TOWER_HEIGHT_M = 45;
 export const OFFICE_HEIGHT_M = 15;
 export const SLAB_HEIGHT_M = 12;
 export const SLAB_LENGTH_M = 30;
@@ -29,12 +29,13 @@ export const WORKSHOP_MAX_HEIGHT_M = 14;
  * @param {boolean} building.flat    Toit-terrasse.
  * @param {number}  building.length  Plus long côté du rectangle orienté.
  * @param {string|null} building.surface Matière de la carte du sol sous lui.
+ * @param {boolean} building.glass  Façade de verre relevée (`buildingColour`).
  * @returns {'house'|'townhouse'|'cityBlock'|'ribbon'|'curtain'|'workshop'}
  */
-export function windowFamilyFor({ house = false, height = 0, flat = false, length = 0, surface = null } = {}) {
+export function windowFamilyFor({ house = false, height = 0, flat = false, length = 0, surface = null, glass = false } = {}) {
   const mineral = surface === 'bare';
   if (mineral && !house && height <= WORKSHOP_MAX_HEIGHT_M) return 'workshop';
-  if (height >= TOWER_HEIGHT_M || (mineral && height >= OFFICE_HEIGHT_M)) return 'curtain';
+  if (glass || height >= TOWER_HEIGHT_M || (mineral && height >= OFFICE_HEIGHT_M)) return 'curtain';
   if (flat && height >= SLAB_HEIGHT_M && length >= SLAB_LENGTH_M) return 'ribbon';
   if (surface === 'pavement' && height >= CITY_BLOCK_HEIGHT_M) return 'cityBlock';
   if (house) return 'house';

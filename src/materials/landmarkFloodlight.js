@@ -1,5 +1,5 @@
 /*
- * Mise en lumière nocturne des repères bâtis (église, château, mosquée,
+ * Mise en lumière nocturne des repères bâtis (église, château, palais public, mosquée,
  * muraille, ruine) : des projecteurs encastrés au pied des façades, dont la
  * lumière monte et s'évase. Aucune géométrie ni lampe de scène : le matériau
  * du bâti s'émet lui-même dans la boîte orientée des repères les plus proches,
@@ -16,7 +16,7 @@
 import { defaultTheme } from '../themes/default.js';
 import { finishGeneration } from '../core/generationSteps.js';
 
-export const FLOODLIT_KINDS = new Set(['castle', 'church', 'mosque', 'rampart', 'ruin']);
+export const FLOODLIT_KINDS = new Set(['castle', 'church', 'civic', 'culture', 'monument', 'mosque', 'rampart', 'ruin', 'station']);
 const SLOT_BITS = 5;
 /** Valeurs de couleur marquées entre deux étapes ; multiple de trois. */
 const VALUES_PER_STEP = 3 << 17;

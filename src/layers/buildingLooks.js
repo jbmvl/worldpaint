@@ -89,6 +89,8 @@ function linearLook(look) {
     roof: look.roof ? srgb(look.roof) : null,
     shape: look.shape || null,
     minHeightM: look.minHeightM || 0,
+    minAreaM2: look.minAreaM2 || 0,
+    maxHeightM: look.maxHeightM || 0,
     heightM: look.heightM || 0,
     mansard: look.mansard || null,
     windows: look.windows ?? null,
@@ -118,6 +120,9 @@ function linearLook(look) {
     stripes: look.stripes ? { ...look.stripes, color: srgb(look.stripes.color) } : null,
     door: look.door ? { ...look.door, color: srgb(look.door.color) } : null,
     dormers: look.dormers || null,
+    order: look.order
+      ? { ...look.order, clock: look.order.clock && { ...look.order.clock, dial: srgb(look.order.clock.dial), hands: srgb(look.order.clock.hands) } }
+      : null,
   };
 }
 

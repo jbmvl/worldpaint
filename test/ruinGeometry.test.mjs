@@ -25,7 +25,7 @@ test('une ruine, ou un temple et un théâtre dits antiques, habillent leur bât
   assert.equal(buildingPersonalityFor({ class: 'castle', subclass: 'ruins', name: 'Tempio C' }), 'ruin');
   assert.equal(buildingPersonalityFor({ class: 'attraction', subclass: 'attraction', name: 'Tempio della Concordia' }), 'ruin');
   assert.equal(buildingPersonalityFor({ class: 'theatre', subclass: 'theatre', name: 'Teatro Greco' }), 'ruin');
-  assert.equal(buildingPersonalityFor({ class: 'theatre', subclass: 'theatre', name: 'Teatro Massimo' }), null);
+  assert.equal(buildingPersonalityFor({ class: 'theatre', subclass: 'theatre', name: 'Teatro Massimo' }), 'culture');
   assert.equal(buildingPersonalityFor({ class: 'attraction', subclass: 'attraction', name: 'Latomia del Paradiso' }), null);
   assert.equal(buildingPersonalityFor({ class: 'castle', subclass: 'castle' }), 'castle');
   assert.equal(isAncientName('Anfiteatro romano'), true);

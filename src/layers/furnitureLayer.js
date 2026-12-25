@@ -541,6 +541,7 @@ export class FurnitureLayer {
    *        (`this.buildings.houses`) — seul endroit où une maison, sa forme
    *        et sa position existent ensemble, nécessaire pour poser un animal
    *        domestique devant elle.
+   * @param {Array} [options.surveyed] Édifices relevés (`buildings.surveyedSites`).
    * @returns {boolean} vrai si quelque chose a été posé.
    */
   rebuild(...args) { return finishGeneration(this.rebuildSteps(...args)); }
@@ -556,7 +557,7 @@ export class FurnitureLayer {
     fabric = null,
     railIndex = null,
     places = null,
-    { areas = null, houses = null, garlandFacades = null } = {}
+    { areas = null, houses = null, garlandFacades = null, surveyed = [] } = {}
   ) {
     if (this.disposed || !this.bubble?.frame || !source) return false;
 
@@ -599,6 +600,7 @@ export class FurnitureLayer {
         sampleElevation,
         rawElevation,
         cutBench: this.bubble.cutBenchM,
+        surveyed,
         buffers,
         placements,
         // Touffes de canne candidates, posées ensemble par distance (`caneBrakes.js`).

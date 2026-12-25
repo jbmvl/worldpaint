@@ -1,10 +1,15 @@
 /*
  * animalKit — modeler une bête, et la rendre articulable.
  * ------------------------------------------------------
- * Corps en sections facettées, membres effilés et articulation hiérarchique.
- * Chaque sommet porte son membre, son pivot et, pour le bas d'une patte,
- * son genou. La flexion du genou précède celle de la hanche dans le shader ;
- * toutes les instances conservent une seule géométrie par espèce.
+ * Tout volume est une peau (`skin`) : des anneaux tendus le long d'une ligne,
+ * tronc, encolure, tête, patte ou queue. Une patte est d'un seul tenant de la
+ * hanche au sabot et une encolure du poitrail à la nuque : chaque anneau dit
+ * quelle part de la flexion il suit, si bien que la peau plie sans s'ouvrir.
+ * Aucun triangle ne sert donc à cacher un joint, et c'est ce qui paie le galbe.
+ *
+ * Chaque sommet porte son membre, son pivot et, sur une patte, son genou. La
+ * flexion du genou précède celle de la hanche dans le shader ; toutes les
+ * instances conservent une seule géométrie par espèce.
  */
 
 import { Kit } from './kit.js';
@@ -38,7 +43,10 @@ export const LEGS = [LIMB.LEG_FRONT_LEFT, LIMB.LEG_FRONT_RIGHT, LIMB.LEG_REAR_LE
  * - `aPivot` : `(x, y, z)` du pivot du membre, puis `membre + 8 × robe` — le
  *   membre (`LIMB`) et la robe (1 si la teinte d'instance y porte, 0 sinon).
  * - `aJoint`, selon le membre :
- *   - patte : `(y, z)` du genou, 1 si le genou plie, avance au galop (rad) ;
+ *   - patte : `(y, z)` du genou, part de sa flexion suivie par le sommet (0
+ *     à la cuisse, un demi sur le joint, 1 au canon), avance au galop (rad) ;
+ *   - tête : `(0, 0, 0, part de la rotation)` — 0 à la base de l'encolure,
+ *     qui reste soudée au poitrail, 1 de la nuque au museau ;
  *   - oreille : `(y, z)` du pivot de la tête (sur l'axe), 0, 0 ;
  *   - queue : `(t, axe latéral y, axe latéral z, battement)` — `t` va de 0 à
  *     la naissance à 1 au bout ; l'axe latéral est celui autour duquel la
@@ -107,6 +115,23 @@ export function robe(shade = 1) {
   return c;
 }
 
+function cross(a, b) {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+function unitVector(v) {
+  const length = Math.hypot(...v) || 1;
+  return v.map((c) => c / length);
+}
+
+/**
+ * Anneaux d'une peau, écrits en table : `[z, y, w, h, b, bend]`, les trois
+ * derniers facultatifs — voir `AnimalKit.skin`.
+ */
+export function rings(table) {
+  return table.map(([z, y, w, h, b, bend]) => ({ z, y, w, h, b, bend }));
+}
+
 /** Assembleur d'animaux : les primitives de `Kit`, plus membres et robe. */
 export class AnimalKit extends Kit {
   constructor(palette) {
@@ -119,6 +144,9 @@ export class AnimalKit extends Kit {
     this.coats = [];
     this.knees = [];
     this._knee = [0, 0, 0, 0];
+    /** @type {number[]} part de la rotation du membre que suit le sommet, de 0 à 1. */
+    this.bends = [];
+    this._bends = [1, 1, 1];
     /** Par sommet : direction de la queue au repos `(dy, dz)`, longueur, battement. */
     this.tails = [];
     this.tailShapes = [];
@@ -181,7 +209,9 @@ export class AnimalKit extends Kit {
       this.limbs.push(this._limb);
       this.pivots.push(this._pivot[0], this._pivot[1], this._pivot[2]);
       this.coats.push(coat);
-      this.knees.push(...this._knee);
+      const bend = this._bends[i - before];
+      this.bends.push(bend);
+      this.knees.push(this._knee[0], this._knee[1], this._knee[2], this._knee[3] * bend);
       this.tails.push(...this._tail);
       this.tailShapes.push(...this._tailShape);
     }
@@ -212,162 +242,265 @@ export class AnimalKit extends Kit {
   }
 
   /**
-   * Un corps, décrit par ses sections transversales de la queue au museau.
+   * Une peau tendue sur des anneaux, le long d'une ligne du plan (y, z).
    *
-   * Chaque section est une ellipse approchée par `sides` pans, dans le plan
-   * (x, y) à une cote `z` donnée. Entre deux sections voisines, un anneau de
-   * facettes ; aux deux bouts, un obturateur en éventail.
+   * Chaque anneau est une ellipse à `sides` pans, perpendiculaire à la ligne :
+   * `w` est sa demi-largeur, `h` sa demi-hauteur du côté du dos, `b` du côté du
+   * ventre (`h` par défaut). Sur une patte, qui descend, `h` est l'avant et
+   * `b` l'arrière. Un anneau de largeur nulle est une pointe : c'est lui qui
+   * ferme un bout.
    *
-   * C'est la seule façon d'obtenir un galbe sans lissage : ce sont les arêtes
-   * entre pans qui donnent au flanc sa lecture, et un `computeVertexNormals`
-   * les effacerait.
+   * Les facettes restent franches : leurs arêtes donnent sa lecture au flanc,
+   * un lissage les effacerait.
    *
-   * @param {Array<{z:number,y:number,w:number,h:number}>} sections Cote,
-   *        hauteur de l'axe, demi-largeur, demi-hauteur. Au moins deux.
-   * @param {number} [options.sides] Pans — 6 pour une bête ordinaire, 8 pour
-   *        celles qu'on regarde de près (le cheval, l'ours).
-   * @param {number} [options.roll] Rotation du corps entier autour de Z.
+   * @param {Array<{y:number, z:number, w:number, h?:number, b?:number, x?:number,
+   *        flat?:boolean, bend?:number}>} options.rings `flat` pose l'anneau à
+   *        l'horizontale (une sole) ; `bend` est la part de la flexion suivie.
+   * @param {number[]|function({s:number,i:number,up:number,x:number,at:number[]}):number[]} options.color
+   *        Couleur, ou fonction du tronçon `s`, du pan `i`, de l'orientation du
+   *        pan (`up` de −1 au ventre à 1 au dos, `x` de −1 à 1) et du centre
+   *        `at` de la facette.
+   * @param {number} [options.lump] Relief irrégulier de la peau (la toison).
+   * @returns {{points:number[][][], sides:number, phase:number}} La peau,
+   *          pour y poser un œil ou une oreille (`spot`).
    */
-  loft({ sections, sides = 6, color, colorBelly = null, cap = true, ...t }) {
-    if (!sections || sections.length < 2) return this;
-    const belly = colorBelly || color;
-    const p = (x, y, z) => Kit.transform([x, y, z], t);
-
-    // Déphasage d'un demi-pan : sans lui, un pan tombe pile sur le dos et un
-    // autre pile sous le ventre, et la bête a une arête dorsale. Décalée, elle
-    // a deux pans qui se rejoignent en crête — ce qu'a un vrai garrot.
-    const phase = Math.PI / sides;
-    const ring = (s) => {
-      const out = [];
+  skin({ rings, sides = 6, x = 0, color, lump = 0 }) {
+    // Cette phase garde la gauche et la droite symétriques. Dos plat à quatre et
+    // huit pans, arête dorsale à cinq, six et sept.
+    const phase = sides % 2 ? Math.PI / 2 : Math.PI / sides;
+    const last = rings.length - 1;
+    const points = rings.map((r, s) => {
+      const before = rings[Math.max(0, s - 1)];
+      const after = rings[Math.min(last, s + 1)];
+      // Bissectrice des deux tronçons voisins, chacun pesant autant.
+      const unit = (p, q) => {
+        const l = Math.hypot(q.y - p.y, q.z - p.z) || 1;
+        return [(q.y - p.y) / l, (q.z - p.z) / l];
+      };
+      const u = unit(before, r);
+      const v = unit(r, after);
+      const length = Math.hypot(u[0] + v[0], u[1] + v[1]) || 1;
+      const ty = r.flat ? -1 : (u[0] + v[0]) / length;
+      const tz = r.flat ? 0 : (u[1] + v[1]) / length;
+      const h = r.h ?? r.w;
+      const b = r.b ?? h;
+      const ring = [];
       for (let i = 0; i < sides; i++) {
         const a = phase + (i / sides) * Math.PI * 2;
-        out.push(p(Math.cos(a) * s.w, s.y + Math.sin(a) * s.h, s.z));
+        const grow = 1 + lump * Math.sin(i * 2.4 + s * 4.1);
+        const out = Math.sin(a) * (Math.sin(a) > 0 ? h : b) * grow;
+        ring.push([(r.x ?? x) + Math.cos(a) * r.w * grow, r.y + tz * out, r.z - ty * out]);
       }
-      return out;
-    };
+      return ring;
+    });
 
-    const rings = sections.map(ring);
-    for (let s = 0; s < rings.length - 1; s++) {
+    const bendsBefore = this._bends;
+    for (let s = 0; s < last; s++) {
+      const p = points[s];
+      const q = points[s + 1];
+      const bp = rings[s].bend ?? 1;
+      const bq = rings[s + 1].bend ?? 1;
       for (let i = 0; i < sides; i++) {
         const j = (i + 1) % sides;
-        // Le bas du corps est plus sombre : un ventre ne reçoit pas le ciel.
         const a = phase + ((i + 0.5) / sides) * Math.PI * 2;
-        this.quad(rings[s][i], rings[s][j], rings[s + 1][j], rings[s + 1][i], Math.sin(a) < -0.3 ? belly : color);
+        const paint = (...corners) => {
+          if (typeof color !== 'function') return color;
+          const at = [0, 1, 2].map((n) => (corners[0][n] + corners[1][n] + corners[2][n]) / 3);
+          return color({ s, i, up: Math.sin(a), x: Math.cos(a), at });
+        };
+        if (rings[s].w > 0) {
+          this._bends = [bp, bp, bq];
+          this.tri(p[i], p[j], q[j], paint(p[i], p[j], q[j]));
+        }
+        if (rings[s + 1].w > 0) {
+          this._bends = [bp, bq, bq];
+          this.tri(p[i], q[j], q[i], paint(p[i], q[j], q[i]));
+        }
       }
     }
+    this._bends = bendsBefore;
+    return { points, sides, phase, bends: rings.map((r) => r.bend ?? 1) };
+  }
 
-    if (cap) {
-      const back = p(0, sections[0].y, sections[0].z);
-      for (let i = 0; i < sides; i++) {
-        this.tri(back, rings[0][(i + 1) % sides], rings[0][i], color);
+  /**
+   * Un point de la surface d'une peau et sa normale : là où se pose un œil,
+   * une corne, une oreille — au ras de la facette, ni noyé ni flottant.
+   *
+   * @param {number} s Position le long de la ligne, en anneaux (1,5 = à
+   *        mi-chemin du deuxième et du troisième).
+   * @param {number} angle Autour de la ligne : 0 à droite, π/2 sur le dos.
+   */
+  static spot(skin, s, angle) {
+    const { points, sides, phase, bends } = skin;
+    const k = Math.min(points.length - 2, Math.floor(s));
+    const f = s - k;
+    const turn = (((angle - phase) / (Math.PI * 2)) * sides + sides * 2) % sides;
+    const i = Math.floor(turn);
+    const g = turn - i;
+    const j = (i + 1) % sides;
+    const mix = (p, q, t) => p.map((v, n) => v + (q[n] - v) * t);
+    const [a, b, c, d] = [points[k][i], points[k][j], points[k + 1][j], points[k + 1][i]];
+    const along = mix(d, c, g).map((v, n) => v - mix(a, b, g)[n]);
+    const across = mix(b, c, f).map((v, n) => v - mix(a, d, f)[n]);
+    return {
+      at: mix(mix(a, b, g), mix(d, c, g), f),
+      normal: unitVector(cross(across, along)),
+      along: unitVector(along),
+      bend: bends[k] + (bends[k + 1] - bends[k]) * f,
+    };
+  }
+
+  /**
+   * Paire d'yeux posés sur une peau de tête : une amande bombée, quatre
+   * facettes par œil. `iris` ajoute une pupille à un œil clair.
+   */
+  eyes(skin, { s, angle = 0.35, size, color, iris = null }) {
+    const almond = (spot, side, half, lift, c, narrow) => {
+      const { at, normal } = spot;
+      const along = spot.along;
+      const up = cross(normal, along);
+      const p = (u, v, w) => {
+        const q = at.map((o, n) => o + along[n] * u + up[n] * v + normal[n] * w);
+        return [q[0] * side, q[1], q[2]];
+      };
+      const sink = -half * 0.25;
+      const rim = [p(half * narrow, 0, sink), p(0, half * 0.75, sink), p(-half * narrow, 0, sink), p(0, -half * 0.75, sink)];
+      const top = p(0, 0, lift);
+      for (let i = 0; i < 4; i++) {
+        const [a, b] = side > 0 ? [rim[i], rim[(i + 1) % 4]] : [rim[(i + 1) % 4], rim[i]];
+        this.tri(a, b, top, c);
       }
-      const last = rings.length - 1;
-      const front = p(0, sections[last].y, sections[last].z);
-      for (let i = 0; i < sides; i++) {
-        this.tri(front, rings[last][i], rings[last][(i + 1) % sides], color);
+    };
+    for (const side of [-1, 1]) {
+      const spot = AnimalKit.spot(skin, s, angle);
+      almond(spot, side, size, size * 0.45, iris || color, 1);
+      if (iris) almond(spot, side, size * 0.72, size * 0.6, color, 0.4);
+    }
+    return this;
+  }
+
+  /** Pointe à trois pans : andouiller, défense, griffe, doigt, dent de crête. */
+  spike(from, to, width, color) {
+    return this.horn([from, to], width, color);
+  }
+
+  /** Corne ou merrain : une ligne de points de l'espace, effilée jusqu'à sa pointe. */
+  horn(line, width, color) {
+    const last = line.length - 1;
+    const ring = (i) => {
+      const d = unitVector(line[Math.min(last, i + 1)].map((v, n) => v - line[Math.max(0, i - 1)][n]));
+      const u = unitVector(cross(Math.abs(d[2]) > 0.9 ? [0, 1, 0] : [0, 0, 1], d));
+      const v = cross(d, u);
+      const r = (width / 2) * (1 - (i / last) * 0.75);
+      return [0, 1, 2].map((k) => {
+        const a = (k / 3) * Math.PI * 2;
+        return line[i].map((o, n) => o + (u[n] * Math.cos(a) + v[n] * Math.sin(a)) * r);
+      });
+    };
+    let base = ring(0);
+    for (let i = 1; i <= last; i++) {
+      const next = i < last ? ring(i) : null;
+      for (let k = 0; k < 3; k++) {
+        const j = (k + 1) % 3;
+        if (next) this.quad(base[k], base[j], next[j], next[k], color);
+        else this.tri(base[k], base[j], line[last], color);
       }
+      base = next;
     }
     return this;
   }
 
   /**
-   * Tronçon effilé entre deux points du plan (y, z), à `x` constant.
-   *
-   * La brique de tout ce qui est allongé. `strutYZ` fait déjà ça pour la
-   * crosse d'un lampadaire, mais à section constante : une patte à section
-   * constante est un tube, et un tube n'a pas de genou.
-   *
-   * @param {{y:number,z:number}} options.from Extrémité fixe (l'épaule).
-   * @param {{y:number,z:number}} options.to   Extrémité libre (le pied).
+   * Une feuille pliée le long de sa nervure, à deux faces : oreille, aile,
+   * plume. Dressée selon +Y et ouverte vers +Z avant transformation.
+   * `blunt` arrondit le bout ; `sink` enfonce la racine sous l'attache.
    */
-  bone({ x = 0, from, to, width, depth = null, widthEnd = null, depthEnd = null, color, colorEnd = null }) {
-    const dy = to.y - from.y;
-    const dz = to.z - from.z;
-    const length = Math.hypot(dy, dz);
-    if (length <= 1e-6) return this;
-    return this.taper({
-      x,
-      y: from.y,
-      z: from.z,
-      tilt: Math.atan2(dz, dy),
-      width,
-      depth: depth ?? width,
-      widthTop: widthEnd ?? width,
-      depthTop: depthEnd ?? depth ?? width,
-      height: length,
-      color,
-      colorTop: colorEnd,
+  leaf({ length, width, fold = 0.25, belly = 0.4, blunt = 0, sink = 0, color, colorInner = color, ...t }) {
+    const p = (x, y, z) => Kit.transform([x, y - sink, z], t);
+    const w = width / 2;
+    const root = p(0, 0, 0);
+    const side = [p(-w, length * belly, width * fold), p(w, length * belly, width * fold)];
+    const tip = blunt
+      ? [p(-w * blunt, length, width * fold * 0.5), p(w * blunt, length, width * fold * 0.5)]
+      : [p(0, length, 0), p(0, length, 0)];
+    this.tri(root, side[1], tip[1], colorInner).tri(root, tip[0], side[0], colorInner);
+    this.tri(root, tip[1], side[1], color).tri(root, side[0], tip[0], color);
+    if (blunt) this.tri(root, tip[1], tip[0], colorInner).tri(root, tip[0], tip[1], color);
+    return this;
+  }
+
+  /**
+   * Une aile repliée contre le flanc, pointe en arrière. `x` est le côté, signé ;
+   * `tuck` rapproche la pointe du corps, en radians.
+   */
+  wing({ x, tuck = 0, ...leaf }) {
+    const side = Math.sign(x);
+    return this.leaf({ fold: 0.15, ...leaf, x, roll: (side * Math.PI) / 2, yaw: -side * (Math.PI / 2 - tuck) });
+  }
+
+  /**
+   * Une patte complète, de la hanche au sabot, d'une seule peau.
+   *
+   * Le coude (ou le jarret) distingue une patte d'un pilotis : `bend` porte
+   * son écart, en mètres, compté vers +Z ; il est **négatif pour une patte
+   * arrière**, dont le jarret pointe en arrière. Le haut de la cuisse
+   * (`haunch`, demi-profondeurs avant et arrière) affleure le flanc : c'est
+   * l'épaule ou la fesse qu'on lit sous la robe.
+   *
+   * @param {number} options.limb Membre (`LIMB.LEG_*`), qui porte aussi le
+   *        pivot : c'est autour de l'attache que la patte balance.
+   * @param {number} [options.plant] Avancée du pied par rapport à l'attache.
+   * @param {number} [options.toe] Longueur du pied vers l'avant, en part de sa
+   *        largeur : un sabot est rond, une patte de fauve allongée.
+   * @param {boolean} [options.sole] Ferme le dessous du pied, pour les bêtes
+   *        qui se couchent et le montrent.
+   * @param {number[]} [options.shank] Couleur sous le genou (balzane).
+   */
+  leg({
+    limb, x, z, top,
+    bend = 0.05, knee = 0.52, plant = 0,
+    width, haunch = null, widthFoot = null, foot = null, footHeight = 0.1, toe = 0.65,
+    sides = 5, sole: closed = false, color, shank = color, footColor,
+  }) {
+    const thin = widthFoot ?? width * 0.62;
+    const sole = foot ?? thin * 1.2;
+    const kneeY = top * (1 - knee);
+    const kneeZ = z + bend;
+    const footZ = z + plant;
+    const [front, back] = haunch || [width * 0.62, width * 0.62];
+    const colors = [color, color, shank, shank, footColor, footColor];
+    return this.part(limb, [x, top, z], (k) => {
+      const kneeBefore = k._knee;
+      k._knee = [x, kneeY, kneeZ, 1];
+      const calf = 0.24;
+      k.skin({
+        x,
+        sides,
+        rings: [
+          { y: top + front * 0.08, z, x: x - Math.sign(x) * width * 0.5, w: width * 0.26, h: front * 0.6, b: back * 0.6, bend: 0 },
+          { y: top - (top - kneeY) * 0.3, z: z + bend * 0.12, x: x - Math.sign(x) * width * 0.08, w: width * 0.54, h: front, b: back, bend: 0 },
+          { y: kneeY, z: kneeZ, w: thin * 0.6, h: thin * 0.66, bend: 0.5 },
+          { y: kneeY + (footHeight - kneeY) * calf, z: kneeZ + (footZ - kneeZ) * calf, w: thin * 0.44, h: thin * 0.5 },
+          { y: footHeight, z: footZ, w: thin * 0.52, h: thin * 0.56, flat: true },
+          { y: 0, z: footZ, w: sole * 0.55, h: sole * toe, b: sole * 0.5, flat: true },
+          ...(closed ? [{ y: 0, z: footZ, w: 0, flat: true }] : []),
+        ],
+        color: ({ s }) => colors[s],
+      });
+      k._knee = kneeBefore;
     });
   }
 
   /**
-   * Une patte complète : cuisse, canon, pied — et le pivot à l'épaule.
-   *
-   * Le coude (ou le jarret) est ce qui distingue une patte d'un pilotis : la
-   * cuisse part vers l'arrière, le canon revient vers l'avant. `bend` porte
-   * cet écart, en mètres, compté vers +Z ; il est **négatif pour une patte
-   * arrière**, dont le jarret pointe en arrière — c'est ce qui donne à un
-   * cheval sa ligne de croupe et à un chien son allure.
-   *
-   * @param {number} options.limb Membre (`LIMB.LEG_*`), qui porte aussi le
-   *        pivot : c'est autour de l'attache que la patte balance.
+   * Les quatre pattes : `front` et `rear` se règlent à part, le reste est
+   * commun. Leurs `x` et `z` sont ceux de l'attache, côté droit.
    */
-  leg({
-    limb,
-    x,
-    z,
-    top,
-    bend = 0.05,
-    knee = 0.52,
-    width,
-    widthFoot = null,
-    foot = null,
-    footHeight = 0.1,
-    color,
-    footColor,
-  }) {
-    const thin = widthFoot ?? width * 0.62;
-    const kneeY = top * (1 - knee);
-    const footY = footHeight;
-    return this.part(limb, [x, top, z], (k) => {
-      k.bone({
-        x,
-        from: { y: top, z },
-        to: { y: kneeY, z: z + bend },
-        width,
-        widthEnd: thin * 1.15,
-        color,
-      });
-      // Le volume du joint couvre la jonction lorsque le canon se replie.
-      k.loft({ sections: [
-        { z: z + bend - thin * 0.8, y: kneeY, w: thin * 0.25, h: thin * 0.25 },
-        { z: z + bend, y: kneeY, w: thin * 0.56, h: thin * 0.56 },
-        { z: z + bend + thin * 0.8, y: kneeY, w: thin * 0.25, h: thin * 0.25 },
-      ], x, sides: 5, color });
-      const previousKnee = k._knee;
-      k._knee = [x, kneeY, z + bend, 1];
-      k.bone({
-        x,
-        from: { y: kneeY, z: z + bend },
-        to: { y: footY, z },
-        width: thin * 1.15,
-        widthEnd: thin,
-        color,
-      });
-      // Sabot, patte ou serre : un talon plus large que le canon, posé au sol.
-      // Sans lui la jambe se termine en pointe et la bête flotte.
-      k.taper({
-        x,
-        z,
-        width: (foot ?? thin) * 1.2,
-        depth: (foot ?? thin) * 1.35,
-        widthTop: foot ?? thin,
-        depthTop: (foot ?? thin) * 1.1,
-        height: footHeight,
-        color: footColor,
-      });
-      k._knee = previousKnee;
+  legs({ front, rear, ...common }) {
+    LEGS.forEach((limb, i) => {
+      const own = i < 2 ? front : rear;
+      this.leg({ ...common, ...own, limb, x: (i % 2 ? 1 : -1) * own.x });
     });
+    return this;
   }
 
   /**
@@ -375,147 +508,99 @@ export class AnimalKit extends Kit {
    *
    * Elles sont sur `LIMB.EAR` et non sur la tête : une bête qui broute garde
    * la tête au sol et remue les oreilles, c'est même à peu près le seul
-   * mouvement qu'on lui voit de loin.
+   * mouvement qu'on lui voit de loin. `spread` les ouvre vers l'extérieur :
+   * 0 dressées, π/2 à l'horizontale, au-delà tombantes.
    */
-  ears({ x, y, z, length, width, depth = null, tilt = 0, spread = 0.4, tip = 0.45, yaw = 0, color }) {
+  ears({ x, y, z, tilt = 0, spread = 0.4, yaw = 0, length, belly = 0.35, ...leaf }) {
+    // La racine d'une feuille est une pointe : noyée dans le crâne, l'oreille
+    // en sort déjà large. `length` est ce qui dépasse.
+    const buried = 0.65 * belly;
+    const whole = length / (1 - buried);
     for (const side of [-1, 1]) {
       this.part(LIMB.EAR, [side * x, y, z], (k) => {
-        k.taper({
-          x: side * x,
-          y,
-          z,
-          roll: side * spread,
-          tilt,
-          yaw: side * yaw,
-          width,
-          depth: depth ?? width * 0.5,
-          widthTop: width * tip,
-          depthTop: (depth ?? width * 0.5) * 0.5,
-          height: length,
-          color,
-        });
-      });
-    }
-    return this;
-  }
-
-  /** Paire de cornes recourbées : deux tronçons par côté, sur la tête. */
-  horns({ x, y, z, length, width, sweep = 1, color }) {
-    for (const side of [-1, 1]) {
-      const midY = y + length * 0.6;
-      const midZ = z - length * 0.25 * sweep;
-      this.bone({
-        x: side * x,
-        from: { y, z },
-        to: { y: midY, z: midZ },
-        width,
-        widthEnd: width * 0.8,
-        color,
-      });
-      this.bone({
-        x: side * x * 1.35,
-        from: { y: midY, z: midZ },
-        to: { y: midY + length * 0.3, z: midZ - length * 0.55 * sweep },
-        width: width * 0.8,
-        widthEnd: width * 0.45,
-        color,
+        k.leaf({ ...leaf, length: whole, belly, sink: whole * buried, x: side * x, y, z, roll: -side * spread, tilt, yaw: side * yaw });
       });
     }
     return this;
   }
 
   /**
-   * Bois de cervidé : un merrain montant et ses andouillers.
+   * Crête à deux pentes : crinière, soies du sanglier. `line` va du garrot à
+   * la nuque, chaque point portant sa hauteur et la part de la flexion suivie.
+   *
+   * @param {Array<{y:number,z:number,rise:number,lean?:number,bend?:number}>} line
+   *        `lean` décale le faîte le long de Z.
+   */
+  crest({ line, width, color }) {
+    const w = width / 2;
+    const bendsBefore = this._bends;
+    for (let i = 1; i < line.length; i++) {
+      const p = line[i - 1];
+      const q = line[i];
+      const top = (r) => [0, r.y + r.rise, r.z + (r.lean ?? 0)];
+      const bp = p.bend ?? 1;
+      const bq = q.bend ?? 1;
+      for (const side of [-1, 1]) {
+        const a = [side * w, p.y, p.z];
+        const b = [side * w, q.y, q.z];
+        const order = side > 0
+          ? [[a, top(p), top(q)], [a, top(q), b]]
+          : [[a, top(q), top(p)], [a, b, top(q)]];
+        this._bends = side > 0 ? [bp, bp, bq] : [bp, bq, bp];
+        this.tri(...order[0], color);
+        this._bends = [bp, bq, bq];
+        this.tri(...order[1], color);
+      }
+    }
+    this._bends = bendsBefore;
+    return this;
+  }
+
+  /**
+   * Bois de cervidé : un merrain courbe et ses andouillers.
    *
    * Ce sont eux qu'on lit avant tout le reste dans un sous-bois — plus tôt
-   * que la robe, plus tôt que la taille. Ils valent donc les quelques dizaines
-   * de triangles qu'ils coûtent.
+   * que la robe, plus tôt que la taille.
    *
-   * @param {number} options.tines Andouillers par merrain.
-   * @param {number} options.rake  Rabattement vers l'avant, en mètres au bout
-   *        du merrain — nul pour un chevreuil, franc pour un renne.
+   * @param {number[][]} options.beam Ligne du merrain, côté droit.
+   * @param {Array<{at:number, to:number[]}>} options.tines Andouillers :
+   *        point du merrain d'où il part (indice, fractionnaire admis) et
+   *        déplacement de la base à la pointe.
    */
-  antlers({ x, y, z, length, width, tines = 2, spread = 0.3, rake = 0, color }) {
+  antlers({ beam, tines, width, color }) {
     for (const side of [-1, 1]) {
-      const tipY = y + length;
-      const tipX = side * (x + spread * length);
-      const tipZ = z + rake;
-      this.bone({
-        x: side * x,
-        from: { y, z },
-        to: { y: tipY, z: tipZ },
-        width,
-        widthEnd: width * 0.55,
-        color,
-      });
-      // Le merrain penche en s'élevant : les andouillers sont posés le long de
-      // la corde, pas sur une verticale, sinon ils partent du vide.
-      for (let i = 0; i < tines; i++) {
-        const t = 0.35 + (i / Math.max(1, tines)) * 0.5;
-        const baseY = y + length * t;
-        const baseZ = z + rake * t;
-        const baseX = side * (x + spread * length * t);
-        const grow = length * (0.4 - i * 0.08);
-        this.bone({
-          x: baseX,
-          from: { y: baseY, z: baseZ },
-          to: { y: baseY + grow * 0.55, z: baseZ + grow * 0.8 },
-          width: width * 0.7,
-          widthEnd: width * 0.35,
-          color,
-        });
+      const flip = ([x, y, z]) => [side * x, y, z];
+      this.horn(beam.map(flip), width, color);
+      for (const { at, to } of tines) {
+        const i = Math.min(beam.length - 2, Math.floor(at));
+        const base = beam[i].map((v, n) => v + (beam[i + 1][n] - v) * (at - i));
+        this.spike(flip(base), flip(base.map((v, n) => v + to[n])), width * 0.7, color);
       }
     }
     return this;
   }
 
   /**
-   * Queue articulée à sa naissance, en un ou plusieurs tronçons.
+   * Queue articulée à sa naissance.
    * `droop` est la part de la longueur qui tombe plutôt qu'elle ne suit le
    * corps : nulle pour un renard qui la porte à l'horizontale, franche pour un
-   * cheval dont elle balaie près du sol.
+   * cheval dont elle balaie près du sol, négative pour une queue relevée.
    *
-   * Une queue en plusieurs tronçons (`segments`) se courbe : le shader la
-   * plie progressivement de la naissance au bout, d'après `wave` (amplitude
-   * du battement, en radians au bout) et `shape` — voir `SHAPE_ATTRIBUTE`.
-   * D'un seul tronçon, elle balaie d'un bloc, comme avant.
+   * `profile` donne la demi-épaisseur le long de la queue, `[t, r]` avec `t`
+   * de 0 à la naissance à 1 au bout : c'est lui qui fait le toupet d'une vache
+   * ou le panache d'un renard. Une queue qui porte un battement (`wave`, en
+   * radians au bout) se courbe et ondule, d'après `shape` — voir
+   * `SHAPE_ATTRIBUTE` ; sans lui, elle balaie d'un bloc.
    */
-  tail({ y, z, length, width, widthEnd = null, droop = 0.8, tuft = null, segments = 1, wave = 0, shape = null, color }) {
-    const endY = y - length * droop;
-    const endZ = z - length * Math.sqrt(Math.max(0, 1 - droop * droop));
+  tail({ y, z, length, profile, droop = 0.8, wave = 0, shape = null, sides = 4, color }) {
+    const dy = -droop;
+    const dz = -Math.sqrt(Math.max(0, 1 - droop * droop));
     const tailBefore = this._tail;
     const shapeBefore = this._tailShape;
-    const dy = (endY - y) / length;
-    const dz = (endZ - z) / length;
     this._tail = [dy, dz, length, wave];
     this._tailShape = shape ? [shape.lift ?? 0, shape.curl ?? 0, shape.droop ?? 0, shape.wrap ?? 0] : [0, 0, 0, 0];
-    const end = widthEnd ?? width * 0.6;
     this.part(LIMB.TAIL, [0, y, z], (k) => {
-      for (let i = 0; i < segments; i++) {
-        const a = i / segments;
-        const b = (i + 1) / segments;
-        k.bone({
-          from: { y: y + (endY - y) * a, z: z + (endZ - z) * a },
-          to: { y: y + (endY - y) * b, z: z + (endZ - z) * b },
-          width: width + (end - width) * a,
-          widthEnd: width + (end - width) * b,
-          color,
-        });
-      }
-      // Le toupet : la vache et le cheval en ont un, le mouton non. C'est lui
-      // qui fait qu'une queue se termine au lieu de s'arrêter.
-      if (tuft) {
-        k.taper({
-          y: endY - tuft.length,
-          z: endZ,
-          width: tuft.width,
-          depth: tuft.width,
-          widthTop: tuft.width * 1.3,
-          depthTop: tuft.width * 1.3,
-          height: tuft.length,
-          color: tuft.color || color,
-        });
-      }
+      k.skin({ sides, color, rings: profile.map(([t, r]) => ({ y: y + dy * length * t, z: z + dz * length * t, w: r })) });
     });
     this._tail = tailBefore;
     this._tailShape = shapeBefore;
@@ -546,6 +631,8 @@ export class AnimalKit extends Kit {
         const l = rear ? lie.rear : lie.front;
         joints.set([this.knees[i * 4 + 1], this.knees[i * 4 + 2], this.knees[i * 4 + 3], 0], i * 4);
         shapes.set([s[0], s[1], l[0], l[1]], i * 4);
+      } else if (limb === LIMB.HEAD) {
+        joints.set([0, 0, 0, this.bends[i]], i * 4);
       } else if (limb === LIMB.EAR) {
         joints.set([head[1], head[2], 0, 0], i * 4);
       } else if (limb === LIMB.TAIL) {

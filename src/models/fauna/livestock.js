@@ -3,7 +3,7 @@
  * -------------------------------------------
  * Vache, mouton, chèvre, cheval, âne, poule. Ce sont les bêtes qu'on croise
  * le plus, donc celles qu'on regarde le plus longtemps : elles sont modelées
- * au galbe (`AnimalKit.loft`) et non à la boîte.
+ * d'une peau continue (`AnimalKit.skin`), garrot, flanc et croupe compris.
  *
  * ## La pose de repos est la pose haute
  *
@@ -29,108 +29,99 @@
  * sabot, corne, mufle, œil.
  */
 
-import { AnimalKit, LIMB, robe } from '../animalKit.js';
+import { AnimalKit, LIMB, rings, robe } from '../animalKit.js';
+
+const DORSAL = Math.PI / 2;
 
 /**
  * Vache.
  *
- * Silhouette : un corps long, presque cylindrique, porté haut sur des pattes
- * fines ; le garrot légèrement plus haut que la croupe ; une encolure courte
- * et épaisse. Ce qui la distingue d'un cheval de loin, ce n'est pas la
- * taille — c'est que la ligne du dos est droite et que la tête est portée
- * dans le prolongement de l'encolure, pas au-dessus.
+ * Silhouette : un corps long et profond, le dos droit, les hanches anguleuses,
+ * le fanon qui pend sous une encolure courte. Ce qui la distingue d'un cheval
+ * de loin, ce n'est pas la taille — c'est cette ligne de dos, et la tête
+ * portée dans le prolongement de l'encolure, pas au-dessus.
  */
 export function cow(C) {
   const k = new AnimalKit(C);
   const coat = robe(1);
-  const dark = robe(0.42);
+  const dark = robe(0.2);
+  const belly = robe(0.8);
 
-  k.loft({
+  // Pie : des taches rondes, `[x, y, z, rayon]`, que les facettes découpent.
+  // Les deux flancs diffèrent, comme sur une vraie.
+  const patches = [
+    [0.3, 1.2, -0.62, 0.36], [0.3, 1.02, 0.3, 0.32], [-0.3, 1.18, -0.25, 0.38],
+    [-0.25, 1.1, 0.72, 0.3], [-0.2, 1.05, -0.95, 0.22],
+  ];
+  const patched = (at) => patches.some(([x, y, z, r]) => Math.hypot(at[0] - x, at[1] - y, at[2] - z) < r);
+  k.skin({
     sides: 8,
-    color: coat,
-    colorBelly: robe(0.78),
-    sections: [
-      { z: -1.05, y: 1.02, w: 0.19, h: 0.22 },
-      { z: -0.76, y: 1.02, w: 0.33, h: 0.36 },
-      { z: -0.30, y: 0.98, w: 0.35, h: 0.40 },
-      { z: 0.22, y: 0.99, w: 0.34, h: 0.40 },
-      { z: 0.62, y: 1.03, w: 0.31, h: 0.37 },
-      { z: 0.86, y: 1.06, w: 0.23, h: 0.27 },
-    ],
-  });
-  // Croupe pie : la tache sombre est un volume posé sur le flanc, pas une
-  // couleur de section — elle doit mordre sur le dos et s'arrêter net.
-  k.loft({
-    sides: 8,
-    color: dark,
-    sections: [
-      { z: -0.92, y: 1.02, w: 0.28, h: 0.31 },
-      { z: -0.62, y: 1.00, w: 0.345, h: 0.375 },
-      { z: -0.34, y: 0.985, w: 0.33, h: 0.375 },
-    ],
-    cap: false,
+    rings: rings([
+      [-1.07, 1.16, 0],
+      [-1.02, 1.14, 0.15, 0.17, 0.2],
+      [-0.84, 1.08, 0.3, 0.29, 0.28],
+      [-0.6, 1.05, 0.33, 0.31, 0.34],
+      [-0.33, 1.02, 0.345, 0.32, 0.38],
+      [-0.05, 1.0, 0.37, 0.34, 0.41],
+      [0.36, 1.02, 0.34, 0.33, 0.4],
+      [0.68, 1.04, 0.265, 0.28, 0.36],
+      [0.9, 0.99, 0.15, 0.17, 0.23],
+      [0.98, 0.96, 0],
+    ]),
+    color: ({ up, at }) => (patched(at) ? dark : up < -0.5 ? belly : coat),
   });
   // Pis : la seule chose qui dit « laitière » plutôt que « bovin ».
-  k.taper({
-    y: 0.66, z: -0.34,
-    width: 0.26, depth: 0.32, widthTop: 0.3, depthTop: 0.38,
-    height: 0.2,
+  k.skin({
+    rings: [
+      { y: 0.74, z: -0.44, w: 0.16, h: 0.2, flat: true },
+      { y: 0.6, z: -0.46, w: 0.13, h: 0.14, flat: true },
+      { y: 0.54, z: -0.46, w: 0 },
+    ],
     color: C.udder,
   });
-
-  for (const [limb, x, z] of [
-    [LIMB.LEG_FRONT_LEFT, -0.235, 0.60],
-    [LIMB.LEG_FRONT_RIGHT, 0.235, 0.60],
-    [LIMB.LEG_REAR_LEFT, -0.245, -0.62],
-    [LIMB.LEG_REAR_RIGHT, 0.245, -0.62],
-  ]) {
-    k.leg({
-      limb, x, z,
-      top: 0.84,
-      bend: z > 0 ? 0.05 : -0.08,
-      width: 0.15,
-      widthFoot: 0.085,
-      foot: 0.1,
-      footHeight: 0.11,
-      color: coat,
-      footColor: C.hoof,
-    });
+  for (const x of [-0.065, 0.065]) {
+    for (const z of [-0.53, -0.39]) k.spike([x, 0.6, z], [x * 1.15, 0.49, z], 0.045, C.udder);
   }
 
-  // Encolure et tête : un seul membre, pivot au garrot.
-  k.part(LIMB.HEAD, [0, 1.1, 0.72], (h) => {
-    h.bone({
-      from: { y: 1.1, z: 0.72 },
-      to: { y: 1.38, z: 1.22 },
-      width: 0.3, depth: 0.34,
-      widthEnd: 0.22, depthEnd: 0.24,
-      color: coat,
-    });
-    // Crâne, puis chanfrein qui s'affine jusqu'au mufle. L'ensemble mesure
-    // 0,95 m depuis le pivot — c'est ce qu'il faut pour que le mufle touche
-    // l'herbe quand l'encolure se rabat (voir l'en-tête).
-    h.bone({
-      from: { y: 1.38, z: 1.22 },
-      to: { y: 1.3, z: 1.56 },
-      width: 0.22, depth: 0.24,
-      widthEnd: 0.16, depthEnd: 0.17,
-      color: coat,
-    });
-    h.taper({
-      y: 1.18, z: 1.62,
-      width: 0.17, depth: 0.13, widthTop: 0.15, depthTop: 0.12,
-      height: 0.12,
-      color: C.muzzle,
-    });
-    for (const side of [-1, 1]) {
-      h.box({ width: 0.05, height: 0.05, depth: 0.05, x: side * 0.09, y: 1.4, z: 1.36, color: C.eye });
-    }
-    h.horns({ x: 0.09, y: 1.46, z: 1.26, length: 0.16, width: 0.045, sweep: 0.5, color: C.horn });
-    h.ears({ x: 0.15, y: 1.38, z: 1.25, length: 0.17, width: 0.07, depth: 0.11, tilt: 0.1, spread: 1.25, color: coat });
-    h.muzzle([0, 1.18, 1.68]);
+  k.legs({
+    front: { x: 0.18, z: 0.58, top: 0.92, bend: 0.03, knee: 0.55, width: 0.2, haunch: [0.13, 0.15] },
+    rear: { x: 0.2, z: -0.66, top: 0.98, bend: -0.09, knee: 0.52, plant: -0.05, width: 0.25, haunch: [0.19, 0.17] },
+    widthFoot: 0.105,
+    foot: 0.135,
+    footHeight: 0.09,
+    color: coat,
+    footColor: C.hoof,
   });
 
-  k.tail({ y: 1.04, z: -1.02, length: 0.62, width: 0.055, droop: 0.97, tuft: { length: 0.14, width: 0.07, color: robe(0.35) }, color: coat });
+  k.part(LIMB.HEAD, [0, 0.97, 0.46], (h) => {
+    const skin = h.skin({
+      rings: rings([
+        [0.62, 1.08, 0.21, 0.26, 0.38, 0.3],
+        [0.88, 1.2, 0.17, 0.18, 0.3, 0.6],
+        [1.1, 1.33, 0.15, 0.14, 0.22, 0.86],
+        [1.25, 1.42, 0.17, 0.1, 0.2],
+        [1.41, 1.35, 0.155, 0.1, 0.18],
+        [1.55, 1.24, 0.12, 0.085, 0.13],
+        [1.62, 1.18, 0.13, 0.085, 0.115],
+        [1.69, 1.13, 0.09, 0.06, 0.07],
+        [1.7, 1.12, 0],
+      ]),
+      // Liste blanche : le chanfrein garde la robe pleine, les joues la tache.
+      color: ({ s, up }) => (s >= 5 ? C.muzzle : s >= 2 && s <= 4 && up < 0.8 && up > -0.5 ? dark : coat),
+    });
+    h.eyes(skin, { s: 3.75, angle: 0.55, size: 0.032, color: C.eye });
+    for (const side of [-1, 1]) {
+      h.horn([[side * 0.08, 1.47, 1.21], [side * 0.27, 1.53, 1.23], [side * 0.34, 1.66, 1.29]], 0.1, C.horn);
+    }
+    h.ears({ x: 0.13, y: 1.41, z: 1.2, length: 0.21, width: 0.15, spread: 1.75, color: dark, colorInner: C.muzzle });
+    h.muzzle([0, 1.1, 1.685]);
+  });
+
+  k.tail({
+    y: 1.24, z: -1.03, length: 0.78, droop: 0.985,
+    profile: [[0, 0.035], [0.4, 0.018], [0.72, 0.016], [0.86, 0.05], [1, 0]],
+    color: ({ s }) => (s >= 2 ? dark : coat),
+  });
   return k;
 }
 
@@ -138,120 +129,148 @@ export function cow(C) {
  * Mouton : une masse laineuse posée bas sur des pattes courtes et sombres.
  *
  * Toute la lecture tient au contraste entre la toison — claire, large,
- * informe — et la tête et les pattes, sombres et fines. La toison est donc
- * lâche (sections larges, peu de galbe) et déborde sur le haut des pattes,
- * comme une vraie.
+ * bosselée — et la tête et les pattes, sombres et fines. La toison déborde
+ * sur le haut des pattes, monte sur l'encolure et coiffe le front.
  */
 export function sheep(C) {
   const k = new AnimalKit(C);
   const fleece = robe(1);
-  const bare = robe(0.3);
+  const bare = robe(0.26);
+  const wool = ({ up, s, i }) => (up < -0.5 ? robe(0.78) : (s * 3 + i) % 4 ? fleece : robe(0.86));
 
-  k.loft({
-    sides: 7,
-    color: fleece,
-    colorBelly: robe(0.85),
-    sections: [
-      { z: -0.52, y: 0.56, w: 0.20, h: 0.20 },
-      { z: -0.34, y: 0.58, w: 0.29, h: 0.28 },
-      { z: 0.0, y: 0.58, w: 0.31, h: 0.30 },
-      { z: 0.3, y: 0.59, w: 0.29, h: 0.28 },
-      { z: 0.46, y: 0.6, w: 0.21, h: 0.21 },
-    ],
+  k.skin({
+    sides: 8,
+    lump: 0.08,
+    rings: rings([
+      [-0.57, 0.62, 0],
+      [-0.51, 0.61, 0.17, 0.17, 0.18],
+      [-0.33, 0.6, 0.26, 0.25, 0.25],
+      [-0.08, 0.59, 0.29, 0.26, 0.28],
+      [0.17, 0.6, 0.275, 0.25, 0.28],
+      [0.36, 0.61, 0.215, 0.22, 0.24],
+      [0.49, 0.62, 0.12, 0.14, 0.15],
+      [0.53, 0.62, 0],
+    ]),
+    color: wool,
   });
 
-  for (const [limb, x, z] of [
-    [LIMB.LEG_FRONT_LEFT, -0.15, 0.28],
-    [LIMB.LEG_FRONT_RIGHT, 0.15, 0.28],
-    [LIMB.LEG_REAR_LEFT, -0.16, -0.3],
-    [LIMB.LEG_REAR_RIGHT, 0.16, -0.3],
-  ]) {
-    k.leg({
-      limb, x, z,
-      top: 0.46,
-      bend: z > 0 ? 0.03 : -0.05,
-      width: 0.085,
-      widthFoot: 0.055,
-      footHeight: 0.07,
-      color: bare,
-      footColor: C.hoof,
-    });
-  }
+  k.legs({
+    front: { x: 0.12, z: 0.27, bend: 0.012, knee: 0.52 },
+    rear: { x: 0.13, z: -0.32, bend: -0.05, knee: 0.5, plant: -0.02 },
+    top: 0.5,
+    width: 0.13,
+    haunch: [0.09, 0.09],
+    widthFoot: 0.055,
+    foot: 0.066,
+    footHeight: 0.05,
+    color: bare,
+    footColor: C.hoof,
+  });
 
   // Pivot bas et en retrait : l'encolure d'un mouton part du poitrail, pas du
   // garrot. C'est ce qui lui donne la portée nécessaire pour atteindre l'herbe.
-  k.part(LIMB.HEAD, [0, 0.56, 0.38], (h) => {
-    h.bone({ from: { y: 0.56, z: 0.38 }, to: { y: 0.8, z: 0.6 }, width: 0.17, depth: 0.19, widthEnd: 0.13, depthEnd: 0.14, color: fleece });
-    h.bone({ from: { y: 0.8, z: 0.6 }, to: { y: 0.72, z: 0.86 }, width: 0.13, depth: 0.15, widthEnd: 0.09, depthEnd: 0.1, color: bare });
-    h.box({ width: 0.09, height: 0.07, depth: 0.05, y: 0.68, z: 0.87, color: C.nose });
-    for (const side of [-1, 1]) {
-      h.box({ width: 0.035, height: 0.035, depth: 0.035, x: side * 0.06, y: 0.78, z: 0.72, color: C.eye });
-    }
-    // Oreilles tombantes : elles pendent presque à l'horizontale, c'est le
-    // repère qui sépare le mouton de la chèvre à cette distance.
-    h.ears({ x: 0.09, y: 0.78, z: 0.62, length: 0.13, width: 0.05, depth: 0.08, tilt: 0.35, spread: 1.5, color: bare });
-    h.muzzle([0, 0.68, 0.92]);
+  k.part(LIMB.HEAD, [0, 0.52, 0.23], (h) => {
+    const skin = h.skin({
+      rings: rings([
+        [0.32, 0.6, 0.18, 0.18, 0.19, 0.3],
+        [0.46, 0.68, 0.16, 0.145, 0.17, 0.66],
+        [0.56, 0.755, 0.135, 0.115, 0.13, 0.88],
+        [0.63, 0.785, 0.11, 0.09, 0.11],
+        [0.69, 0.76, 0.096, 0.07, 0.1],
+        [0.765, 0.7, 0.08, 0.06, 0.078],
+        [0.815, 0.66, 0.062, 0.044, 0.05],
+        [0.825, 0.65, 0],
+      ]),
+      color: ({ s }) => (s < 3 ? fleece : s === 6 ? C.nose : bare),
+    });
+    // Houppe : la laine avance sur le front.
+    h.skin({
+      sides: 5,
+      rings: rings([[0.53, 0.8, 0.1, 0.05, 0.06], [0.63, 0.85, 0.105, 0.04, 0.07], [0.735, 0.775, 0]]),
+      color: fleece,
+    });
+    h.eyes(skin, { s: 4.4, angle: 0.4, size: 0.018, color: C.eye });
+    // Oreilles tombantes : c'est le repère qui sépare le mouton de la chèvre.
+    h.ears({ x: 0.085, y: 0.81, z: 0.64, length: 0.13, width: 0.085, spread: 1.85, color: bare });
+    h.muzzle([0, 0.64, 0.82]);
   });
 
-  k.tail({ y: 0.6, z: -0.5, length: 0.14, width: 0.06, droop: 0.9, color: fleece });
+  k.tail({ y: 0.68, z: -0.53, length: 0.2, droop: 0.95, profile: [[0, 0.03], [0.55, 0.045], [1, 0]], color: fleece });
   return k;
 }
 
 /**
  * Chèvre : plus petite et plus sèche qu'un mouton, l'arrière-main haute, des
- * cornes rabattues vers l'arrière et une barbiche. Elle se tient plus droite
- * qu'un mouton et regarde plus souvent : `grazeRad` la relève plus vite.
+ * cornes en sabre rabattues vers l'arrière et une barbiche. Elle se tient plus
+ * droite qu'un mouton et regarde plus souvent.
  */
 export function goat(C) {
   const k = new AnimalKit(C);
   const coat = robe(1);
+  const dark = robe(0.45);
 
-  k.loft({
-    sides: 7,
+  k.skin({
+    sides: 8,
+    rings: rings([
+      [-0.51, 0.7, 0],
+      [-0.47, 0.67, 0.1, 0.1, 0.12],
+      [-0.34, 0.63, 0.175, 0.16, 0.18],
+      [-0.12, 0.6, 0.21, 0.16, 0.225],
+      [0.1, 0.59, 0.21, 0.17, 0.225],
+      [0.29, 0.62, 0.165, 0.17, 0.21],
+      [0.42, 0.64, 0.1, 0.12, 0.14],
+      [0.46, 0.66, 0],
+    ]),
+    color: ({ up }) => (up > 0.9 ? dark : up < -0.5 ? robe(0.8) : coat),
+  });
+
+  k.legs({
+    front: { x: 0.11, z: 0.27, top: 0.56, bend: 0.015, knee: 0.54 },
+    rear: { x: 0.12, z: -0.33, top: 0.58, bend: -0.065, knee: 0.52, plant: -0.035, width: 0.13, haunch: [0.1, 0.09] },
+    width: 0.1,
+    haunch: [0.075, 0.075],
+    widthFoot: 0.05,
+    foot: 0.062,
+    footHeight: 0.05,
     color: coat,
-    colorBelly: robe(0.8),
-    sections: [
-      { z: -0.46, y: 0.62, w: 0.15, h: 0.18 },
-      { z: -0.28, y: 0.62, w: 0.22, h: 0.25 },
-      { z: 0.02, y: 0.6, w: 0.23, h: 0.26 },
-      { z: 0.28, y: 0.62, w: 0.21, h: 0.24 },
-      { z: 0.44, y: 0.64, w: 0.15, h: 0.18 },
-    ],
+    shank: dark,
+    footColor: C.hoof,
   });
 
-  for (const [limb, x, z] of [
-    [LIMB.LEG_FRONT_LEFT, -0.12, 0.26],
-    [LIMB.LEG_FRONT_RIGHT, 0.12, 0.26],
-    [LIMB.LEG_REAR_LEFT, -0.13, -0.28],
-    [LIMB.LEG_REAR_RIGHT, 0.13, -0.28],
-  ]) {
-    k.leg({ limb, x, z, top: 0.5, bend: z > 0 ? 0.03 : -0.06, width: 0.075, widthFoot: 0.05, footHeight: 0.06, color: coat, footColor: C.hoof });
-  }
-
-  k.part(LIMB.HEAD, [0, 0.6, 0.36], (h) => {
-    h.bone({ from: { y: 0.6, z: 0.36 }, to: { y: 0.9, z: 0.58 }, width: 0.14, depth: 0.16, widthEnd: 0.11, depthEnd: 0.12, color: coat });
-    h.bone({ from: { y: 0.9, z: 0.58 }, to: { y: 0.86, z: 0.8 }, width: 0.11, depth: 0.13, widthEnd: 0.075, depthEnd: 0.09, color: coat });
-    h.box({ width: 0.07, height: 0.06, depth: 0.045, y: 0.83, z: 0.81, color: C.nose });
-    for (const side of [-1, 1]) {
-      h.box({ width: 0.03, height: 0.03, depth: 0.03, x: side * 0.055, y: 0.89, z: 0.7, color: C.eye });
-    }
+  k.part(LIMB.HEAD, [0, 0.53, 0.2], (h) => {
+    const skin = h.skin({
+      rings: rings([
+        [0.28, 0.63, 0.13, 0.15, 0.17, 0.3],
+        [0.41, 0.735, 0.1, 0.105, 0.13, 0.62],
+        [0.5, 0.835, 0.08, 0.075, 0.1, 0.86],
+        [0.57, 0.91, 0.076, 0.052, 0.09],
+        [0.65, 0.885, 0.072, 0.05, 0.078],
+        [0.74, 0.815, 0.055, 0.043, 0.055],
+        [0.8, 0.77, 0.046, 0.034, 0.036],
+        [0.815, 0.755, 0],
+      ]),
+      color: ({ s, up }) => (s === 6 ? C.nose : s >= 3 && up > 0.4 ? dark : coat),
+    });
+    h.eyes(skin, { s: 4.2, angle: 0.45, size: 0.015, color: C.eye });
     // Barbiche : trois centimètres qui font toute la différence avec une brebis.
-    h.taper({ y: 0.7, z: 0.74, width: 0.05, depth: 0.05, widthTop: 0.03, depthTop: 0.03, height: 0.1, tilt: -0.3, color: robe(0.5) });
-    h.horns({ x: 0.055, y: 0.92, z: 0.6, length: 0.2, width: 0.032, sweep: 1.4, color: C.horn });
-    h.ears({ x: 0.09, y: 0.89, z: 0.58, length: 0.13, width: 0.045, depth: 0.07, tilt: 0.15, spread: 1.15, color: coat });
-    h.muzzle([0, 0.83, 0.86]);
+    h.spike([0, 0.8, 0.735], [0, 0.69, 0.7], 0.055, dark);
+    for (const side of [-1, 1]) {
+      h.horn([[side * 0.034, 0.93, 0.58], [side * 0.055, 1.07, 0.54], [side * 0.085, 1.14, 0.44], [side * 0.115, 1.13, 0.34]], 0.052, C.horn);
+    }
+    h.ears({ x: 0.058, y: 0.905, z: 0.56, length: 0.13, width: 0.075, spread: 1.6, color: coat });
+    h.muzzle([0, 0.755, 0.81]);
   });
 
-  k.tail({ y: 0.65, z: -0.44, length: 0.11, width: 0.04, droop: -0.5, color: coat });
+  k.tail({ y: 0.7, z: -0.43, length: 0.2, droop: -0.6, profile: [[0, 0.03], [0.55, 0.032], [1, 0]], color: dark });
   return k;
 }
 
 /**
  * Cheval : la plus grande silhouette d'un pré, et la plus reconnaissable —
- * l'encolure part du garrot vers le haut et vers l'avant, presque à
- * quarante-cinq degrés, ce qu'aucune autre bête d'ici ne fait.
+ * l'encolure arquée part du poitrail presque à quarante-cinq degrés, la tête
+ * en redescend, la croupe est ronde et les membres longs et secs.
  *
- * Crinière et queue sont d'un gris fixe, pas de la robe : un alezan a
+ * Crinière et queue sont d'une couleur fixe, pas de la robe : un alezan a
  * rarement la crinière de sa robe, et une crinière teintée comme le corps
  * efface la ligne d'encolure.
  */
@@ -259,58 +278,69 @@ export function horse(C) {
   const k = new AnimalKit(C);
   const coat = robe(1);
 
-  k.loft({
+  k.skin({
     sides: 8,
+    rings: rings([
+      [-1.0, 1.26, 0],
+      [-0.95, 1.26, 0.16, 0.19, 0.24],
+      [-0.72, 1.24, 0.29, 0.29, 0.3],
+      [-0.3, 1.18, 0.29, 0.26, 0.3],
+      [0.1, 1.17, 0.31, 0.26, 0.36],
+      [0.48, 1.21, 0.28, 0.3, 0.38],
+      [0.76, 1.22, 0.18, 0.24, 0.3],
+      [0.87, 1.18, 0],
+    ]),
+    color: ({ up }) => (up < -0.5 ? robe(0.8) : coat),
+  });
+
+  k.legs({
+    front: { x: 0.155, z: 0.5, top: 1.12, bend: 0.02, knee: 0.53, width: 0.2, haunch: [0.13, 0.15] },
+    // Le jarret d'un cheval est franc : c'est lui qui donne l'arrière-main.
+    rear: { x: 0.165, z: -0.7, top: 1.16, bend: -0.13, knee: 0.53, plant: -0.07, width: 0.24, haunch: [0.2, 0.17] },
+    widthFoot: 0.095,
+    foot: 0.13,
+    footHeight: 0.085,
     color: coat,
-    colorBelly: robe(0.82),
-    sections: [
-      { z: -1.05, y: 1.28, w: 0.18, h: 0.22 },
-      { z: -0.8, y: 1.26, w: 0.34, h: 0.4 },
-      { z: -0.35, y: 1.2, w: 0.36, h: 0.44 },
-      { z: 0.2, y: 1.2, w: 0.35, h: 0.45 },
-      { z: 0.65, y: 1.26, w: 0.32, h: 0.42 },
-      { z: 0.9, y: 1.3, w: 0.24, h: 0.3 },
-    ],
+    shank: robe(0.55),
+    footColor: C.hoof,
   });
 
-  for (const [limb, x, z] of [
-    [LIMB.LEG_FRONT_LEFT, -0.24, 0.66],
-    [LIMB.LEG_FRONT_RIGHT, 0.24, 0.66],
-    [LIMB.LEG_REAR_LEFT, -0.25, -0.72],
-    [LIMB.LEG_REAR_RIGHT, 0.25, -0.72],
-  ]) {
-    k.leg({
-      limb, x, z,
-      top: 1.02,
-      // Le jarret d'un cheval est franc : c'est lui qui donne l'arrière-main.
-      bend: z > 0 ? 0.06 : -0.14,
-      knee: 0.55,
-      width: 0.17,
-      widthFoot: 0.085,
-      foot: 0.1,
-      footHeight: 0.1,
-      color: coat,
-      footColor: C.hoof,
+  // L'encolure naît du poitrail, bien sous le garrot : c'est ce qui lui donne
+  // son arc, et la portée pour atteindre l'herbe sans plier les antérieurs.
+  k.part(LIMB.HEAD, [0, 1.07, 0.4], (h) => {
+    const skin = h.skin({
+      rings: rings([
+        [0.5, 1.24, 0.19, 0.24, 0.3, 0.3],
+        [0.76, 1.42, 0.14, 0.18, 0.24, 0.59],
+        [0.96, 1.66, 0.11, 0.14, 0.18, 0.84],
+        [1.08, 1.86, 0.098, 0.1, 0.14],
+        [1.18, 1.93, 0.118, 0.075, 0.19],
+        [1.34, 1.84, 0.112, 0.075, 0.19],
+        [1.53, 1.69, 0.08, 0.068, 0.105],
+        [1.67, 1.575, 0.08, 0.064, 0.08],
+        [1.71, 1.54, 0],
+      ]),
+      color: ({ s, up }) => (s >= 6 ? robe(0.5) : s >= 4 && up > 0.8 ? robe(1.15) : coat),
     });
-  }
-
-  // L'encolure d'un cheval naît du poitrail, bien sous le garrot : c'est ce
-  // qui lui donne son arc, et la portée pour atteindre l'herbe sans plier les
-  // antérieurs.
-  k.part(LIMB.HEAD, [0, 1.24, 0.72], (h) => {
-    h.bone({ from: { y: 1.24, z: 0.72 }, to: { y: 1.84, z: 1.18 }, width: 0.26, depth: 0.38, widthEnd: 0.18, depthEnd: 0.24, color: coat });
-    h.bone({ from: { y: 1.84, z: 1.18 }, to: { y: 1.78, z: 1.6 }, width: 0.18, depth: 0.24, widthEnd: 0.13, depthEnd: 0.16, color: coat });
-    h.taper({ y: 1.68, z: 1.64, width: 0.14, depth: 0.12, widthTop: 0.13, depthTop: 0.13, height: 0.12, color: robe(0.55) });
-    for (const side of [-1, 1]) {
-      h.box({ width: 0.045, height: 0.045, depth: 0.045, x: side * 0.085, y: 1.84, z: 1.4, color: C.eye });
-    }
-    // Crinière : une crête posée sur l'encolure, du garrot aux oreilles.
-    h.bone({ from: { y: 1.3, z: 0.68 }, to: { y: 1.92, z: 1.16 }, width: 0.07, depth: 0.2, widthEnd: 0.06, depthEnd: 0.14, color: C.mane });
-    h.ears({ x: 0.07, y: 1.88, z: 1.2, length: 0.14, width: 0.05, depth: 0.06, tilt: -0.1, spread: 0.25, color: coat });
-    h.muzzle([0, 1.68, 1.72]);
+    h.eyes(skin, { s: 5.15, angle: 0.5, size: 0.026, color: C.eye });
+    // Crinière : une crête plantée sur la ligne de l'encolure, du garrot au toupet.
+    h.crest({
+      width: 0.07,
+      color: C.mane,
+      line: [[0.5, 0.02], [1, 0.08], [2, 0.1], [3, 0.09], [4, 0.07], [4.7, 0.01]].map(([s, rise]) => {
+        const { at: [, y, z], bend } = AnimalKit.spot(skin, s, DORSAL);
+        return { y: y - 0.045, z, rise: rise + 0.03, lean: s < 4 ? -rise * 0.5 : 0, bend };
+      }),
+    });
+    h.ears({ x: 0.055, y: 1.96, z: 1.15, length: 0.17, width: 0.085, spread: 0.2, color: coat });
+    h.muzzle([0, 1.525, 1.71]);
   });
 
-  k.tail({ y: 1.3, z: -1.04, length: 0.85, width: 0.1, widthEnd: 0.08, droop: 0.96, color: C.mane });
+  k.tail({
+    y: 1.4, z: -0.95, length: 0.98, droop: 0.97,
+    profile: [[0, 0.04], [0.15, 0.075], [0.6, 0.1], [1, 0]],
+    color: C.mane,
+  });
   return k;
 }
 
@@ -322,53 +352,83 @@ export function horse(C) {
 export function donkey(C) {
   const k = new AnimalKit(C);
   const coat = robe(1);
-  const dark = robe(0.5);
+  const dark = robe(0.35);
+  const pale = robe(1.45);
 
-  k.loft({
-    sides: 7,
+  const trunk = k.skin({
+    sides: 8,
+    rings: rings([
+      [-0.79, 0.98, 0],
+      [-0.75, 0.98, 0.12, 0.14, 0.17],
+      [-0.56, 0.95, 0.22, 0.21, 0.23],
+      [-0.12, 0.9, 0.255, 0.21, 0.3],
+      [0.3, 0.92, 0.235, 0.24, 0.3],
+      [0.37, 0.93, 0.225, 0.24, 0.3],
+      [0.62, 0.94, 0.14, 0.18, 0.23],
+      [0.7, 0.92, 0],
+    ]),
+    // Le tronçon étroit du garrot est la branche de la croix de Saint-André.
+    color: ({ s, up }) => (up < -0.5 ? pale : s === 4 && up > -0.3 ? dark : coat),
+  });
+  // L'autre branche court sur l'échine.
+  k.crest({
+    width: 0.075,
+    color: dark,
+    line: [1, 2, 3, 4, 5].map((s) => {
+      const [, y, z] = AnimalKit.spot(trunk, s, DORSAL).at;
+      return { y: y - 0.005, z, rise: 0.035 };
+    }),
+  });
+
+  k.legs({
+    front: { x: 0.13, z: 0.4, top: 0.86, bend: 0.018, knee: 0.53, width: 0.16, haunch: [0.105, 0.12] },
+    rear: { x: 0.135, z: -0.52, top: 0.88, bend: -0.095, knee: 0.52, plant: -0.05, width: 0.19, haunch: [0.15, 0.13] },
+    widthFoot: 0.078,
+    foot: 0.098,
+    footHeight: 0.075,
     color: coat,
-    colorBelly: robe(1.15),
-    sections: [
-      { z: -0.8, y: 0.96, w: 0.16, h: 0.2 },
-      { z: -0.6, y: 0.95, w: 0.27, h: 0.32 },
-      { z: -0.2, y: 0.92, w: 0.29, h: 0.35 },
-      { z: 0.25, y: 0.93, w: 0.28, h: 0.35 },
-      { z: 0.56, y: 0.97, w: 0.25, h: 0.31 },
-      { z: 0.74, y: 1.0, w: 0.19, h: 0.23 },
-    ],
-  });
-  // La croix de Saint-André : une bande sur le garrot, une le long du dos.
-  k.box({ width: 0.5, height: 0.04, depth: 0.09, y: 1.22, z: 0.4, color: dark });
-  k.box({ width: 0.09, height: 0.04, depth: 1.2, y: 1.22, z: -0.1, color: dark });
-
-  for (const [limb, x, z] of [
-    [LIMB.LEG_FRONT_LEFT, -0.19, 0.5],
-    [LIMB.LEG_FRONT_RIGHT, 0.19, 0.5],
-    [LIMB.LEG_REAR_LEFT, -0.2, -0.55],
-    [LIMB.LEG_REAR_RIGHT, 0.2, -0.55],
-  ]) {
-    k.leg({ limb, x, z, top: 0.78, bend: z > 0 ? 0.04 : -0.1, width: 0.13, widthFoot: 0.07, foot: 0.08, footHeight: 0.08, color: coat, footColor: C.hoof });
-  }
-
-  k.part(LIMB.HEAD, [0, 0.94, 0.6], (h) => {
-    h.bone({ from: { y: 0.94, z: 0.6 }, to: { y: 1.4, z: 0.9 }, width: 0.21, depth: 0.26, widthEnd: 0.16, depthEnd: 0.18, color: coat });
-    h.bone({ from: { y: 1.4, z: 0.9 }, to: { y: 1.34, z: 1.22 }, width: 0.16, depth: 0.18, widthEnd: 0.12, depthEnd: 0.14, color: coat });
-    h.taper({ y: 1.24, z: 1.26, width: 0.13, depth: 0.11, widthTop: 0.12, depthTop: 0.12, height: 0.1, color: robe(1.35) });
-    for (const side of [-1, 1]) {
-      h.box({ width: 0.04, height: 0.04, depth: 0.04, x: side * 0.07, y: 1.41, z: 1.08, color: C.eye });
-    }
-    h.ears({ x: 0.07, y: 1.44, z: 0.96, length: 0.32, width: 0.07, depth: 0.09, tilt: 0.05, spread: 0.22, color: coat });
-    h.muzzle([0, 1.24, 1.32]);
+    footColor: C.hoof,
   });
 
-  k.tail({ y: 0.98, z: -0.78, length: 0.5, width: 0.05, droop: 0.98, tuft: { length: 0.16, width: 0.07, color: dark }, color: coat });
+  k.part(LIMB.HEAD, [0, 0.82, 0.35], (h) => {
+    const skin = h.skin({
+      rings: rings([
+        [0.46, 0.98, 0.15, 0.18, 0.23, 0.3],
+        [0.65, 1.12, 0.12, 0.14, 0.18, 0.6],
+        [0.8, 1.3, 0.1, 0.11, 0.15, 0.86],
+        [0.9, 1.43, 0.1, 0.072, 0.15],
+        [1.04, 1.39, 0.1, 0.068, 0.145],
+        [1.18, 1.27, 0.073, 0.06, 0.08],
+        [1.29, 1.18, 0.071, 0.055, 0.062],
+        [1.325, 1.145, 0],
+      ]),
+      color: ({ s, up }) => (s >= 5 ? pale : s >= 3 && up < -0.7 ? pale : coat),
+    });
+    h.eyes(skin, { s: 4.15, angle: 0.5, size: 0.022, color: C.eye });
+    h.crest({
+      width: 0.05,
+      color: dark,
+      line: [[0.5, 0.02], [1, 0.06], [2, 0.07], [3, 0.05]].map(([s, rise]) => {
+        const { at: [, y, z], bend } = AnimalKit.spot(skin, s, DORSAL);
+        return { y: y - 0.032, z, rise: rise + 0.022, lean: -rise * 0.4, bend };
+      }),
+    });
+    h.ears({ x: 0.058, y: 1.47, z: 0.9, length: 0.32, width: 0.125, belly: 0.5, spread: 0.3, color: coat, colorInner: dark });
+    h.muzzle([0, 1.15, 1.315]);
+  });
+
+  k.tail({
+    y: 1.09, z: -0.75, length: 0.62, droop: 0.98,
+    profile: [[0, 0.028], [0.6, 0.016], [0.8, 0.045], [1, 0]],
+    color: ({ s }) => (s ? dark : coat),
+  });
   return k;
 }
 
 /**
- * Poule : trente centimètres, mais trente centimètres qu'on regarde. Corps
- * ovoïde incliné vers l'avant, queue relevée, crête et caroncule rouges — la
- * seule pièce du catalogue dont la couleur fixe (le rouge) est plus lisible
+ * Poule : trente centimètres, mais trente centimètres qu'on regarde. Corps en
+ * barque, poitrail bombé, queue relevée en éventail, crête et barbillons
+ * rouges — la seule pièce du catalogue dont la couleur fixe est plus lisible
  * que la robe.
  *
  * Deux pattes seulement : les codes de membre des pattes arrière restent
@@ -378,39 +438,69 @@ export function donkey(C) {
 export function chicken(C) {
   const k = new AnimalKit(C);
   const coat = robe(1);
+  const dark = robe(0.6);
 
-  k.loft({
-    sides: 6,
-    color: coat,
-    colorBelly: robe(0.85),
-    sections: [
-      { z: -0.16, y: 0.24, w: 0.05, h: 0.06 },
-      { z: -0.08, y: 0.21, w: 0.1, h: 0.11 },
-      { z: 0.04, y: 0.2, w: 0.11, h: 0.12 },
-      { z: 0.14, y: 0.22, w: 0.08, h: 0.09 },
-    ],
+  k.skin({
+    rings: rings([
+      [-0.2, 0.33, 0],
+      [-0.15, 0.29, 0.05, 0.045, 0.06],
+      [-0.06, 0.24, 0.095, 0.08, 0.1],
+      [0.04, 0.225, 0.105, 0.09, 0.105],
+      [0.12, 0.24, 0.07, 0.08, 0.075],
+      [0.17, 0.26, 0],
+    ]),
+    color: ({ up }) => (up < -0.4 ? robe(0.82) : coat),
   });
+  for (const side of [-1, 1]) {
+    k.wing({ x: side * 0.108, y: 0.258, z: 0.085, length: 0.24, width: 0.135, tuck: 0.1, color: dark });
+  }
   // Queue en éventail, relevée : c'est elle qui fait la silhouette de poule
   // plutôt que de perdrix.
-  k.part(LIMB.TAIL, [0, 0.26, -0.13], (t) => {
-    t.taper({ y: 0.26, z: -0.13, tilt: -0.9, width: 0.02, depth: 0.1, widthTop: 0.015, depthTop: 0.16, height: 0.18, color: robe(0.7) });
+  k.part(LIMB.TAIL, [0, 0.29, -0.14], (t) => {
+    for (const fan of [-0.35, 0, 0.35]) {
+      t.leaf({ y: 0.28, z: -0.13, length: 0.2 - Math.abs(fan) * 0.08, width: 0.09, fold: 0.3, belly: 0.65, tilt: -0.6 - Math.abs(fan) * 0.3, roll: fan, color: dark });
+    }
   });
 
-  for (const [limb, x] of [[LIMB.LEG_FRONT_LEFT, -0.05], [LIMB.LEG_FRONT_RIGHT, 0.05]]) {
-    k.leg({ limb, x, z: 0.0, top: 0.16, bend: -0.02, width: 0.022, widthFoot: 0.018, foot: 0.035, footHeight: 0.02, color: C.beak, footColor: C.beak });
+  for (const [limb, side] of [[LIMB.LEG_FRONT_LEFT, -1], [LIMB.LEG_FRONT_RIGHT, 1]]) {
+    const x = side * 0.045;
+    k.leg({
+      limb, x, z: 0.01, top: 0.19, bend: -0.025, knee: 0.45, plant: 0.005,
+      width: 0.075, haunch: [0.045, 0.048], widthFoot: 0.022, foot: 0.02, footHeight: 0.012, sides: 3,
+      color: coat, shank: C.beak, footColor: C.beak,
+    });
+    k.part(limb, [x, 0.19, 0.01], (f) => {
+      const kneeBefore = f._knee;
+      f._knee = [x, 0.19 * 0.55, -0.015, 1];
+      for (const [dx, dz] of [[-0.028, 0.045], [0, 0.058], [0.028, 0.045], [0, -0.035]]) {
+        f.spike([x, 0.007, 0.012], [x + dx, 0.003, 0.012 + dz], 0.014, C.beak);
+      }
+      f._knee = kneeBefore;
+    });
   }
 
   // Pivot au bas du cou : une poule qui picore déploie une encolure qu'on ne
   // lui soupçonne pas au repos, et c'est tout le mouvement qu'on lui voit.
-  k.part(LIMB.HEAD, [0, 0.2, 0.04], (h) => {
-    h.bone({ from: { y: 0.2, z: 0.04 }, to: { y: 0.36, z: 0.13 }, width: 0.06, depth: 0.06, widthEnd: 0.07, depthEnd: 0.08, color: coat });
-    h.box({ width: 0.03, height: 0.03, depth: 0.05, y: 0.36, z: 0.16, color: C.beak });
-    h.box({ width: 0.018, height: 0.06, depth: 0.05, y: 0.41, z: 0.12, color: C.comb });
-    h.box({ width: 0.025, height: 0.04, depth: 0.03, y: 0.31, z: 0.15, color: C.comb });
-    for (const side of [-1, 1]) {
-      h.box({ width: 0.016, height: 0.016, depth: 0.016, x: side * 0.032, y: 0.375, z: 0.13, color: C.eye });
+  k.part(LIMB.HEAD, [0, 0.206, 0.015], (h) => {
+    const skin = h.skin({
+      rings: rings([
+        [0.06, 0.255, 0.07, 0.07, 0.07, 0.3],
+        [0.11, 0.315, 0.047, 0.045, 0.05, 0.68],
+        [0.13, 0.36, 0.034, 0.032, 0.036, 0.87],
+        [0.15, 0.392, 0.036, 0.025, 0.033],
+        [0.182, 0.386, 0.023, 0.017, 0.02],
+        [0.222, 0.372, 0],
+      ]),
+      color: ({ s }) => (s === 4 ? C.beak : coat),
+    });
+    h.eyes(skin, { s: 3.3, angle: 0.2, size: 0.007, color: C.eye });
+    for (const [z, y, rise] of [[0.172, 0.408, 0.035], [0.152, 0.414, 0.045], [0.13, 0.4, 0.04]]) {
+      h.spike([0, y - 0.006, z], [0, y + rise, z - 0.012], 0.024, C.comb);
     }
-    h.muzzle([0, 0.36, 0.2]);
+    for (const side of [-1, 1]) {
+      h.spike([side * 0.008, 0.376, 0.178], [side * 0.01, 0.335, 0.175], 0.017, C.comb);
+    }
+    h.muzzle([0, 0.372, 0.222]);
   });
   return k;
 }

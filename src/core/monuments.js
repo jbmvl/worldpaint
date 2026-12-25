@@ -13,6 +13,10 @@
 export const MONUMENTS = Object.freeze([
   // Centre et orientation relevés sur les quatre piles des tuiles, aux points cardinaux.
   { id: 'tour-eiffel', name: 'Tour Eiffel', kind: 'eiffelTower', lng: 2.2945, lat: 48.85826, yawDeg: 45, halfM: 66, visibleM: 15000 },
+  // Relevés sur les emprises des tuiles.
+  { id: 'arc-de-triomphe', name: 'Arc de Triomphe', kind: 'triumphalArch', lng: 2.29504, lat: 48.87378, yawDeg: 65, halfM: 26, visibleM: 5000 },
+  { id: 'porte-de-brandebourg', name: 'Brandenburger Tor', kind: 'columnGate', lng: 13.3777, lat: 52.51628, yawDeg: -84, halfM: 35, visibleM: 3000 },
+  { id: 'colisee', name: 'Colosseo', kind: 'amphitheatre', lng: 12.49232, lat: 41.8902, yawDeg: -20, halfM: 95, visibleM: 5000 },
 ].map(Object.freeze));
 
 /** Monuments à portée de `here`, avec leur position de scène dans le repère `frame`. */

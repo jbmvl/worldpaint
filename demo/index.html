@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#f6f8f2" />
 <title>WorldPaint — démo</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
 <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -18,7 +17,8 @@
   <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
   <symbol id="i-ruler" viewBox="0 0 24 24"><path d="M3 16 16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.500"/><path d="m16 16 5 5"/></symbol>
-  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
   <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="m5 15 7-7 7 7"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
@@ -60,8 +60,7 @@
       <h2>Où aller</h2>
       <div class="places" id="places"></div>
       <div class="actions">
-        <button type="button" id="worldMapBtn"><svg class="ico" aria-hidden="true"><use href="#i-globe"/></svg>Carte du monde</button>
-        <button type="button" id="localMapBtn"><svg class="ico" aria-hidden="true"><use href="#i-map"/></svg>Carte des environs</button>
+        <button type="button" id="mapBtn"><svg class="ico" aria-hidden="true"><use href="#i-map"/></svg>Ouvrir la carte</button>
       </div>
       <h2>Ici</h2>
       <p class="readout" id="coordsText">—</p>
@@ -265,7 +264,17 @@
   </div>
 </aside>
 
-<canvas id="minimap" width="320" height="320" role="button" tabindex="0" aria-label="Ouvrir la carte des environs"></canvas>
+<section id="map" aria-label="Carte">
+  <div id="mapHead"><span>Touchez un point pour vous y rendre</span><button type="button" id="mapClose" aria-label="Réduire la carte"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <canvas id="mapCanvas"></canvas>
+  <button type="button" id="mapExpand" aria-label="Agrandir la carte"></button>
+  <div id="mapTools">
+    <button type="button" id="mapIn" aria-label="Zoomer"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button>
+    <button type="button" id="mapOut" aria-label="Dézoomer"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button>
+    <button type="button" id="mapHere" aria-label="Revenir à ma position"><svg class="ico" aria-hidden="true"><use href="#i-pin"/></svg></button>
+  </div>
+  <div id="mapCredit"><a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a></div>
+</section>
 <div id="hud"><strong id="hudPlace"></strong><span id="hudView"></span></div>
 <div id="attribution"></div>
 
@@ -275,17 +284,6 @@
   <button type="button" id="downBtn" aria-label="Descendre (maintenir)"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg></button>
 </div>
 <button type="button" id="showUi" aria-label="Afficher l’interface" hidden><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg></button>
-
-<div id="worldMapOverlay" class="overlay" hidden>
-  <div class="overlay-head"><span>Touchez la carte pour vous y rendre</span><button type="button" id="worldMapClose" aria-label="Fermer"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button></div>
-  <div id="worldMap"></div>
-</div>
-
-<div id="mapOverlay" class="overlay" hidden>
-  <div class="overlay-head"><span>Glissez pour explorer, touchez pour vous y rendre</span><button type="button" id="mapOverlayClose" aria-label="Fermer"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button></div>
-  <div id="mapOverlayBody"><canvas id="minimapBig" width="1400" height="1400"></canvas></div>
-  <div id="mapOverlayLegend"></div>
-</div>
 
 <script type="importmap">
 {

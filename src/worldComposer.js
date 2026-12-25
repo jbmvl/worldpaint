@@ -80,6 +80,7 @@ import { farGapRules } from './terrain/farCover.js';
 import { Fireworks } from './layers/fireworks.js';
 import { MonumentLayer } from './layers/monumentLayer.js';
 import { monumentFootprints, monumentsWithin } from './core/monuments.js';
+import { surveyedNear } from './core/surveyedLandmarks.js';
 import { VolcanoFire } from './layers/volcanoFire.js';
 import { RoadNetwork, createRoadMaterials } from './layers/roadNetwork.js';
 import { ROAD_RADIUS_M } from './layers/roadStyle.js';
@@ -87,7 +88,7 @@ import { RailwayLayer } from './layers/railwayLayer.js';
 import { BridgeLayer } from './layers/bridgeLayer.js';
 import { deckCeilingAt } from './layers/roadWorks.js';
 import { CombinedIndex } from './layers/roadGraph.js';
-import { BuildingLayer } from './layers/buildingLayer.js';
+import { BUILDING_RADIUS_M, BuildingLayer } from './layers/buildingLayer.js';
 import { infillAllowed } from './layers/buildingInfill.js';
 import { GardenLayer } from './layers/gardenLayer.js';
 import { StreetLayer } from './layers/streetLayer.js';
@@ -668,6 +669,8 @@ export class WorldComposer {
     // dit si le rapace remplace le corvidé.
     this.life.setRelief(this.landscape?.relief ?? null);
     const wanted = this._wantedTiles(lng, lat);
+    // Lu pendant que les tuiles arrivent ; le bâti l'attend.
+    const surveyed = surveyedNear(lng, lat, BUILDING_RADIUS_M);
     // Tuiles des couches d'objets : celles qui touchent leur rayon (`detail.radius`).
     // La carte du sol et les cotes d'eau gardent toute la bulle.
     const near = this._tilesWithin(wanted, lng, lat, this.bubble.sowingReachMeters);
@@ -854,7 +857,7 @@ export class WorldComposer {
         blocked: (x, z) => { const surface = this.groundClass.surfaceAt(x, z); return surface === 'water' || surface === 'wetland'; },
       } : null;
       if (!await rebuild(this.buildings, 'batiments', this.vectorTiles, near, here, {
-        roadIndex: this.roads.index, builtUp, places, infill,
+        roadIndex: this.roads.index, builtUp, places, infill, surveyed: await surveyed,
         // La famille des baies lit la matière sous le bâtiment : `pavement` en ville, `bare` en zone d'activité.
         surfaceAt: (x, z) => this.groundClass.surfaceAt(x, z),
       })) return false;
@@ -902,6 +905,7 @@ export class WorldComposer {
           // Maisons du bâti déjà posé — voir `furniture/domesticFauna.js`.
           houses: this.buildings.houses,
           garlandFacades: this.buildings.garlandFacades,
+          surveyed: this.buildings.surveyedSites,
         }
       )) return false;
 

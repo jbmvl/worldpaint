@@ -32,6 +32,9 @@ son état.
 | `towerGeometry.js` | proportions et couronnements d'un clocher ou d'un minaret, partagés de même |
 | `panelGeometry.js` | les pans d'un mur versés dans un accumulateur : vertical, en bande, quelconque |
 | `cityBlock.js` | l'immeuble de grande ville, pour une palette qui porte un `block` : ce que regarde chaque pan (rue, cour, mitoyen), comble à la Mansart sur l'empreinte réelle, corniche, balcons filants ; `buildingLayer` l'appelle |
+| `surveyedBuilding.js` | les grands édifices bâtis sur les volumes qu'OpenStreetMap leur relève (`core/landmarks/`, chargés par `core/surveyedLandmarks.js`) : plan pur gardé en mémoire, pose sur le terrain ; `buildingLayer` l'appelle et publie `surveyedSites` |
+| `publicFacade.js` | pilastres, corniche, fronton et horloge d'un édifice public, pour une personnalité qui porte un `order` |
+| `buildingColour.js` | la couleur de façade portée par les tuiles, mêlée à la palette |
 | `monumentLayer.js` | les monuments qui ont leur propre modèle (`core/monuments.js`, `models/`) ; le bâti, le mobilier et les points nommés laissent leur carré libre |
 | `footprintOverlap.js` | les emprises au sol qui se chevauchent, réglées avant `buildingLayer` : enveloppe creusée par sa partie, la plus basse qui cède, mur mitoyen épargné ; différence de polygones simples (Greiner–Hormann) |
 | `ruinGeometry.js` | les ruines antiques sur leur emprise, ou sur un gabarit dans leur enclos historique (centré sur le point, sans enclos) quand elles n'en ont pas : temple, théâtre, amphithéâtre ou murs arasés, choisis par le nom puis la forme |
@@ -51,7 +54,7 @@ son état.
 | `faunaLayer.js`, `faunaMotion.js`, `faunaCrossing.js`, `lifeLayer.js` (+ `batFlight.js`, `fireflies.js`, `starlings.js`, `swallows.js`), `tractorLayer.js`, `trainLayer.js` | ce qui bouge |
 | `lighthouseLight.js` | le feu d'un phare : halo et faisceaux tournants, alimentés et avancés par `furnitureLayer` |
 | `obstacleLights.js` | les balises rouges nocturnes des antennes et éoliennes : flash commun, halos occultés par le relief, alimentés et avancés par `furnitureLayer` |
-| `chimneySmoke.js` | la fumée d'une cheminée de toit sur trois : bouffées douces face caméra en une passe, montée et dérive au vent dans le shader, alimentées et avancées par `buildingLayer` |
+| `chimneySmoke.js` | la fumée d'une cheminée de toit sur trois, l'hiver seulement (`share` du thème) : bouffées douces face caméra en une passe, montée et dérive au vent dans le shader, alimentées et avancées par `buildingLayer` |
 | `fireworks.js` | les feux d'artifice lancés par l'application (`World.launchFireworks`) : un programme tiré d'une graine, un maillage instancé par tir, tout le mouvement dans le shader |
 | `cemeteryGhosts.js` | les fantômes nocturnes des cimetières hantés : quads face caméra dessinés dans le shader, flottement sans réécriture de matrice, alimentés et avancés par `furnitureLayer` |
 | `waterSteps.js` | le barrage des retenues (`terrain/waterLips.js`) : un maillage fusionné au matériau du mobilier |

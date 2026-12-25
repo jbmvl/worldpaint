@@ -51,6 +51,7 @@ import { bindRenderOptions, toneMapping, worldOptions } from './renderOptions.js
 import { bindEvents } from './events.js';
 import { createRide } from './ride.js';
 import { createAround } from './around.js';
+import { createMap } from './map.js';
 const performanceProbe = new PerformanceProbe();
 
 // --- Réglages ---------------------------------------------------------------
@@ -72,8 +73,6 @@ const CLICK_MAX_MS = 350;
 const CLICK_MAX_DRAG_PX = 6;
 const LABEL_INTERVAL_MS = 160;
 const RECENTER_INTERVAL_MS = 400;
-const MINIMAP_RANGE_M = 220; // rayon affiché autour de la caméra
-const MINIMAP_FOV_RAD = Math.PI / 2.2; // largeur du cône de vision, purement indicatif
 
 // --- DOM ---------------------------------------------------------------------
 
@@ -95,8 +94,6 @@ const showLabelsCheckbox = document.getElementById('showLabels');
 const showCorridorCheckbox = document.getElementById('showCorridor');
 const showRoadGraphCheckbox = document.getElementById('showRoadGraph');
 const showTerrainMeshCheckbox = document.getElementById('showTerrainMesh');
-const minimapCanvas = document.getElementById('minimap');
-const minimapCtx = minimapCanvas.getContext('2d');
 const realTimeCheckbox = document.getElementById('realTime');
 const hourInput = document.getElementById('hour');
 const hourVal = document.getElementById('hourVal');
@@ -113,11 +110,6 @@ const regionSelect = document.getElementById('region');
 const seasonSelect = document.getElementById('season');
 const regionHint = document.getElementById('regionHint');
 const streetViewBtn = document.getElementById('streetViewBtn');
-const mapOverlay = document.getElementById('mapOverlay');
-const mapOverlayClose = document.getElementById('mapOverlayClose');
-const mapOverlayLegend = document.getElementById('mapOverlayLegend');
-const bigMinimapCanvas = document.getElementById('minimapBig');
-const bigMinimapCtx = bigMinimapCanvas.getContext('2d');
 const showcaseToggle = document.getElementById('showcaseToggle');
 const showcaseFieldSelect = document.getElementById('showcaseField');
 const showcaseWordSelect = document.getElementById('showcaseWord');
@@ -1194,183 +1186,6 @@ showTerrainMeshCheckbox.addEventListener('change', () => {
   else updateTerrainMesh();
 });
 
-// --- Mini-carte façon Street View -----------------------------------------------
-// Toujours centrée sur la caméra, nord en haut : le repère local a x = est,
-// z = sud (`tileMath.makeLocalFrame`), donc un déplacement (x, z) se reporte
-// tel quel en (dx, dy) sur le canevas, sans rotation à calculer. Le réseau
-// routier vient de `world.composer.roads.roadSegments`, la même donnée que la
-// nappe d'emprise ci-dessus — pas de deuxième source à charger. Le clic
-// téléporte via `teleportTo`, identique au clic sur la scène 3D.
-
-const MINIMAP_PX = minimapCanvas.width; // résolution interne du canevas (net sur écran retina)
-const MINIMAP_SCALE = (MINIMAP_PX / 2) / MINIMAP_RANGE_M; // pixels par mètre
-const minimapForward = new THREE.Vector3();
-
-/**
- * Dessine le radar (routes + cône de regard) sur un canevas donné, centré sur
- * un point (`centerX`, `centerZ`) quelconque — la mini-carte ronde le prend
- * toujours égal à `camera.position`, la carte plein écran peut le décaler
- * (voir `bigPanX`/`bigPanZ` ci-dessous). `dotRadius`/`coneRadius` sont donnés
- * en pixels canevas plutôt que déduits de `px` pour ne pas changer, même d'un
- * pixel, l'aspect de la mini-carte ronde existante.
- */
-function drawMinimapPanel(ctx, px, scale, centerX, centerZ, opts = {}) {
-  const {
-    emojis = false,
-    emojiSize = px * 0.032,
-    dotRadius = 6,
-    coneRadius = px * 0.34,
-    roadWidth = 2,
-  } = opts;
-
-  ctx.clearRect(0, 0, px, px);
-  if (!world) return;
-
-  ctx.fillStyle = 'rgba(20, 24, 32, 0.92)';
-  ctx.fillRect(0, 0, px, px);
-
-  const toPx = (x, z) => ({
-    px: px / 2 + (x - centerX) * scale,
-    py: px / 2 + (z - centerZ) * scale,
-  });
-
-  const segments = world.composer.roads?.roadSegments || [];
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-  ctx.lineWidth = roadWidth;
-  ctx.lineJoin = 'round';
-  for (const segment of segments) {
-    const { path } = segment;
-    if (!path || path.length < 2) continue;
-    ctx.beginPath();
-    for (let r = 0; r < path.length; r++) {
-      const { px: sx, py: sy } = toPx(path[r].x, path[r].z);
-      if (r === 0) ctx.moveTo(sx, sy);
-      else ctx.lineTo(sx, sy);
-    }
-    ctx.stroke();
-  }
-
-  // Un émoji par repère, tiré de trois sources : les bâtiments à personnalité
-  // (`BuildingLayer.personalities`, la même que les étiquettes), le mobilier
-  // remarquable (`FurnitureLayer.instanced`) et les bêtes
-  // (`FaunaLayer.meshes`) — dans les trois cas, les matrices déjà écrites
-  // pour le rendu. De quoi reconnaître une boulangerie, un château d'eau ou
-  // un pré occupé sans avoir à s'en approcher en 3D.
-  if (emojis) {
-    const range = px / 2 / scale; // demi-côté du canevas, en mètres
-    const range2 = range * range;
-    ctx.font = `${Math.round(emojiSize)}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
-    // Un émoji par case : dans un bourg, une dizaine de commerces tombent sur
-    // le même pâté de maisons et se recouvriraient en bouillie illisible. Ce
-    // qui passe en premier gagne la case, d'où l'ordre ci-dessous — un
-    // bâtiment repéré vaut mieux qu'un abribus.
-    const taken = new Set();
-    const cell = Math.max(emojiSize * 1.1, 1);
-    const place = (x, z, emoji) => {
-      const dx = x - centerX;
-      const dz = z - centerZ;
-      if (dx * dx + dz * dz > range2) return;
-      const { px: sx, py: sy } = toPx(x, z);
-      const key = `${Math.round(sx / cell)},${Math.round(sy / cell)}`;
-      if (taken.has(key)) return;
-      taken.add(key);
-      ctx.fillText(emoji, sx, sy);
-    };
-
-    for (const building of world.composer?.buildings?.personalities || []) {
-      const emoji = BUILDING_EMOJI[building.kind];
-      if (emoji) place(building.x, building.z, emoji);
-    }
-
-    // Les positions se lisent directement dans les matrices d'instance : les
-    // douzième et quatorzième réels de chaque matrice 4×4 en colonnes sont sa
-    // translation en x et en z. Pas de seconde liste à tenir d'accord avec ce
-    // qui est réellement posé.
-    const instanced = world.composer?.furniture?.instanced;
-    for (const [kind, mesh] of instanced || []) {
-      const emoji = FURNITURE_EMOJI[kind];
-      if (!emoji || !mesh?.count) continue;
-      const matrices = mesh.instanceMatrix.array;
-      for (let i = 0; i < mesh.count; i++) {
-        place(matrices[i * 16 + 12], matrices[i * 16 + 14], emoji);
-      }
-    }
-
-    // Les bêtes en dernier, et l'ordre est le fond de l'affaire : elles se
-    // comptent par centaines dans la bulle là où un château d'eau s'y compte
-    // sur les doigts. Passées avant, elles rafleraient les cases des repères
-    // qui servent réellement à s'orienter.
-    //
-    // Elles ne noient pas la carte pour autant, parce que le filtre par case
-    // les regroupe : un troupeau tient dans quelques mètres, une case en fait
-    // trente-six sur le radar rond et soixante sur la grande carte — un pré
-    // occupé donne donc **un** émoji, pas douze. C'est même la bonne lecture :
-    // ce qu'on veut savoir d'un pré, c'est qu'il y a des vaches dedans.
-    //
-    // Leurs matrices sont réécrites à chaque image (`faunaLayer.advance`) :
-    // les émojis se déplacent donc réellement sur la carte, contrairement à
-    // tout le reste.
-    for (const [kind, mesh] of world.composer?.fauna?.meshes || []) {
-      if (!mesh?.count) continue;
-      const emoji = FAUNA_EMOJI[kind] || FAUNA_FALLBACK_EMOJI;
-      const matrices = mesh.instanceMatrix.array;
-      for (let i = 0; i < mesh.count; i++) {
-        place(matrices[i * 16 + 12], matrices[i * 16 + 14], emoji);
-      }
-    }
-  }
-
-  // Cône de vision : direction du regard aplatie au sol, sans conversion
-  // d'angle — (dir.x, dir.z) est déjà l'angle canevas puisque les deux
-  // repères partagent la même orientation (voir l'en-tête de section).
-  camera.getWorldDirection(minimapForward);
-  minimapForward.y = 0;
-  if (minimapForward.lengthSq() < 1e-8) minimapForward.set(0, 0, -1);
-  else minimapForward.normalize();
-  const heading = Math.atan2(minimapForward.z, minimapForward.x);
-  const cam = toPx(camera.position.x, camera.position.z);
-  ctx.beginPath();
-  ctx.moveTo(cam.px, cam.py);
-  ctx.arc(cam.px, cam.py, coneRadius, heading - MINIMAP_FOV_RAD / 2, heading + MINIMAP_FOV_RAD / 2);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(111, 168, 240, 0.32)';
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.arc(cam.px, cam.py, dotRadius, 0, Math.PI * 2);
-  ctx.fillStyle = '#6fa8f0';
-  ctx.fill();
-  ctx.strokeStyle = '#fff';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-}
-
-function updateMinimap() {
-  // Le radar rond porte les mêmes repères que la carte plein écran : c'est ce
-  // qu'on regarde en marchant, et un château d'eau à cent mètres est
-  // exactement l'information qui décide où aller. Les émojis y sont
-  // proportionnellement plus gros — le canevas fait 320 pixels internes pour
-  // 160 à l'écran, un émoji réglé comme sur la grande carte y serait un point.
-  drawMinimapPanel(minimapCtx, MINIMAP_PX, MINIMAP_SCALE, camera.position.x, camera.position.z, {
-    emojis: true,
-    emojiSize: MINIMAP_PX * 0.075,
-  });
-}
-
-// Le clic sur la mini-carte ronde ne téléporte plus directement : il ouvre la
-// carte plein écran (voir plus bas), seule capable d'afficher assez de champ
-// et de détail pour viser un endroit précis.
-minimapCanvas.addEventListener('click', () => openMapOverlay());
-minimapCanvas.addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter' && e.key !== ' ') return;
-  e.preventDefault();
-  openMapOverlay();
-});
-document.getElementById('localMapBtn').addEventListener('click', () => openMapOverlay());
-
 // --- Recherche d'un lieu (géocodage OpenStreetMap / Nominatim) ---------------
 // Nominatim est un service public à usage raisonnable : une requête par
 // validation, pas d'appel en continu. Une application qui déploie cette démo
@@ -1509,257 +1324,17 @@ searchForm.addEventListener('submit', (e) => {
   goToSearch();
 });
 
-// --- Carte du monde ------------------------------------------------------------
-// Pour choisir un lieu loin de la bulle : Leaflet et les tuiles raster
-// d'OpenStreetMap, chargés à la première ouverture seulement. Le clic y monte
-// la scène au point visé, comme une recherche.
+// --- Carte ----------------------------------------------------------------------
 
-const worldMapOverlay = document.getElementById('worldMapOverlay');
-let worldMap = null;
-let worldMapMarker = null;
-
-async function openWorldMap() {
-  if (!world?.frame) return;
-  worldMapOverlay.hidden = false;
-  const { lng, lat } = world.frame.toLngLat(camera.position.x, camera.position.z);
-  if (!worldMap) {
-    const L = await import('https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet-src.esm.js');
-    worldMap = L.map('worldMap', { worldCopyJump: true }).setView([lat, lng], 9);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    }).addTo(worldMap);
-    worldMapMarker = L.circleMarker([lat, lng], { radius: 7, color: '#fff', weight: 2, fillColor: getComputedStyle(document.documentElement).getPropertyValue('--pine').trim(), fillOpacity: 1 }).addTo(worldMap);
-    worldMap.on('click', (e) => {
-      const { lat: la, lng: ln } = e.latlng.wrap();
-      closeWorldMap();
-      goTo(ln, la, `${la.toFixed(4)}, ${ln.toFixed(4)}`);
-    });
-  } else {
-    worldMapMarker.setLatLng([lat, lng]);
-    worldMap.setView([lat, lng], worldMap.getZoom());
-  }
-  worldMap.invalidateSize();
-}
-
-function closeWorldMap() {
-  worldMapOverlay.hidden = true;
-}
-
-document.getElementById('worldMapBtn').addEventListener('click', openWorldMap);
-document.getElementById('worldMapClose').addEventListener('click', closeWorldMap);
-window.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape') return;
-  if (!worldMapOverlay.hidden) closeWorldMap();
-  if (!mapOverlay.hidden) closeMapOverlay();
+const map = createMap({
+  getWorld: () => world,
+  getVector: () => vectorSource,
+  camera,
+  onPick: ({ x, z, lng, lat }) => {
+    if (!teleportTo(x, z)) goTo(lng, lat, `${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+  },
 });
-
-// --- Carte plein écran ---------------------------------------------------------
-// Le radar rond suffit pour se repérer en marchant, pas pour viser un endroit
-// précis à distance : ouverte en grand, la carte peut se glisser librement
-// (un centre de rendu décalé, `bigPanX`/`bigPanZ`, indépendant de la caméra)
-// et montre un émoji par bâtiment repéré. Le clic y téléporte, comme le clic
-// simple sur la scène 3D ou l'ancien clic sur le radar rond.
-
-const BIG_MINIMAP_PX = bigMinimapCanvas.width;
-const BIG_MINIMAP_RANGE_M = 900; // rayon affiché : bien plus large que le radar rond
-const BIG_MINIMAP_SCALE = (BIG_MINIMAP_PX / 2) / BIG_MINIMAP_RANGE_M;
-
-/** Un émoji par personnalité de bâtiment (`LABEL_BUILDING_PERSONALITY`, mêmes clés). */
-const BUILDING_EMOJI = {
-  church: '⛪',
-  mosque: '🕌',
-  hospital: '🏥',
-  bakery: '🥖',
-  retail: '🏬',
-  shop: '🏪',
-};
-
-/*
- * Un émoji par pièce de mobilier **remarquable**, par clé de
- * `FURNITURE_PROFILES` (les mêmes que `LABEL_FURNITURE`).
- *
- * Le critère est la rareté, pas l'importance : une carte sert à s'orienter, et
- * on s'oriente sur ce qui ne se répète pas. Un lampadaire, un piquet, un
- * panneau, un arbre ou un cep se comptent par centaines dans la bulle — les
- * marquer noierait la carte et n'apprendrait rien. Un château d'eau, un
- * moulin, une grande roue s'y comptent sur les doigts d'une main, et c'est
- * précisément ce qu'on cherche des yeux.
- *
- * Une clé absente ne se dessine pas, ce qui est le cas de l'écrasante
- * majorité du catalogue.
- */
-const FURNITURE_EMOJI = {
-  castle: '🏰',
-  tower: '🗼',
-  monument: '🗿',
-  lighthouse: '🔦',
-  windmill: '🌬️',
-  watermill: '💧',
-  waterTower: '🚰',
-  windTurbine: '💨',
-  radioMast: '📡',
-  factoryChimney: '🏭',
-  ferrisWheel: '🎡',
-  stadium: '🏟️',
-  silo: '🛢️',
-  barn: '🚜',
-  greenhouse: '🌱',
-  fountain: '⛲',
-  lavoir: '🧺',
-  cemeteryGate: '🪦',
-  busShelter: '🚏',
-};
-
-/*
- * Un émoji par espèce, par clé de `FAUNA_SPECIES` (les mêmes que
- * `LABEL_FAUNA`).
- *
- * Elles échappent au critère de rareté qui gouverne le mobilier, pour deux
- * raisons distinctes. Le bétail est nombreux mais **groupé** : le filtre par
- * case le réduit à un émoji par pré, ce qui est exactement l'information
- * qu'on veut d'un pré. Le gibier et les carnassiers, eux, sont rares par
- * construction — un massif sur sept abrite un renard ou un loup — et rentrent
- * donc dans le critère d'origine sans le moindre aménagement : un 🐺 sur la
- * carte est très précisément ce qu'on cherche des yeux.
- *
- * Trois cervidés pour un seul émoji : le jeu n'en a pas pour la biche ni pour
- * le renne, et inventer une approximation (un 🐴 pour un renne) tromperait
- * plus qu'un 🦌 honnêtement générique.
- */
-const FAUNA_EMOJI = {
-  cow: '🐄',
-  sheep: '🐑',
-  goat: '🐐',
-  horse: '🐎',
-  donkey: '🫏',
-  chicken: '🐔',
-  deer: '🦌',
-  doe: '🦌',
-  reindeer: '🦌',
-  boar: '🐗',
-  fox: '🦊',
-  wolf: '🐺',
-  bear: '🐻',
-};
-
-/**
- * Ce qui marque une bête dont l'espèce n'a pas encore son émoji. Une patte
- * plutôt que rien : le catalogue du vivant grossira, et une espèce ajoutée
- * sans passer par la table ci-dessus doit se voir sur la carte, pas en
- * disparaître en silence.
- */
-const FAUNA_FALLBACK_EMOJI = '🐾';
-
-// La légende annonce les trois familles : sans elle, un 🚰 au milieu d'un
-// champ se lit comme une faute plutôt que comme un château d'eau. Dédoublonnée
-// — les trois cervidés partagent un émoji, et l'annoncer trois fois donnerait
-// à croire qu'il veut dire trois choses.
-mapOverlayLegend.textContent = [
-  ...new Set([
-    ...Object.values(BUILDING_EMOJI),
-    ...Object.values(FURNITURE_EMOJI),
-    ...Object.values(FAUNA_EMOJI),
-    FAUNA_FALLBACK_EMOJI,
-  ]),
-].join(' ');
-
-let bigPanX = 0;
-let bigPanZ = 0;
-let bigPointerId = null;
-let bigDragged = false;
-let bigDownX = 0;
-let bigDownY = 0;
-let bigDownAt = 0;
-let bigDownPanX = 0;
-let bigDownPanZ = 0;
-
-function bigCenter() {
-  return { cx: camera.position.x + bigPanX, cz: camera.position.z + bigPanZ };
-}
-
-function updateBigMinimap() {
-  const { cx, cz } = bigCenter();
-  drawMinimapPanel(bigMinimapCtx, BIG_MINIMAP_PX, BIG_MINIMAP_SCALE, cx, cz, {
-    emojis: true,
-    dotRadius: BIG_MINIMAP_PX * 0.012,
-    coneRadius: BIG_MINIMAP_PX * 0.34,
-    roadWidth: 4,
-  });
-}
-
-function openMapOverlay() {
-  if (!world) return;
-  bigPanX = 0;
-  bigPanZ = 0; // recentré sur la caméra à chaque ouverture
-  mapOverlay.hidden = false;
-  mapOverlayClose.focus();
-  updateBigMinimap();
-}
-
-function closeMapOverlay() {
-  mapOverlay.hidden = true;
-}
-
-mapOverlayClose.addEventListener('click', closeMapOverlay);
-mapOverlay.addEventListener('click', (e) => {
-  if (e.target === mapOverlay || e.target.id === 'mapOverlayBody') closeMapOverlay(); // clic hors carte : referme
-});
-
-bigMinimapCanvas.addEventListener('pointerdown', (e) => {
-  if (bigPointerId !== null) return;
-  bigPointerId = e.pointerId;
-  bigDragged = false;
-  bigDownX = e.clientX;
-  bigDownY = e.clientY;
-  bigDownAt = performance.now();
-  bigDownPanX = bigPanX;
-  bigDownPanZ = bigPanZ;
-  bigMinimapCanvas.setPointerCapture(e.pointerId);
-});
-
-bigMinimapCanvas.addEventListener('pointermove', (e) => {
-  if (e.pointerId !== bigPointerId) return;
-  const dx = e.clientX - bigDownX;
-  const dy = e.clientY - bigDownY;
-  if (!bigDragged && Math.hypot(dx, dy) > CLICK_MAX_DRAG_PX) {
-    bigDragged = true;
-    bigMinimapCanvas.classList.add('dragging');
-  }
-  if (bigDragged) {
-    // Le canevas est affiché plus petit que sa résolution interne (`max-width:
-    // 100%`) : il faut le ratio résolution/affichage pour convertir un
-    // déplacement écran en mètres, sinon glisser va deux fois trop vite ou
-    // deux fois trop lentement selon l'écran.
-    const rect = bigMinimapCanvas.getBoundingClientRect();
-    const pxPerScreenPx = BIG_MINIMAP_PX / rect.width;
-    bigPanX = bigDownPanX - (dx * pxPerScreenPx) / BIG_MINIMAP_SCALE;
-    bigPanZ = bigDownPanZ - (dy * pxPerScreenPx) / BIG_MINIMAP_SCALE;
-  }
-});
-
-bigMinimapCanvas.addEventListener('pointercancel', () => {
-  bigPointerId = null;
-  bigMinimapCanvas.classList.remove('dragging');
-});
-
-bigMinimapCanvas.addEventListener('pointerup', (e) => {
-  if (e.pointerId !== bigPointerId) return;
-  bigMinimapCanvas.releasePointerCapture(e.pointerId);
-  bigPointerId = null;
-  bigMinimapCanvas.classList.remove('dragging');
-  const wasClick = !bigDragged && performance.now() - bigDownAt < CLICK_MAX_MS;
-  if (wasClick) {
-    const rect = bigMinimapCanvas.getBoundingClientRect();
-    const px = (e.clientX - rect.left) * (BIG_MINIMAP_PX / rect.width);
-    const py = (e.clientY - rect.top) * (BIG_MINIMAP_PX / rect.height);
-    const { cx, cz } = bigCenter();
-    const x = cx + (px - BIG_MINIMAP_PX / 2) / BIG_MINIMAP_SCALE;
-    const z = cz + (py - BIG_MINIMAP_PX / 2) / BIG_MINIMAP_SCALE;
-    teleportTo(x, z);
-    closeMapOverlay();
-  }
-});
+document.getElementById('mapBtn').addEventListener('click', map.open);
 
 // --- Copier, et Google Street View ---------------------------------------------------------
 // Ouvre la vue Street View de Google Maps sur la position courante de la
@@ -2459,8 +2034,7 @@ function loop(timestamp) {
     updateCorridor();
     updateRoadGraph();
     updateTerrainMesh();
-    updateMinimap();
-    if (!mapOverlay.hidden) updateBigMinimap();
+    map.draw();
     updateReadouts();
     if (realTimeCheckbox.checked || Number(timelapseSelect.value)) {
       if (realTimeCheckbox.checked) {

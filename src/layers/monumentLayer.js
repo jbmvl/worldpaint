@@ -14,8 +14,11 @@
 import { defaultTheme } from '../themes/default.js';
 import { MONUMENTS, monumentsWithin } from '../core/monuments.js';
 import { buildEiffelTower } from '../models/eiffelTower.js';
+import { buildAmphitheatre, buildColumnGate, buildTriumphalArch } from '../models/stoneMonuments.js';
 
-const BUILDERS = { eiffelTower: buildEiffelTower };
+const BUILDERS = {
+  amphitheatre: buildAmphitheatre, columnGate: buildColumnGate, eiffelTower: buildEiffelTower, triumphalArch: buildTriumphalArch,
+};
 
 export class MonumentLayer {
   constructor({ THREE, scene, theme = defaultTheme, monuments = MONUMENTS }) {

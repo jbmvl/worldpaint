@@ -223,7 +223,7 @@ kbd {
 }
 
 /* --- Sur le paysage ------------------------------------------------------ */
-#minimap {
+#map:not(.open) {
   position: fixed; z-index: 9; width: 168px; height: 168px;
   right: calc(var(--gap) + var(--safe-r)); bottom: calc(30px + var(--safe-b));
   border: 4px solid var(--paper); border-radius: 12px; box-shadow: var(--shadow); cursor: pointer;
@@ -268,7 +268,7 @@ kbd {
 }
 .touch #stick { display: block; }
 .touch #lift { display: flex; }
-.bare :is(#topbar, #dock, #sheet, #minimap, #hud, #crosshair) { display: none !important; }
+.bare :is(#topbar, #dock, #sheet, #map, #hud, #crosshair) { display: none !important; }
 
 /* Étiquettes créées par main.js. */
 #labels { position: fixed; inset: 0; z-index: 5; overflow: hidden; pointer-events: none; }
@@ -286,18 +286,28 @@ kbd {
 .label-hover { z-index: 1; font-size: 13px; border-color: var(--blaze); }
 .label-hover::after { background: var(--blaze); }
 
-/* --- Cartes plein écran -------------------------------------------------- */
-.overlay {
+/* --- La carte agrandie --------------------------------------------------- */
+#map.open {
   position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; background: var(--paper);
   padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
 }
-.overlay-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 18px; }
-.overlay-head button { width: 44px; height: 44px; padding: 0; flex: none; }
-#worldMap { flex: 1; min-height: 0; }
-#mapOverlayBody { flex: 1; min-height: 0; display: grid; place-items: center; container-type: size; }
-#minimapBig { width: min(100cqw, 100cqh); height: min(100cqw, 100cqh); cursor: grab; touch-action: none; }
-#minimapBig.dragging { cursor: grabbing; }
-#mapOverlayLegend { padding: 8px 18px; font-size: 13px; color: var(--ink-2); max-height: 64px; overflow-y: auto; }
+#mapCanvas { display: block; width: 100%; height: 100%; }
+#map.open #mapCanvas { flex: 1; min-height: 0; cursor: grab; touch-action: none; }
+#map.open #mapCanvas:active { cursor: grabbing; }
+#mapExpand { position: absolute; inset: 0; min-height: 0; border: 0; border-radius: 8px; background: none; }
+#mapHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 18px; }
+#mapHead button, #mapTools button { width: 44px; height: 44px; padding: 0; flex: none; }
+#mapTools {
+  position: absolute; z-index: 1; display: flex; flex-direction: column; gap: 8px;
+  right: calc(var(--gap) + var(--safe-r)); bottom: calc(34px + var(--safe-b));
+}
+#mapTools button { box-shadow: var(--shadow); }
+#mapCredit {
+  position: absolute; right: var(--safe-r); bottom: var(--safe-b); padding: 2px 8px;
+  background: var(--paper); color: var(--ink); font-size: 12px;
+}
+#mapCredit a { color: inherit; }
+#map:not(.open) :is(#mapHead, #mapTools, #mapCredit), #map.open #mapExpand { display: none; }
 
 /* --- Téléphone debout ---------------------------------------------------- */
 @media (max-width: 767px) and (orientation: portrait) {
@@ -323,7 +333,7 @@ kbd {
     content: ''; position: absolute; top: 8px; left: 50%; width: 44px; height: 5px; margin-left: -22px;
     border-radius: 3px; background: var(--line);
   }
-  #minimap {
+  #map:not(.open) {
     width: 92px; height: 92px; border-width: 3px; bottom: auto;
     top: calc(var(--gap) + 56px + var(--safe-t));
   }
@@ -334,6 +344,7 @@ kbd {
   body:has(#status:not(:empty)) #hud { display: none; }
   #status { max-width: calc(100% - 104px); }
   #attribution { bottom: calc(var(--tabbar) + 4px + var(--safe-b)); left: var(--gap); right: var(--gap); text-align: center; font-size: 10px; }
+  #stick, #lift { bottom: calc(var(--tabbar) + 42px + var(--safe-b)); }
   .bare #attribution { bottom: calc(6px + var(--safe-b)); }
   .sheet-open :is(#stick, #lift, #attribution, #crosshair) { display: none; }
 }
@@ -345,7 +356,7 @@ kbd {
   #dock button { min-height: 0; flex: 1 1 0; gap: 0; }
   #dock button span { font-size: 10px; line-height: 1.1; }
   #dock .ico { width: 18px; height: 18px; }
-  #minimap { width: 92px; height: 92px; border-width: 3px; bottom: auto; top: calc(var(--gap) + var(--safe-t)); }
+  #map:not(.open) { width: 92px; height: 92px; border-width: 3px; bottom: auto; top: calc(var(--gap) + var(--safe-t)); }
   #hud { top: calc(var(--gap) + var(--safe-t)); right: calc(112px + var(--safe-r)); bottom: auto; }
   #hudPlace { font-size: 15px; }
   #stick { left: calc(var(--rail) + 20px + var(--safe-l)); width: 112px; height: 112px; }
