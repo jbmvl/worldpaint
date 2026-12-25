@@ -1037,6 +1037,10 @@ export class JunctionAreas {
 
   /** Les surfaces d'un jeu de plages : bandes, arrondis et joints réunis par groupe. */
   *_surfacesSteps(spans, fillets, joints, order, { grid, file, eachNear, unions, tags }) {
+    const tag = (item) => {
+      if (!tags.has(item)) tags.set(item, tags.size);
+      return tags.get(item);
+    };
     // Une bande par plage, coupée à chaque nœud qu'elle traverse : au nœud,
     // chaque morceau s'arrête sur la section de son bras (`nodeCap`).
     const strips = [];
@@ -1044,6 +1048,13 @@ export class JunctionAreas {
       yield;
       const { segment, arms } = span;
       if (!(span.to - span.from > 1e-6)) continue;
+      // Une plage qui n'a pas bougé depuis la passe précédente garde ses bandes.
+      const cut = span.cut;
+      if (cut && cut.from === span.from && cut.to === span.to && cut.arms === arms.length) {
+        for (const piece of cut.strips) { piece.span = span; strips.push(piece); }
+        continue;
+      }
+      span.cut = { from: span.from, to: span.to, arms: arms.length, strips: [] };
       const capOf = (d, sign) => {
         const arm = arms.find((a) => a.sign === sign && Math.abs(a.at - d) < 1e-6);
         return arm ? nodeCap(arm) : capAt(segment, d);
@@ -1056,16 +1067,17 @@ export class JunctionAreas {
         const head = k === 1 && span.head ? span.head : capOf(ends[k - 1], 1);
         const tail = k === ends.length - 1 && span.tail ? span.tail : capOf(ends[k], -1);
         const ring = strip(segment, head, tail);
-        strips.push({
+        const piece = {
           segment,
           span,
-          from: ends[k - 1],
-          to: ends[k],
+          key: `${tag(segment)}:${ends[k - 1]}:${ends[k]}`,
           ring,
           box: boxOf(ring),
           level: arms[0].level,
           junctions: new Set(arms.map((arm) => arm.junction)),
-        });
+        };
+        span.cut.strips.push(piece);
+        strips.push(piece);
       }
     }
 
@@ -1103,10 +1115,6 @@ export class JunctionAreas {
       clusters.get(r).push(piece);
     });
 
-    const tag = (item) => {
-      if (!tags.has(item)) tags.set(item, tags.size);
-      return tags.get(item);
-    };
     const surfaces = [];
     for (const group of [...clusters.values()].sort((a, b) => a[0].rank - b[0].rank)) {
       yield;
@@ -1118,7 +1126,7 @@ export class JunctionAreas {
       });
       // Un groupe dont aucune bouche n'a bougé depuis la passe précédente rend
       // la même union : elle n'est pas refaite.
-      const key = group.map((piece) => (piece.segment ? `${tag(piece.segment)}:${piece.from}:${piece.to}` : tag(piece))).join('|');
+      const key = group.map((piece) => piece.key ?? tag(piece)).join('|');
       let outers = unions.get(key);
       if (!outers) {
         // Une union qui n'aboutit pas retombe sur les seules bandes : mieux

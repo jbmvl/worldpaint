@@ -1576,7 +1576,10 @@ export function* collectRoadSegmentsSteps(
   yield;
   const crossings = resolveTransportCrossings(paved, railwaySegments, { centres: areas.areas, bench });
   if (anyWorks) {
-    const buildings = yield* memo.tunnelBuildingsSteps(read, () => collectTunnelBuildingsSteps(source, tiles, frame));
+    // Les emprises bâties de toutes les tuiles ne se lisent que pour un tunnel à portée.
+    const buildings = out.some((segment) => segment.works.includes(WORK_TUNNEL))
+      ? yield* memo.tunnelBuildingsSteps(read, () => collectTunnelBuildingsSteps(source, tiles, frame))
+      : null;
     yield;
     resolveTunnelProfiles(out, [...railwaySegments, ...railwayBridges], sampleElevation, { frame, buildings, centres: areas.areas, theme: tunnelTheme });
   }

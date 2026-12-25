@@ -58,8 +58,11 @@ function disquesDeCarrefour(junctions) {
   };
 }
 
-function atteint(points, { x, z, radius }) {
+function atteint(points, boite, { x, z, radius }) {
   const portee = radius + MARGE_PORTEE_M;
+  // La boîte d'abord, au centimètre près : l'essentiel du graphe est loin.
+  const dx = Math.max(boite.minX - x, x - boite.maxX, 0), dz = Math.max(boite.minZ - z, z - boite.maxZ, 0);
+  if (dx * dx + dz * dz > (portee + 0.01) ** 2) return false;
   for (let r = 0; r + 1 < points.length; r++) {
     const a = points[r], b = points[r + 1];
     if (distanceToSegment(x, z, a.x, a.z, b.x, b.z).distance <= portee) return true;
@@ -83,8 +86,9 @@ function emprise(points) {
  * dont un échantillon peut encore contraindre l'une d'elles.
  */
 function* chainesUtiles(chains, near) {
-  const utiles = chains.map((chain) => atteint(chain.points, near));
   const boites = chains.map((chain) => emprise(chain.points));
+  const utiles = chains.map((chain, i) => atteint(chain.points, boites[i], near));
+  const proches = boites.filter((_, i) => utiles[i]);
   const large = chains.reduce((max, chain) => Math.max(max, chain.halfWidth), 0);
   const parcourues = [];
   for (let i = 0; i < chains.length; i++) {
@@ -94,8 +98,8 @@ function* chainesUtiles(chains, near) {
     // Écart le plus grand qu'une contrainte accepte (`facteur < 1`), cellule comprise.
     const marge = (chain.halfWidth + large) / BUNDLE_PARALLEL_COS + PAS_M;
     const a = boites[i];
-    parcourues.push(boites.some((b, j) => utiles[j] &&
-      a.minX - marge <= b.maxX && a.maxX + marge >= b.minX && a.minZ - marge <= b.maxZ && a.maxZ + marge >= b.minZ));
+    const minX = a.minX - marge, maxX = a.maxX + marge, minZ = a.minZ - marge, maxZ = a.maxZ + marge;
+    parcourues.push(proches.some((b) => minX <= b.maxX && maxX >= b.minX && minZ <= b.maxZ && maxZ >= b.minZ));
   }
   return { utiles, parcourues };
 }
@@ -131,14 +135,18 @@ export function* fitParallelRoadWidthsSteps(chains, junctions = [], near = null)
   const contraintes = [];
   const ambigues = new Set();
   const clePaire = (i, j) => Math.min(i, j) * chains.length + Math.max(i, j);
-  const cles = chains.map((chain) => chain.points.map(clePoint));
-  const sommets = cles.map((liste) => new Set(liste));
+  // Écrites à la demande : la plupart des chaînes ne rencontrent personne.
+  const cles = [];
+  const ensembles = [];
+  const clesDe = (i) => (cles[i] ??= chains[i].points.map(clePoint));
+  const sommetsDe = (i) => (ensembles[i] ??= new Set(clesDe(i)));
   const voisins = new Map();
   const raccordes = (i, j) => {
     const cle = clePaire(i, j);
     if (!voisins.has(cle)) {
       const a = chains[i].points, b = chains[j].points;
-      const rencontre = a.some((p, r) => sommets[j].has(cles[i][r]) ||
+      const siennes = clesDe(i), autres = sommetsDe(j);
+      const rencontre = a.some((p, r) => autres.has(siennes[r]) ||
         (r + 1 < a.length && b.some((q, s) => s + 1 < b.length && seCroisent(p, a[r + 1], q, b[s + 1]))));
       voisins.set(cle, rencontre);
     }
@@ -245,7 +253,7 @@ export function* fitParallelRoadWidthsSteps(chains, junctions = [], near = null)
       let largeur = branche.halfWidth;
       for (const i of reduites) {
         if (chains[i].profile !== branche.profile) continue;
-        if (!sommets[i].has(cle)) continue;
+        if (!sommetsDe(i).has(cle)) continue;
         const points = chains[i].points;
         if (points.some((a, r) => r + 1 < points.length &&
           distanceToSegment(p.x, p.z, a.x, a.z, points[r + 1].x, points[r + 1].z).distance < 1e-5)) {
