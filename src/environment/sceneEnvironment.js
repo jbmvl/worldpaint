@@ -79,6 +79,7 @@ import {
 } from './shadowFrame.js';
 import { NIGHT_TRAFFIC_GLSL, updateNightTraffic } from './nightTraffic.js';
 import { SunShadowChunks } from './sunShadowChunks.js';
+import { ShadowCasters } from './shadowCasters.js';
 import { reliefShadowHeights } from '../terrain/reliefShadow.js';
 import { defaultTheme } from '../themes/default.js';
 
@@ -265,6 +266,24 @@ function hexToLinear(hex) {
   const n = parseInt(clean.length === 3 ? clean.replace(/(.)/g, '$1$1') : clean, 16);
   const srgb = [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
   return srgb.map((c) => Math.pow(c, 2.2));
+}
+
+/**
+ * three.js adosse à la carte d'ombre une cible de couleur RGBA que personne ne
+ * lit (l'ombre vient de la profondeur) : un canal suffit, trois octets de moins
+ * par texel. Un accesseur, car la carte renaît à chaque changement de taille.
+ */
+function slimShadowMap(THREE, shadow) {
+  let map = shadow.map;
+  Object.defineProperty(shadow, 'map', {
+    configurable: true,
+    enumerable: true,
+    get: () => map,
+    set(target) {
+      map = target;
+      if (map) map.texture.format = THREE.RedFormat;
+    },
+  });
 }
 
 /**
@@ -553,6 +572,12 @@ export class SceneEnvironment {
     // Biais porté par la normale : décolle l'échantillon des grandes faces obliques sans détacher les ombres de contact.
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.6;
+    slimShadowMap(THREE, this.sun.shadow);
+    this.casters = new ShadowCasters(THREE);
+    this.casters.attach(this.sun.shadow);
+    /** Rendu de l'application, vu passer au ciel : `followShadow` lui redemande la carte d'ombre. */
+    this._renderer = null;
+    this.sky.onBeforeRender = (renderer) => { this._renderer = renderer; };
 
     scene.add(this.sun);
     scene.add(this.sun.target);
@@ -635,8 +660,13 @@ export class SceneEnvironment {
   /**
    * Recentre la boîte d'ombres sur un point, aligné sur la grille de texels.
    * @param {{x:number,y:number,z:number}} point Généralement devant l'observateur.
+   * @param {Object} [camera] Celle de l'image à venir : seuls les projeteurs dont
+   *        l'ombre peut y tomber seront dessinés. Omise, tous ceux de la boîte.
    */
-  followShadow(point) {
+  followShadow(point, camera = null) {
+    this.casters.camera = camera;
+    // Carte gardée d'une image à l'autre par l'application : un plan qui saute la périme.
+    if (camera && this._renderer && !this.casters.covers(camera)) this._renderer.shadowMap.needsUpdate = true;
     this._shadowCenter = snapToShadowTexels(
       point,
       this._lightDir || this._sunDir || { x: 0, y: 1, z: 0 },
