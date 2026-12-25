@@ -33,8 +33,31 @@ class TreeKit extends Kit {
   }
 }
 
+/** Plein détail d'un niveau lointain : seule sa boîte sert, au même repère que de près. */
+class ExtentKit extends TreeKit {
+  constructor() {
+    super();
+    this.width = 0;
+    this.height = 0;
+    this.bottom = Infinity;
+  }
+
+  tri(a, b, c) {
+    this._add(a);
+    this._add(b);
+    this._add(c);
+    return this;
+  }
+
+  _add([x, y, z]) {
+    this.width = Math.max(this.width, Math.abs(x) * 2, Math.abs(z) * 2);
+    this.height = Math.max(this.height, y);
+    this.bottom = Math.min(this.bottom, y);
+  }
+}
+
 export function treePrototype(variant, index = 0, look = defaultTheme.trees.volume, detail = 0) {
-  const kit = new TreeKit();
+  const kit = detail > 0 ? new ExtentKit() : new TreeKit();
   const reduced = detail > 0 ? new TreeKit() : null;
   const random = seededUnit(7901 + index * 131);
   const bark = variant.bark || look.bark;
@@ -247,8 +270,9 @@ export function treePrototype(variant, index = 0, look = defaultTheme.trees.volu
   }
   // Même boîte pour la projection et le volume, sans rognage de la houppe.
   // Les folioles d'un niveau lointain, plus larges, peuvent déborder du plein détail : la boîte les couvre tous deux.
-  let width=0, height=0, bottom=Infinity;
-  for (const {positions} of reduced ? [kit, reduced] : [kit]) for(let i=0;i<positions.length;i+=3) {
+  let { width=0, height=0, bottom=Infinity } = kit;
+  const { positions } = reduced || kit;
+  for(let i=0;i<positions.length;i+=3) {
     width=Math.max(width,Math.abs(positions[i])*2,Math.abs(positions[i+2])*2);
     height=Math.max(height,positions[i+1]);
     bottom=Math.min(bottom,positions[i+1]);

@@ -55,12 +55,12 @@ test('un aller-retour ne transfère ni matrices ni couleurs et restitue le volum
   const sphere = mesh.boundingSphere;
   layer.update(1500, 0, { force: true });
   assert.equal(mesh.userData.treeDetail, 2);
-  assert.equal(mesh.geometry, layer.detailPrototypes[2][0]);
+  assert.equal(mesh.geometry, layer.prototype(0, 2));
   assert.equal(mesh.instanceMatrix, matrix);
   assert.equal(mesh.instanceColor, color);
   assert.equal(mesh.boundingSphere, sphere);
   layer.update(0, 0, { force: true });
-  assert.equal(mesh.geometry, layer.prototypes[0]);
+  assert.equal(mesh.geometry, layer.prototype(0));
   layer.dispose();
 });
 
@@ -82,7 +82,7 @@ test('un bloc dont une plante reste proche garde son volume complet', () => {
 
 test('la destruction libère chacun des prototypes une seule fois', () => {
   const layer = new VegetationLayer({ THREE, scene: new THREE.Scene(), bubble: { frame: {} } });
-  const counts = layer.detailPrototypes.flat().map(g => { const c = { count: 0 }; g.addEventListener('dispose', () => c.count++); return c; });
+  const counts = [0, 1, 2].flatMap(detail => [layer.prototype(0, detail), layer.prototype(5, detail)]).map(g => { const c = { count: 0 }; g.addEventListener('dispose', () => c.count++); return c; });
   layer.dispose(); layer.dispose();
   assert.ok(counts.every(c => c.count === 1));
 });

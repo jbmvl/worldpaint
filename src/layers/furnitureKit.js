@@ -2005,9 +2005,6 @@ const STONED_CACHE = new WeakMap();
 /** Tons du nuancier qui sont la pierre ou la roche du pays, donc teintés par sa géologie. */
 const STONE_TONES = ['stone', 'stoneDark', 'rock', 'rockPale', 'rockDark'];
 
-/** Formes du catalogue faites de pierre, par nuancier (`stoneFurnitureItems`). */
-const STONE_ITEMS_CACHE = new WeakMap();
-
 /**
  * Les formes du catalogue qui emploient un ton de pierre ou de roche : celles
  * que `furnitureColorsForStone` change. Relevées en construisant chaque forme
@@ -2015,26 +2012,22 @@ const STONE_ITEMS_CACHE = new WeakMap();
  * pierre suit la géologie sans qu'on y pense.
  *
  * @param {Object} [colors] Nuancier du thème.
+ * @param {string[]} [names] Formes à examiner ; toutes par défaut.
  * @returns {string[]}
  */
-export function stoneFurnitureItems(colors = defaultTheme.furniture.colors) {
-  let items = STONE_ITEMS_CACHE.get(colors);
-  if (!items) {
-    const tones = new Set(STONE_TONES);
-    items = Object.keys(FURNITURE_BUILDERS).filter((name) => {
-      let used = false;
-      const spy = new Proxy(colors, {
-        get(target, key) {
-          if (tones.has(key)) used = true;
-          return target[key];
-        },
-      });
-      FURNITURE_BUILDERS[name](spy);
-      return used;
+export function stoneFurnitureItems(colors = defaultTheme.furniture.colors, names = Object.keys(FURNITURE_BUILDERS)) {
+  const tones = new Set(STONE_TONES);
+  return names.filter((name) => {
+    let used = false;
+    const spy = new Proxy(colors, {
+      get(target, key) {
+        if (tones.has(key)) used = true;
+        return target[key];
+      },
     });
-    STONE_ITEMS_CACHE.set(colors, items);
-  }
-  return items;
+    FURNITURE_BUILDERS[name](spy);
+    return used;
+  });
 }
 
 /**

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { REGIONS } from '../src/core/regions/index.js';
 import { NATURALIZED_KINDS } from '../src/core/regionInterpretation.js';
 import { FURNITURE_BUILDERS } from '../src/layers/furnitureKit.js';
-import { NATURALIZED_SOWING, ON_DEMAND_ITEMS, POINT_ITEMS } from '../src/layers/furniture/catalog.js';
+import { NATURALIZED_SOWING, POINT_ITEMS } from '../src/layers/furniture/catalog.js';
 import { naturalizedSowing } from '../src/layers/furniture/biomeDebris.js';
 import { roadsideWildFor } from '../src/layers/furniture/roadsideWild.js';
 import { naturalizedScale } from '../src/layers/furniturePlacement.js';
@@ -16,7 +16,6 @@ test('chaque plante naturalisée a sa forme, son semis, et ne pèse que là où 
       assert.ok(FURNITURE_BUILDERS[item], `${word} : forme ${item} absente`);
       assert.ok(NATURALIZED_SOWING[item]?.perHa > 0, `${word} : semis de ${item} absent`);
       assert.ok(POINT_ITEMS.includes(item), `${word} : ${item} jamais instancié`);
-      assert.ok(ON_DEMAND_ITEMS.has(item), `${word} : ${item} construit partout`);
     }
   }
 });

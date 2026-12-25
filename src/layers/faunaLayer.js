@@ -68,7 +68,7 @@
  */
 
 import { defaultTheme } from '../themes/default.js';
-import { createFaunaGeometries, createFaunaMaterial, FAUNA_SPECIES, FAUNA_KINDS } from '../models/fauna/index.js';
+import { createFaunaSpecies, createFaunaMaterial, FAUNA_SPECIES, FAUNA_KINDS } from '../models/fauna/index.js';
 import { IDLE_ATTRIBUTE, MOTION_ATTRIBUTE, MOTION_SIZE, POSE_ATTRIBUTE } from '../models/animalKit.js';
 import { floorAt } from '../models/fauna/pose.js';
 import { faunaStateAt, buildFleeCircuit, hashUnit } from './faunaMotion.js';
@@ -165,12 +165,8 @@ export class FaunaLayer {
     this.group.name = 'fauna';
     scene.add(this.group);
 
-    const { geometries, grazeRad, floors } = createFaunaGeometries(THREE, theme.fauna.colors);
-    this.geometries = geometries;
-    /** Hauteur du point le plus bas, par posture et par espèce (`postureFloors`). */
-    this.floors = floors;
-    /** Rabattement maximal de l'encolure, par espèce — déduit du modèle. */
-    this.grazeRad = grazeRad;
+    /** @type {Map<string, Object>} espèces déjà fabriquées (`createFaunaSpecies`). */
+    this._species = new Map();
     this.material = createFaunaMaterial(THREE);
     this.depthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     this.depthMaterial.onBeforeCompile = this.material.onBeforeCompile;
@@ -317,6 +313,13 @@ export class FaunaLayer {
     return this.crossings.length !== before;
   }
 
+  /** Une espèce, fabriquée à sa première bête : un lieu n'en montre que quelques-unes. */
+  species(kind) {
+    let species = this._species.get(kind);
+    if (!species) this._species.set(kind, (species = createFaunaSpecies(this.THREE, kind, this.theme.fauna.colors)));
+    return species;
+  }
+
   /**
    * Ajuste le maillage d'une espèce à son effectif, et y écrit les robes.
    *
@@ -339,7 +342,7 @@ export class FaunaLayer {
         mesh.dispose?.();
       }
       const capacity = Math.ceil(animals.length * 1.3) + 4;
-      const geometry = this.geometries[kind];
+      const { geometry } = this.species(kind);
       mesh = new THREE.InstancedMesh(geometry, this.material, capacity);
       mesh.name = `fauna-${kind}`;
       mesh.castShadow = true;
@@ -466,9 +469,8 @@ export class FaunaLayer {
       if (!mesh || !motion) continue;
 
       const spec = FAUNA_SPECIES[kind];
-      const graze = this.grazeRad[kind] || 0;
+      const { grazeRad: graze, floors } = this.species(kind);
       const poses = this.poses.get(kind);
-      const floors = this.floors[kind];
       const standing = floors.sit[0];
 
       for (let i = 0; i < animals.length; i++) {
@@ -583,7 +585,7 @@ export class FaunaLayer {
     this.idles.clear();
     this.decor = [];
     this.crossings = [];
-    for (const geometry of Object.values(this.geometries)) geometry.dispose();
+    for (const { geometry } of this._species.values()) geometry.dispose();
     this.material.dispose();
     this.depthMaterial.dispose();
     this.scene.remove(this.group);
