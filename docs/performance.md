@@ -254,6 +254,15 @@ comprises ; le reste compile pendant l'élargissement (`hidden`). Un maillage
 instancié vide est masqué (`layers/instanceCount.js`), car three.js installe
 son programme même à zéro instance.
 
+Compilé n'est pas encore prêt : au premier dessin d'un programme, Metal
+fabrique son état de pipeline, propre aussi aux attributs du maillage et au
+format de la cible (de 10 à 180 ms chacun, près de 0,9 s sur la première image).
+`materials/pipelineWarmup.js` dessine donc d'avance un triangle réduit à un
+point par combinaison, dans une cible d'un pixel, pendant que le montage laisse
+le GPU libre. Un dessin n'est demandé que lorsque le précédent est fini, et
+`shadersReady` n'attend pas ceux qui restent : les vider avant la première image
+allonge le total, parfois de plus d'une seconde.
+
 Ce coût ne se mesure que sur un vrai GPU et sans cache de shaders : le
 navigateur garde les programmes déjà vus, SwiftShader les compile en parallèle.
 

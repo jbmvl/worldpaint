@@ -9,6 +9,8 @@
  * qui n'est pas encore bâti.
  */
 
+import { PipelineWarmup } from './pipelineWarmup.js';
+
 /**
  * @typedef {Object} ShaderSample
  * @property {Object} material
@@ -25,6 +27,8 @@ export class ShaderWarmup {
     this.THREE = THREE;
     /** Doubles des matières d'ombre internes à three.js : ils retiennent leurs programmes. */
     this._shadowMaterials = new Map();
+    /** Premiers dessins faits d'avance, jusqu'à la première image. */
+    this.pipelines = new PipelineWarmup(THREE);
     this.disposed = false;
   }
 
@@ -60,7 +64,11 @@ export class ShaderWarmup {
     if (hidden) scene.traverse(visit);
     else scene.traverseVisible(visit);
     renderer.compile(listed(meshes), camera, scene);
-    if (renderer.shadowMap.enabled && shadows) this._startShadows(renderer, scene, camera, meshes);
+    const shaded = renderer.shadowMap.enabled && shadows;
+    if (shaded) this._startShadows(renderer, scene, camera, meshes);
+    if (hidden) return;
+    this.pipelines.note(meshes.slice(extra.length), (mesh) => (shaded && mesh.castShadow ? mesh.customDepthMaterial ?? this._shadowMaterial(mesh) : null));
+    this.pipelines.run({ renderer, scene, camera });
   }
 
   /** Programmes de la passe d'ombre, que `renderer.compile` ne connaît pas. */
@@ -111,14 +119,17 @@ export class ShaderWarmup {
       const held = new Set(renderer.info.programs);
       waiting = waiting.filter((program) => held.has(program));
       const next = waiting.findIndex((program) => !program.isReady());
-      if (next < 0) return;
+      if (next < 0) break;
       waiting.splice(0, next);
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }
+    // La première image dessine elle-même ce qui reste : l'attendre l'allongerait.
+    this.pipelines.stop();
   }
 
   dispose() {
     this.disposed = true;
+    this.pipelines.stop();
     for (const material of this._shadowMaterials.values()) material.dispose();
     this._shadowMaterials.clear();
   }
