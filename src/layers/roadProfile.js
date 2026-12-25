@@ -304,18 +304,25 @@ function* levelWavesSteps(heights, low, high, along, ground, span, bore, stepM) 
     if (portal && shores.size < 2) for (const id of chain) dangling[id] = 1;
   }
   // NaN : point sans cote, qui prend celle de ses voisins sans leur imposer la sienne.
+  // Voisines à plat : la relecture se fait `hops` fois par passe.
+  const starts = new Int32Array(links.length + 1);
+  for (let id = 0; id < links.length; id++) starts[id + 1] = starts[id] + links[id].length;
+  const flat = new Int32Array(starts[links.length]);
+  links.forEach((around, id) => flat.set(around, starts[id]));
   const spread = (values, pick) => {
+    const lowest = pick === Math.min;
     let current = values;
     let next = new Float64Array(values.length);
     for (let pass = 0; pass < hops; pass++) {
       next.set(current);
       for (let id = 0; id < next.length; id++) {
-        const around = links[id];
-        for (let n = 0; n < around.length; n++) {
-          if (pick === Math.min && dangling[around[n]]) continue;
-          const v = current[around[n]];
-          if (v === v) next[id] = next[id] === next[id] ? pick(next[id], v) : v;
+        let best = next[id];
+        for (let n = starts[id]; n < starts[id + 1]; n++) {
+          if (lowest && dangling[flat[n]]) continue;
+          const v = current[flat[n]];
+          if (v === v && (best !== best || (lowest ? v < best : v > best))) best = v;
         }
+        next[id] = best;
       }
       [current, next] = [next, current];
     }
