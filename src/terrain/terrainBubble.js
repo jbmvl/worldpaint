@@ -737,6 +737,8 @@ export class TerrainBubble {
     // Au-delà de la portée, aucune chaussée n'est posée : rien à creuser.
     const disc = this._reachDisc;
     if (disc && (x - disc.x) ** 2 + (z - disc.z) ** 2 > disc.radius2) return out;
+    // La plupart des sommets n'ont rien à portée : l'empreinte le sait déjà.
+    if (this.publishedCut?.emptyAt(x, z)) return out;
     let supported = false;
     const ground = raw;
     if (this._earthworks) {

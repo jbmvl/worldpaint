@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CutFingerprint } from '../src/terrain/cutFingerprint.js';
+import { TerrainBubble } from '../src/terrain/terrainBubble.js';
 import { RoadIndex } from '../src/layers/roadGraph.js';
 
-const frame = {};
+const frame = { scale: 850 };
 const box = { minX: -200, minZ: -200, maxX: 200, maxZ: 200 };
 
 function road(points, y = 10, from = 0) {
@@ -57,4 +58,28 @@ test('deux empreintes de règles ou de repères différents ne se comparent pas'
   assert.equal(a.comparable(print([road(line)], { frame: {} })), false);
   assert.equal(a.comparable(null), false);
   assert.equal(a.covers({ minX: -100, minZ: -100, maxX: 201, maxZ: 100 }), false);
+});
+
+test("une cellule vide rend l'entaille que donnerait l'interrogation des index", () => {
+  const slope = road([[-150, -60], [-20, 5], [90, 70]], 7);
+  const roads = new RoadIndex([road(line), slope], { margin: 40 });
+  const disc = { x: 20, z: 10, radius2: 170 * 170 };
+  const bubble = (fingerprint) => Object.assign(Object.create(TerrainBubble.prototype), {
+    frame, segmentsByRing: [192, 192, 48], verticalScale: 1, _reachDisc: disc, _roadCut: roads, _junctions: null, _earthworks: null, _fingerprint: fingerprint,
+  });
+  const bench = bubble(null).cutBenchM;
+  const cut = new CutFingerprint({ box, disc, step: 4, bench, scale: 1, frame, roads });
+  const known = bubble(cut), asked = bubble(null);
+  assert.equal(known.publishedCut, cut);
+  let empty = 0, dug = 0;
+  for (let x = -199.7; x < 200; x += 3.1) {
+    for (let z = -199.3; z < 200; z += 2.9) {
+      const expected = asked._roadCutWithMask(x, z, 14, {});
+      assert.deepEqual(known._roadCutWithMask(x, z, 14, {}), expected);
+      if (cut.emptyAt(x, z)) empty++;
+      if (expected.elevation !== 14) dug++;
+    }
+  }
+  assert.ok(empty > 1000 && dug > 1000, `${empty} points vides, ${dug} creusés`);
+  assert.equal(cut.emptyAt(1000, 0), false, "hors de l'emprise, rien n'est su");
 });
