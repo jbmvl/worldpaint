@@ -6,7 +6,9 @@
  * porte ici l'empreinte ordonnée de tout ce que `TerrainBubble._roadCutWithMask`
  * peut lire pour un point qui y tombe : arêtes de chaussée, dalles de carrefour,
  * terrassements, voûtes. Deux empreintes égales donnent la même entaille au
- * même point, et la maille du terrain garde ses cotes sans les recalculer.
+ * même point, et la maille du terrain garde ses cotes sans les recalculer. Une
+ * cellule vide dispense aussi d'interroger les index : c'est le cas de la
+ * plupart des sommets.
  *
  * Tout nouveau champ lu par le déblai s'ajoute à l'empreinte.
  */
@@ -102,6 +104,14 @@ export class CutFingerprint {
   /** Vrai si l'emprise contient cette boîte : au-delà, une cellule à zéro ne dit rien. */
   covers(box) {
     return box.minX >= this.box.minX && box.minZ >= this.box.minZ && box.maxX <= this.box.maxX && box.maxZ <= this.box.maxZ;
+  }
+
+  /** Vrai si aucun point de la cellule de (x, z) n'a quoi que ce soit à portée ; faux aussi hors de l'emprise, où l'on ne sait pas. */
+  emptyAt(x, z) {
+    const i = Math.floor(x / CELL_M) - this.minX, j = Math.floor(z / CELL_M) - this.minZ;
+    if (!(i >= 0 && i < this.width && j >= 0 && j < this.height)) return false;
+    const at = i * this.height + j;
+    return this.a[at] === 0 && this.b[at] === 0;
   }
 
   /** Vrai si les deux empreintes se comparent : même repère, mêmes règles. */

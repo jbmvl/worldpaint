@@ -45,6 +45,7 @@ import {
   tileSizeMeters,
 } from '../core/tileMath.js';
 import { REACH_MARGIN, REACH_MARGIN_M, decorStepFor } from '../core/decorReach.js';
+import { drawVisibleBlocks, gridBlocks, gridBoxes, setBlocks } from '../layers/visibleBlocks.js';
 import { DEM_TILE_PIXELS } from '../core/elevationField.js';
 import { TerrainMaterialFactory } from './terrainMaterial.js';
 import { mouthsPierce } from './tunnelMouths.js';
@@ -67,6 +68,8 @@ import {
  * dessinée en dernier, elle n'est calculée que là où rien ne la cache.
  */
 const TERRAIN_RENDER_ORDER = 20;
+/** Côté d'un bloc de dessin (`visibleBlocks`), en mailles : cinquante mètres sur la tuile centrale. */
+const BLOCK_CELLS = 12;
 
 /** Au-delà, l'approximation métrique du repère local dérive : on ré-ancre. */
 const REANCHOR_DISTANCE_M = 20000;
@@ -75,6 +78,8 @@ const TERRAIN_REBUILD_BUDGET_MS = 4;
 
 /** En deçà, deux arêtes d'un même tracé sont à égale distance d'un point. */
 const EDGE_TIE_M = 0.01;
+/** Côté du carré de sommets dont l'altitude est gardée (`_vertexSample`) : une puissance de deux. */
+const VERTEX_SIDE = 64;
 /** Marque d'une arête remplacée par sa voisine plus proche (`_roadCutWithMask`). */
 const SKIPPED = -1e9;
 /** Réserves des lectures par point, lues aussitôt écrites : le terrain en fait cinq par sommet. */
@@ -505,6 +510,34 @@ export class TerrainBubble {
     return this.elevation.sampleTile(tx * this._demScale, ty * this._demScale, fallback);
   }
 
+  /**
+   * `_sample` au sommet (i, j) d'une maille à `n` cellules par tuile. Le décor
+   * relit les mêmes sommets d'un point au suivant et d'un calque à l'autre : les
+   * derniers lus sont gardés, en double précision, tant que le MNT n'a pas bougé.
+   */
+  _vertexSample(i, j, n, fallback) {
+    const tx = i / n, ty = j / n;
+    const { elevation } = this;
+    // Une source sans révision ne dit pas quand elle change.
+    if (elevation?.revision == null) return this._sample(tx, ty, fallback);
+    const known = (this._vertices ??= { source: null, revision: 0, at: new Float64Array(VERTEX_SIDE * VERTEX_SIDE * 3) });
+    if (known.source !== elevation || known.revision !== elevation.revision) {
+      known.at.fill(NaN);
+      known.source = elevation;
+      known.revision = elevation.revision;
+    }
+    const { at } = known;
+    const slot = ((j & (VERTEX_SIDE - 1)) * VERTEX_SIDE + (i & (VERTEX_SIDE - 1))) * 3;
+    if (at[slot] === tx && at[slot + 1] === ty) return at[slot + 2];
+    const height = this._sample(tx, ty, NaN);
+    // MNT absent : la réponse dépend de l'appelant, elle ne se garde pas.
+    if (height !== height) return fallback;
+    at[slot] = tx;
+    at[slot + 1] = ty;
+    at[slot + 2] = height;
+    return height;
+  }
+
   /** Altitude brute du MNT sous un point géographique, en mètres. */
   getElevation(lng, lat, fallback = 0) {
     const t = lngLatToTile(lng, lat, this.zoom);
@@ -531,10 +564,10 @@ export class TerrainBubble {
     const fx = gx - i0;
     const fy = gy - j0;
 
-    const a = this._sample(i0 / n, j0 / n, fallback);
-    const b = this._sample((i0 + 1) / n, j0 / n, fallback);
-    const c = this._sample(i0 / n, (j0 + 1) / n, fallback);
-    const d = this._sample((i0 + 1) / n, (j0 + 1) / n, fallback);
+    const a = this._vertexSample(i0, j0, n, fallback);
+    const b = this._vertexSample(i0 + 1, j0, n, fallback);
+    const c = this._vertexSample(i0, j0 + 1, n, fallback);
+    const d = this._vertexSample(i0 + 1, j0 + 1, n, fallback);
 
     const top = a + (b - a) * fx;
     const bottom = c + (d - c) * fx;
@@ -737,6 +770,8 @@ export class TerrainBubble {
     // Au-delà de la portée, aucune chaussée n'est posée : rien à creuser.
     const disc = this._reachDisc;
     if (disc && (x - disc.x) ** 2 + (z - disc.z) ** 2 > disc.radius2) return out;
+    // La plupart des sommets n'ont rien à portée : l'empreinte le sait déjà.
+    if (this.publishedCut?.emptyAt(x, z)) return out;
     let supported = false;
     const ground = raw;
     if (this._earthworks) {
@@ -1237,20 +1272,27 @@ export class TerrainBubble {
     const previousGeometry = tile.mesh?.geometry;
     const reuse = previousGeometry?.getAttribute('position').count === count;
     const indices = reuse ? previousGeometry.index.array : new (count > 65535 ? Uint32Array : Uint16Array)(n * n * 6);
+    // Par blocs (`visibleBlocks`) : la tuile entoure la caméra, le champ n'en voit qu'un secteur.
+    const blocks = gridBlocks(n, BLOCK_CELLS);
+    const starts = new Uint32Array(blocks.length / 4 + 1);
     let k = 0;
-    if (!reuse) for (let j = 0; j < n; j++) {
-      for (let i = 0; i < n; i++) {
-        const a = j * (n + 1) + i;
-        const b = a + 1;
-        const c = a + (n + 1);
-        const d = c + 1;
-        // Enroulement anti-horaire vu du dessus → normale géométrique vers +y.
-        indices[k++] = a;
-        indices[k++] = c;
-        indices[k++] = b;
-        indices[k++] = b;
-        indices[k++] = c;
-        indices[k++] = d;
+    for (let q = 0; q < starts.length - 1; q++) {
+      const [i0, j0, i1, j1] = blocks.subarray(q * 4, q * 4 + 4);
+      starts[q + 1] = starts[q] + (i1 - i0) * (j1 - j0) * 6;
+      if (!reuse) for (let j = j0; j < j1; j++) {
+        for (let i = i0; i < i1; i++) {
+          const a = j * (n + 1) + i;
+          const b = a + 1;
+          const c = a + (n + 1);
+          const d = c + 1;
+          // Enroulement anti-horaire vu du dessus → normale géométrique vers +y.
+          indices[k++] = a;
+          indices[k++] = c;
+          indices[k++] = b;
+          indices[k++] = b;
+          indices[k++] = c;
+          indices[k++] = d;
+        }
       }
     }
 
@@ -1267,6 +1309,8 @@ export class TerrainBubble {
       for (const name of ['position', 'normal', 'roadMask']) geometry.getAttribute(name).needsUpdate = true;
     }
     geometry.computeBoundingSphere();
+    const { reachM, riseM } = this.materials.vertexReach;
+    setBlocks(geometry, { starts, boxes: gridBoxes(blocks, n + 1, positions, reachM, riseM) });
 
     if (tile.mesh) {
       if (!reuse) tile.mesh.geometry.dispose();
@@ -1280,6 +1324,7 @@ export class TerrainBubble {
       // Après la voirie et le bâti : le sol qu'ils cachent n'est pas calculé.
       mesh.renderOrder = TERRAIN_RENDER_ORDER;
       mesh.updateMatrix();
+      drawVisibleBlocks(THREE, mesh);
       tile.mesh = mesh;
       this.group.add(mesh);
     }
@@ -1356,6 +1401,7 @@ export class TerrainBubble {
     this._roadCut = null;
     this._junctions = null;
     this._fingerprint = null;
+    this._vertices = null;
     this._waterRelief = null;
     this._rebuildQueue.length = 0;
     this._clearTiles();

@@ -69,6 +69,7 @@ import { defaultTheme } from '../themes/default.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
 import { createFurnitureMaterial } from './furnitureKit.js';
 import { srgb } from '../core/color.js';
+import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
 
 /** Portée des ouvrages autour du point de reconstruction, en mètres (celle de la voirie). */
 export const BRIDGE_RADIUS_M = DECOR_STABLE_RADIUS_M;
@@ -711,12 +712,14 @@ export class BridgeLayer {
       return;
     }
 
+    setBlocksInOrder(geometry);
     if (this.mesh) {
       this.geometry.dispose();
       this.mesh.geometry = geometry;
     } else {
       const mesh = new THREE.Mesh(geometry, this.material);
       mesh.name = 'bridge';
+      drawVisibleBlocks(THREE, mesh);
       mesh.matrixAutoUpdate = false;
       mesh.castShadow = true;
       mesh.receiveShadow = true;

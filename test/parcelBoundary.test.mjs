@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FurnitureLayer } from '../src/layers/furnitureLayer.js';
 import { appendParcelBoundary, holdsPitch } from '../src/layers/furniture/parcels.js';
-import { boundaryFurnitureFor } from '../src/layers/furniturePlacement.js';
+import { boundaryFurnitureFor, pointInEdges, pointInRing, ringEdgesNear } from '../src/layers/furniturePlacement.js';
 import { testFrame } from './testFrame.mjs';
 import { FabricIndex } from '../src/layers/settlement.js';
 
@@ -57,4 +57,26 @@ test('un stade du catalogue ne se pose que dans une emprise libre qui tient son 
   assert.equal(holdsPitch(stade, centre, salle), false);
   const voisin = new FabricIndex([{ x: 120, z: 0, ring: [{ x: 110, z: -10 }, { x: 130, z: -10 }, { x: 130, z: 10 }, { x: 110, z: 10 }] }]);
   assert.equal(holdsPitch(stade, centre, voisin), true);
+});
+
+test("les arêtes triées d'un rang répondent comme l'anneau entier", () => {
+  let seed = 7;
+  const draw = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  let inside = 0;
+  for (let n = 0; n < 400; n++) {
+    // Sommets sur une grille de 5 m : rangs et arêtes partagent souvent un même z.
+    const ring = Array.from({ length: 3 + Math.floor(draw() * 30) }, () => ({
+      x: Math.round(draw() * 40) * 5 - 100, z: Math.round(draw() * 40) * 5 - 100,
+    }));
+    const [x0, z0] = [Math.round(draw() * 40) * 5 - 100, Math.round(draw() * 40) * 5 - 100];
+    const angle = n % 3 === 0 ? 0 : draw() * Math.PI * 2;
+    const points = Array.from({ length: 30 }, (_, i) => ({ x: x0 + Math.cos(angle) * i * 3, z: z0 + Math.sin(angle) * i * 3 }));
+    const edges = ringEdgesNear(ring, points);
+    for (const p of points) {
+      const expected = pointInRing(ring, p.x, p.z);
+      inside += expected;
+      assert.equal(pointInEdges(edges, p.x, p.z), expected);
+    }
+  }
+  assert.ok(inside > 1000, `${inside} points dedans`);
 });

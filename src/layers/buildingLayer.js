@@ -51,6 +51,7 @@ import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
 import { NAMED_BUILDINGS } from '../core/namedBuildings.js';
 import { createFacetBuffer, facetBufferSize, facetGeometrySteps, pushFacetPan, pushValues, settleFacets } from './facetBuffers.js';
 import { CellMeshes } from './cellMeshes.js';
+import { TerraceMeshes } from './terraceMeshes.js';
 import { ChimneySmoke } from './chimneySmoke.js';
 
 /** Couche vectorielle portant les empreintes. */
@@ -626,25 +627,6 @@ export function wordRowBand(length, floor, storeys, windows, word, marginM) {
   return { bottom: middle - word.heightM / 2, top: middle + word.heightM / 2, width };
 }
 
-/**
- * Pousse un panneau vertical entre deux points au sol, dans un accumulateur.
- * Tout ce qui est vertical dans cette couche passe par ici. Enroulement
- * choisi pour la chiralité du plan (x, z), sinon les faces seraient visibles
- * seulement de l'intérieur du bâtiment.
- *
- * `a` et `b` portent leurs coordonnées au sol en `x` et `y` (l'axe `y` d'un
- * `Vector2` d'empreinte, qui est le `z` de la scène).
- *
- * @param {{positions:number[], normals:number[], colors:number[]}} buffer
- * @param {{x:number, y:number}} a
- * @param {{x:number, y:number}} b
- * @param {number} bottom Cote basse.
- * @param {number} top    Cote haute.
- * @param {number} nx     Normale, composante x.
- * @param {number} nz     Normale, composante z.
- * @param {number[]} low  Couleur du bas.
- * @param {number[]} high Couleur du haut.
- */
 // Les quatre coins d'un pan, le temps de les verser (`pushFacetPan`).
 const CORNERS = new Float64Array(12);
 
@@ -724,6 +706,25 @@ function setPanelColors(low, high) {
   return PANEL;
 }
 
+/**
+ * Pousse un panneau vertical entre deux points au sol, dans un accumulateur.
+ * Tout ce qui est vertical dans cette couche passe par ici. Enroulement
+ * choisi pour la chiralité du plan (x, z), sinon les faces seraient visibles
+ * seulement de l'intérieur du bâtiment.
+ *
+ * `a` et `b` portent leurs coordonnées au sol en `x` et `y` (l'axe `y` d'un
+ * `Vector2` d'empreinte, qui est le `z` de la scène).
+ *
+ * @param {{positions:number[], normals:number[], colors:number[]}} buffer
+ * @param {{x:number, y:number}} a
+ * @param {{x:number, y:number}} b
+ * @param {number} bottom Cote basse.
+ * @param {number} top    Cote haute.
+ * @param {number} nx     Normale, composante x.
+ * @param {number} nz     Normale, composante z.
+ * @param {number[]} low  Couleur du bas.
+ * @param {number[]} high Couleur du haut.
+ */
 export function pushPanel(buffer, a, b, bottom, top, nx, nz, low, high) {
   if (buffer.indices) return pushVerticalPan(buffer, a, b, bottom, bottom, top, top, nx, nz, low, high);
   pushValues(buffer.positions, setPanelPositions(a, b, bottom, bottom, top, top));
@@ -2472,6 +2473,11 @@ export class BuildingLayer {
     this.floodlights = createFloodlights(THREE, theme.floodlight ?? defaultTheme.floodlight);
     installFloodlight(this.material, this.floodlights);
     this.cells = new CellMeshes({ THREE, scene, material: this.material, name: 'buildings', castShadow: true });
+    this.terraceMeshes = new TerraceMeshes({
+      THREE,
+      scene,
+      buildKit: (dressed) => buildTerraceKit(dressed, theme.furniture.colors),
+    });
 
     // Fenêtres allumées : un matériau à part, non éclairé et additif, dont
     // l'opacité suit l'heure. Un `MeshBasicMaterial` suffit — une fenêtre
@@ -2875,6 +2881,7 @@ export class BuildingLayer {
     const wallGeometry = walls.positions.length ? yield* facetGeometrySteps(THREE, walls, { bounds: false }) : null;
     const lampGeometry = lamps.positions.length ? yield* facetGeometrySteps(THREE, lamps) : null;
     yield* this.cells.setSteps(wallGeometry);
+    this.terraceMeshes.set(terraces);
     this._applyWindows(lampGeometry);
     this._applyLabels(labels);
     if (!wallGeometry) return;
@@ -3298,7 +3305,7 @@ export class BuildingLayer {
             const cloths = this.theme.shopfront.awningColors;
             const awning = srgb(cloths[Math.floor(randomAt(this.bubble.frame, box.cx, box.cz, 437) * cloths.length) % cloths.length]);
             appendAwning(walls, a, b, nx, nz, shopfrontTop, awning, this.theme.shopfront);
-            this._appendTerrace(walls, a, b, nx, nz, groundAt, minHeight, personalityClass);
+            this._appendTerrace(a, b, nx, nz, groundAt, minHeight, personalityClass);
           } else if (FUEL_CLASSES.has(personalityClass)) {
             // Même devanture qu'un commerce quelconque, mais ce qui déborde sur
             // la rue n'est pas une salle : ce sont des pompes, pas de toile
@@ -3674,7 +3681,8 @@ export class BuildingLayer {
    * `terraceClearanceM` de dégagement) est sautée plutôt que déplacée, pour
    * ne pas s'écarter de l'espacement régulier du reste de la rangée.
    *
-   * @param {Object} walls Accumulateur de la géométrie opaque.
+   * Rien n'est écrit ici : les tables publiées sont dessinées par `TerraceMeshes`.
+   *
    * @param {{x:number,y:number}} a Début du pan de façade.
    * @param {{x:number,y:number}} b Fin du pan.
    * @param {number} nx Normale sortante, composante x.
@@ -3683,7 +3691,7 @@ export class BuildingLayer {
    * @param {number} minHeight Hauteur du dessous (surplomb).
    * @param {string} kind Classe du point d'intérêt — un restaurant dresse ses tables.
    */
-  _appendTerrace(walls, a, b, nx, nz, groundAt, minHeight, kind) {
+  _appendTerrace(a, b, nx, nz, groundAt, minHeight, kind) {
     const theme = this.theme.shopfront;
     const length = Math.hypot(b.x - a.x, b.y - a.y);
     const ux = (b.x - a.x) / length;
@@ -3692,8 +3700,6 @@ export class BuildingLayer {
     const count = Math.max(1, Math.round(length / theme.terraceSpacingM));
     const span = (count - 1) * theme.terraceSpacingM;
     const start = length / 2 - span / 2;
-    const dressed = kind === 'restaurant';
-    const kit = this._sharedKit(dressed ? 'terraceDressed' : 'terrace', (colors) => buildTerraceKit(dressed, colors));
 
     for (let i = 0; i < count; i++) {
       const along = start + i * theme.terraceSpacingM;
@@ -3701,7 +3707,6 @@ export class BuildingLayer {
       const z = a.y + uz * along + nz * theme.terraceDepthM;
       if (this._roadIndex && this._roadIndex.query(x, z, theme.terraceClearanceM)) continue;
       const y = groundAt(x, z) + minHeight;
-      this._pushKitAt(walls, kit, x, y, z);
       this._terraceSink?.push({ x, y, z, top: y + TERRACE_TABLE_HEIGHT_M, facing: { x: nx, z: nz }, kind, chairs: terraceChairs(x, y, z) });
     }
   }
@@ -3851,6 +3856,7 @@ export class BuildingLayer {
     if (this.disposed) return;
     this.disposed = true;
     this.cells.dispose();
+    this.terraceMeshes.dispose();
     this._clearWindows();
     this._clearLabels();
     this.smoke.dispose();

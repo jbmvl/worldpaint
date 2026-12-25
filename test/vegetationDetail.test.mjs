@@ -16,10 +16,11 @@ test('le détail lointain réduit les facettes sans déplacer les sommets des lo
     assert.ok(medium.positions.length <= full.positions.length);
     assert.deepEqual(far.positions, treePrototype(variant, i, defaultTheme.trees.volume, 2).positions);
     for (const kit of [medium, far]) {
+      const normals = kit.toGeometry(THREE).attributes.normal.array;
       for (let j = 0; j < kit.positions.length; j += 3) {
         assert.ok(Math.abs(kit.positions[j]) <= .5 && Math.abs(kit.positions[j + 2]) <= .5);
         assert.ok(kit.positions[j + 1] >= 0 && kit.positions[j + 1] <= 1);
-        assert.ok(Math.hypot(...kit.normals.slice(j, j + 3)) > .99);
+        assert.ok(Math.hypot(...normals.slice(j, j + 3)) > .99);
       }
     }
     if (!['conifer', 'fern', 'marram', 'palm'].includes(variant.kind)) {

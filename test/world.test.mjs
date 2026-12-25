@@ -3573,6 +3573,7 @@ function meshHarness({ segments = 192, slope = 0.6, theta = Math.PI / 5, halfWid
   const TILE = 890;
   const THREE = {
     BufferGeometry: class {
+      userData = {};
       setAttribute(name, attribute) { this[name] = attribute; }
       setIndex(attribute) { this.index = attribute; }
       computeBoundingSphere() {}
@@ -3590,7 +3591,7 @@ function meshHarness({ segments = 192, slope = 0.6, theta = Math.PI / 5, halfWid
   bubble.verticalScale = 1;
   bubble.group = { add() {} };
   bubble.tiles = new Map();
-  bubble.materials = { material: {} };
+  bubble.materials = { material: {}, vertexReach: { reachM: 0, riseM: 0 } };
   bubble._cutGeneration = 1;
   bubble._junctions = null;
   bubble.disposed = false;
@@ -9074,6 +9075,7 @@ function stubWorksTHREE() {
   class BufferGeometry {
     constructor() {
       this.attributes = {};
+      this.userData = {};
       this.index = null;
     }
     setAttribute(name, attribute) {
@@ -15251,6 +15253,6 @@ test('le vent se mesure sur la hauteur de la plante, pas sur la largeur du panne
   assert.match(source, /float slim = length\(instanceMatrix\[1\]\.xyz\) \/ max\(length\(instanceMatrix\[0\]\.xyz\), 1e-4\);/);
   assert.match(source, /float bend = transformed\.y \* transformed\.y \* uWindStrength \* slim\$\{weightAttribute/);
   assert.match(source, /float slim = 1\.0;/);
-  assert.match(readFileSync('src/layers/vegetationLayer.js', 'utf8'), /windStrength: 0\.05 \* TREE_ASPECT,/);
+  assert.match(readFileSync('src/layers/vegetationLayer.js', 'utf8'), /windStrength: TREE_WIND_STRENGTH \* TREE_ASPECT,/);
   assert.match(readFileSync('src/layers/cropLayer.js', 'utf8'), /windStrength: CROP_WIND_STRENGTH,/);
 });

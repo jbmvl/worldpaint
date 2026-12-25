@@ -36,7 +36,9 @@ son état.
 | `gardenLayer.js` | clôtures et buissons de maison |
 | `vineGeometry.js` | le rang de vigne taillé, pour un thème qui pose `hedges.vineRow.bare` (aucun thème livré ne le pose) : un cep par lobe d'été — tronc, bras sur le fil, coursons — au budget d'un lobe |
 | `facetBuffers.js` | les tampons des maillages fusionnés à facettes (bâti, fenêtres, jardins, voirie de rue) : accumulés en tableaux typés, normale sur un octet et couleur sur seize bits, pans indexés, copie côté page rendue après l'envoi au GPU — donc **illisibles ensuite** ; le mobilier linéaire (haies, vignes, murets) y passe aussi par `packColoredGeometry` |
+| `terraceMeshes.js` | tables de terrasse du bâti, en instances par case |
 | `cellMeshes.js` | un grand maillage fusionné (bâti, voirie de rue) dessiné par cases de 96 m : l'index est rangé par case, chaque case a son maillage aux tampons **partagés**, et three.js élague hors champ, caméra comme carte d'ombres. La case ne décide que de ce qui part au GPU, jamais de l'image |
+| `visibleBlocks.js` | un maillage laissé d'un seul tenant (sol, lointain, voirie, rail, ouvrages, jardins, mobilier, blocs de végétation) dont seules les plages d'index ou d'exemplaires vues partent au GPU, image et ombre chacune avec son champ. L'ordre de dessin ne change jamais ; un sommet que le shader déplace doit tenir dans la marge des boîtes (`reach`, `rise`) |
 | `vegetationLayer.js`, `cropLayer.js` | arbres, cultures |
 | `standThinning.js` | l'éclaircie qui tient le budget d'arbres d'une tuile sans marche de densité à sa frontière |
 | `vergeStrips.js` | la bande entre une chaussée et sa haie ou son muret de bas-côté : publiée par le mobilier, le champ n'y pousse pas et la carte du sol la repeint en herbe |
