@@ -31,7 +31,9 @@ import {
   ringAreaMeters,
   ringCentroid,
   scatterInRing,
+  pointInEdges,
   pointInRing,
+  ringEdgesNear,
   parcelCropLook,
   cropOf,
   ROW_CROPS,
@@ -552,8 +554,9 @@ export function* buildRowsSteps(layer, context, ring, centre, crop, here) {
     }
     // La parcelle s'efface là où la carte peint une autre culture par-dessus elle.
     const painted = crop === 'greenhouse' ? 'plough' : crop;
+    const edges = ringEdgesNear(ring, samples);
     const own = (s) => {
-      if (!pointInRing(ring, s.x, s.z)) return false;
+      if (!pointInEdges(edges, s.x, s.z)) return false;
       const other = layer.groundClass?.cropAt?.(s.x, s.z);
       if (other && other !== painted) return false;
       // La lavande n'atteint pas le demi-mètre : la neige la couvre.

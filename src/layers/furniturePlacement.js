@@ -1373,16 +1373,57 @@ export function ringCentroid(ring) {
   return { x: x / ring.length, z: z / ring.length };
 }
 
+/** L'arête a → b coupe-t-elle le rayon lancé de (x, z) vers les x croissants ? */
+function crossesRay(a, b, x, z) {
+  if (a.z > z === b.z > z) return false;
+  const t = (z - a.z) / (b.z - a.z || 1);
+  return x < a.x + t * (b.x - a.x);
+}
+
 /** Test d'appartenance à un anneau, par lancer de rayon. Fonction pure. */
 export function pointInRing(ring, x, z) {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const zi = ring[i].z;
-    const zj = ring[j].z;
-    if (zi > z !== zj > z) {
-      const t = (z - zi) / (zj - zi || 1);
-      if (x < ring[i].x + t * (ring[j].x - ring[i].x)) inside = !inside;
-    }
+    if (crossesRay(ring[i], ring[j], x, z)) inside = !inside;
+  }
+  return inside;
+}
+
+/** Garde de l'élagage en x : très au-dessus de l'arrondi de l'intersection. */
+const RING_EDGE_MARGIN_M = 1;
+
+/**
+ * Arêtes de l'anneau qu'un rayon lancé depuis l'un des `points` peut couper, à
+ * plat (a, b, a, b…). `pointInEdges` y répond comme `pointInRing` sur l'anneau
+ * entier, pour ces points-là seulement : de quoi sonder un rang sans relire
+ * tout le contour à chaque pas. Fonction pure.
+ */
+export function ringEdgesNear(ring, points) {
+  let minX = Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const p of points) {
+    minX = Math.min(minX, p.x);
+    minZ = Math.min(minZ, p.z);
+    maxZ = Math.max(maxZ, p.z);
+  }
+  const behind = minX - RING_EDGE_MARGIN_M;
+  const edges = [];
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i];
+    const b = ring[j];
+    // Bornes asymétriques, comme le `>` de `crossesRay`.
+    if ((a.z > maxZ && b.z > maxZ) || (a.z <= minZ && b.z <= minZ) || (a.x < behind && b.x < behind)) continue;
+    edges.push(a, b);
+  }
+  return edges;
+}
+
+/** Test d'appartenance sur les arêtes rendues par `ringEdgesNear`. Fonction pure. */
+export function pointInEdges(edges, x, z) {
+  let inside = false;
+  for (let i = 0; i < edges.length; i += 2) {
+    if (crossesRay(edges[i], edges[i + 1], x, z)) inside = !inside;
   }
   return inside;
 }
