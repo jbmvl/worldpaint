@@ -246,22 +246,27 @@ export class FurnitureLayer {
       this.clearingMaterial = createFurnitureMaterial(THREE, { groundOrigin });
       this.clearingMaterial.name = 'furniture-sightline';
       installSightlineClearing(this.clearingMaterial, sightline);
-      // Compilé avec le décor, pas au premier passage de la caméra.
-      const warm = new THREE.Mesh(new THREE.BufferGeometry(), this.clearingMaterial);
-      warm.name = 'furniture-sightline-warmup';
-      warm.frustumCulled = false;
-      this.group.add(warm);
-      this._sightWarm = warm;
       this.foliageClearingMaterial = createFurnitureMaterial(THREE, { foliage: true, groundOrigin });
       installSightlineClearing(this.foliageClearingMaterial, sightline);
       installFoliageSnow(this.foliageClearingMaterial, snow);
-      this._foliageWarm = new THREE.Mesh(warm.geometry, this.foliageClearingMaterial);
-      this._foliageWarm.name = 'furniture-foliage-sightline-warmup';
-      this._foliageWarm.frustumCulled = false;
-      this.group.add(this._foliageWarm);
       this.rockClearingMaterial = createFurnitureMaterial(THREE, { groundOrigin });
       installSightlineClearing(this.rockClearingMaterial, sightline);
       installFoliageSnow(this.rockClearingMaterial, snow, false, this._snowLayer);
+      // Compilés avec le décor (`renderer.compile`), pas au premier passage de la caméra :
+      // porteurs jamais dessinés, faits comme les vrais (sommets, instances), dont dépend
+      // le programme. Dans leur groupe, `updateSightline` ne les rhabille pas.
+      const vertex = new THREE.BufferGeometry();
+      for (const name of ['position', 'normal', 'color']) vertex.setAttribute(name, new THREE.Float32BufferAttribute(3, 3));
+      this._sightWarm = new THREE.Group();
+      this._sightWarm.name = 'furniture-sightline-warmup';
+      this._sightWarm.visible = false;
+      this._sightWarm.add(
+        new THREE.Mesh(vertex, this.clearingMaterial),
+        new THREE.InstancedMesh(vertex, this.clearingMaterial, 1),
+        new THREE.Mesh(vertex, this.foliageClearingMaterial),
+        new THREE.InstancedMesh(vertex, this.rockClearingMaterial, 1),
+      );
+      this.group.add(this._sightWarm);
       this._sightSphere = new THREE.Sphere();
     }
     // Matériau à part pour la seule pièce qui tourne — voir son en-tête dans
@@ -1717,7 +1722,6 @@ export class FurnitureLayer {
     this.foliageClearingMaterial?.dispose();
     this.rockMaterial.dispose();
     this.rockClearingMaterial?.dispose();
-    this._sightWarm?.geometry.dispose();
     this.rotorMaterial.dispose();
     this.greenhouseMaterial.dispose();
     this._turbines = [];
