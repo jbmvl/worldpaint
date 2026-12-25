@@ -1322,6 +1322,8 @@ export class FurnitureLayer {
       // profondeur doit passer par-dessus la scène, jamais l'inverse.
       this.glowMesh.renderOrder = 8;
       this.glowMesh.frustumCulled = false;
+      // Éteint, il ne demande pas son programme : la nuit le montre (`setNight`).
+      this.glowMesh.visible = this.lampGlassMaterial.opacity > 0.01;
       this.group.add(this.glowMesh);
     }
 
@@ -1366,6 +1368,8 @@ export class FurnitureLayer {
       // Après la chaussée, avant les halos : la nappe se pose sur le sol, le
       // halo par-dessus tout.
       this.poolMesh.renderOrder = 7;
+      // Éteint, il ne demande pas son programme : la nuit le montre (`setNight`).
+      this.poolMesh.visible = this.lampGlassMaterial.opacity > 0.01;
       this.group.add(this.poolMesh);
     }
 

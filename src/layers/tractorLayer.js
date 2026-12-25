@@ -22,6 +22,7 @@
 
 import { defaultTheme } from '../themes/default.js';
 import { Kit } from '../models/kit.js';
+import { setInstanceCount } from './instanceCount.js';
 
 /** Tracteurs animés au plus — les plus proches d'abord. */
 export const TRACTOR_ANIMATED_MAX = 12;
@@ -183,7 +184,7 @@ export class TractorLayer {
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     // Aucun tracteur tant que la première image n'a pas placé les matrices.
-    this.mesh.count = 0;
+    setInstanceCount(this.mesh, 0);
     this.group.add(this.mesh);
 
     this.dustGeometry = new THREE.PlaneGeometry(1, 1);
@@ -192,7 +193,7 @@ export class TractorLayer {
     this.dust.name = 'tractor-dust';
     this.dust.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.dust.frustumCulled = false;
-    this.dust.count = 0;
+    setInstanceCount(this.dust, 0);
     this.group.add(this.dust);
     this._windDirection = 0;
 
@@ -253,7 +254,7 @@ export class TractorLayer {
       this._matrix.compose(this._position, this._quaternion, this._scale);
       this.mesh.setMatrixAt(index, this._matrix);
     });
-    this.mesh.count = this._tractors.length;
+    setInstanceCount(this.mesh, this._tractors.length);
     this.mesh.instanceMatrix.needsUpdate = true;
     this._writeDust();
   }
@@ -270,7 +271,7 @@ export class TractorLayer {
         this.dust.setMatrixAt(index++, this._matrix);
       }
     }
-    this.dust.count = index;
+    setInstanceCount(this.dust, index);
     this.dust.instanceMatrix.needsUpdate = true;
   }
 
