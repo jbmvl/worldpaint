@@ -59,15 +59,16 @@ async function settle(world, spot) {
 }
 
 /** Monte au premier point du trajet, rejoint les suivants pas à pas, rend l'inventaire autour de `at` (ou ce que `read` lit du monde). */
-async function visit(path, radius, read = inventory) {
+async function visit(path, radius, read = inventory, reach = null) {
   const scene = new THREE.Scene();
   const world = createWorld({
-    THREE, scene, sky: { Sky }, theme,
+    THREE, scene, sky: { Sky }, theme, ...(params.get('detail') ? { detail: { radius: Number(params.get('detail')) } } : {}),
     elevation: { zoom: place.elevation.zoom ?? place.zoom, url: `${base}/dem/{z}/{x}/{y}.${place.elevation.extension}`, encoding: place.elevation.encoding },
     vector: place.vector ? { tiles: [`${location.origin}${base}/vector/{z}/{x}/{y}.pbf`], maxZoom: place.vector.maxZoom } : null,
   });
   let [east, south] = path[0];
   let spot = shift(east, south);
+  if (reach) world.setReach(reach);
   await world.mountAt(spot.lng, spot.lat, { budgetMs: 50 });
   await settle(world, spot);
   for (const [toEast, toSouth] of path.slice(1)) {
@@ -196,17 +197,20 @@ function orphans(a, b, radius) {
   return { total, moved, changed, examples, shift: shifts.length ? shifts[shifts.length >> 1] : 0 };
 }
 
-async function run({ away = 700, radius = 150, only = null, from = [-away * 0.8, away * 0.6] } = {}) {
+async function run({ away = 700, radius = 150, only = null, from = [-away * 0.8, away * 0.6], shifted = 0, reach = 0 } = {}) {
   const direct = await visit([[0, 0]], radius);
   const paths = {
     'montage direct refait': [[0, 0]],
     'aller-retour': [[0, 0], [away, 0], [0, 0]],
     'départ d’ailleurs': [from, [0, 0]],
+    // Le même sol, bâti autour d'un autre centre ou avec une portée plus courte : ce qu'une case demande.
+    ...(shifted ? { 'centre décalé': [[shifted, 0]] } : {}),
+    ...(reach ? { 'portée courte': [[0, 0]] } : {}),
   };
   const result = {};
   for (const [name, path] of Object.entries(paths)) {
     if (only && !name.startsWith(only)) continue;
-    const other = await visit(path, radius);
+    const other = await visit(path, radius, inventory, name === 'portée courte' ? reach : null);
     const rows = [];
     for (const key of new Set([...direct.keys(), ...other.keys()])) {
       const gone = orphans(direct.get(key) ?? [], other.get(key) ?? [], radius);

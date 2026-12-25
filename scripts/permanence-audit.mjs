@@ -4,7 +4,8 @@
  * le même paysage ? (`demo/lab/permanence.html`)
  *
  *   node scripts/permanence-audit.mjs [--lieu lyon] [--lng … --lat …] [--root <dépôt>]
- *        [--away 700] [--depart=est,sud] [--radius 150] [--saison hiver] [--visite départ] [--tout] [--json]
+ *        [--away 700] [--depart=est,sud] [--radius 150] [--saison hiver] [--visite départ] [--detail 375]
+ *        [--decale 115] [--portee 150] [--tout] [--json]
  *
  * Rend, par visite et par maillage, le nombre d'éléments (sommets ou instances)
  * perdus, gagnés, ou restés en place avec un autre aspect. Le « montage direct
@@ -25,7 +26,7 @@ const flag = (name, fallback) => {
 const root = resolve(flag('root', join(import.meta.dirname, '..')));
 const port = Number(process.env.PORT) || 4300 + Math.floor(Math.random() * 500);
 const query = new URLSearchParams({ lieu: flag('lieu', 'station-montreuil-bellay') });
-for (const name of ['lng', 'lat', 'saison']) if (flag(name, null)) query.set(name, flag(name, null));
+for (const name of ['lng', 'lat', 'saison', 'detail']) if (flag(name, null)) query.set(name, flag(name, null));
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
   .catch(() => import('/opt/node-tools/node_modules/playwright/index.js'))
@@ -40,7 +41,7 @@ try {
   page.on('pageerror', (e) => console.error('erreur de page :', e.message));
   await page.goto(`http://localhost:${port}/demo/lab/permanence.html?${query}`);
   await page.waitForFunction('window.permanenceLabReady === true', null, { timeout: 60000 });
-  const options = { away: Number(flag('away', 700)), radius: Number(flag('radius', 150)), only: flag('visite', null) };
+  const options = { away: Number(flag('away', 700)), radius: Number(flag('radius', 150)), only: flag('visite', null), shifted: Number(flag('decale', 0)), reach: Number(flag('portee', 0)) };
   if (flag('depart', null)) options.from = flag('depart').split(',').map(Number);
   const result = await page.evaluate((o) => window.permanenceLab.run(o), options);
   if (args.includes('--json')) console.log(JSON.stringify(result));
