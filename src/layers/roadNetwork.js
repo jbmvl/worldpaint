@@ -590,7 +590,7 @@ export function gradeUnpavedNetwork(segments, onPaved) {
  *
  * @param {Array<Object>} roads Tronçons routiers à entailler (vide : aucun).
  * @param {RoadIndex} roadIndex Leur index déjà construit, repris tel quel : la voie ferrée a son propre index, combiné à lui.
- * @param {Array<Object>} rails Profils de `collectCrossingRails`, franchissements résolus.
+ * @param {Array<Object>} rails Profils `rails` de `collectCrossingRails`, franchissements résolus.
  * @param {number} margin Portée du déblai, raccord compris.
  */
 export function cutIndexFor(roads, roadIndex, rails, margin) {

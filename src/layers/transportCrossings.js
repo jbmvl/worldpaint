@@ -18,22 +18,18 @@ const RAIL_GRADE = 0.025;
 const MOTORWAY_CUT_M = 1.5;
 const JUNCTION_REACH_M = 100;
 
+/**
+ * Voies ferrées utiles aux franchissements, en une lecture des tuiles : `rails`
+ * au sol, et `bridges`, qui ne servent qu'à reconnaître un passage inférieur
+ * (ni tranchée ni terrassement ne s'y appliquent).
+ */
 export function collectCrossingRails(source, tiles, frame, elevation) {
-  return collectRails(source, tiles, frame, elevation, (properties) => !properties.brunnel);
-}
-
-// Les ponts ferroviaires ne servent qu'à reconnaître un passage inférieur :
-// ni tranchée ni terrassement ne s'y appliquent.
-export function collectBridgeRails(source, tiles, frame, elevation) {
-  return collectRails(source, tiles, frame, elevation, (properties) => properties.brunnel === 'bridge');
-}
-
-function collectRails(source, tiles, frame, elevation, keep) {
-  const lines = [];
+  const ground = [], bridges = [];
   const { origin, scale, zoom } = frame;
-  const wanted = (properties) => properties.class === 'rail' && keep(properties);
+  const wanted = (properties) => properties.class === 'rail' && (!properties.brunnel || properties.brunnel === 'bridge');
   source.forEachFeature('transportation', tiles, (geometry, properties) => {
     if (!wanted(properties)) return;
+    const lines = properties.brunnel ? bridges : ground;
     const parts = geometry.type === 'LineString' ? [geometry.coordinates] :
       geometry.type === 'MultiLineString' ? geometry.coordinates : [];
     for (const part of parts) {
@@ -44,6 +40,11 @@ function collectRails(source, tiles, frame, elevation, keep) {
       if (points.length > 1) lines.push({ points, profile: 'rail', halfWidth: 1.75, level: roadLevelFor(properties) });
     }
   }, wanted);
+  return { rails: railProfiles(ground, elevation), bridges: railProfiles(bridges, elevation) };
+}
+
+function railProfiles(lines, elevation) {
+  if (!lines.length) return [];
   return mergeRoadLines(lines).chains.map((chain) => {
     const path = subdividePath(chain.points, 4);
     return { path, halfWidth: chain.halfWidth, profile: 'rail',
