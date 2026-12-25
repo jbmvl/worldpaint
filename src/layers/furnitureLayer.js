@@ -1,3 +1,4 @@
+import { lotOf } from '../core/decorLot.js';
 import { finishGeneration } from '../core/generationSteps.js';
 /*
  * furnitureLayer — le coordinateur du mobilier. Il tient ce que toutes les
@@ -135,7 +136,8 @@ import {
 import { buildDomesticFauna } from './furniture/domesticFauna.js';
 import { buildGardenSnowmen } from './furniture/winterFurniture.js';
 import { buildFlamingoColonies, buildOpenPastureFaunaSteps } from './furniture/parcelFauna.js';
-import { drawVisibleBlocks, drawVisibleInstances, setBlocksInOrder, setInstanceBlocks } from './visibleBlocks.js';
+import { LotMeshes } from './lotMeshes.js';
+import { drawVisibleInstances, setInstanceBlocks } from './visibleBlocks.js';
 
 /** Pièces que le shader déplace (rotor, vent, grain du sol) : tirées entières, leur volume n'est pas celui de la géométrie. */
 const MOVING_ITEMS = new Set(['windTurbine', ...WIND_SWAY_ITEMS.keys(), ...GROUND_GRAIN_ITEMS]);
@@ -1189,32 +1191,12 @@ export class FurnitureLayer {
 
   *_applyLinearSteps(kind, buffer) {
     const { THREE } = this;
-    const geometry = yield* coloredProfileGeometrySteps(THREE, buffer, { flat: FLAT_SHADED_LINEAR_KINDS.has(kind), packed: true });
-    if (geometry) setBlocksInOrder(geometry);
-    const existing = this.linear.get(kind);
-
-    if (!geometry) {
-      if (existing) {
-        this.group.remove(existing);
-        existing.geometry.dispose();
-        this.linear.delete(kind);
-      }
-      return;
+    let meshes = this.linear.get(kind);
+    if (!meshes) {
+      const material = FOLIAGE_LINEAR_KINDS.has(kind) ? this.foliageMaterial : this.material;
+      this.linear.set(kind, (meshes = new LotMeshes({ THREE, parent: this.group, material, name: `furniture-${kind}` })));
     }
-
-    if (existing) {
-      existing.geometry.dispose();
-      existing.geometry = geometry;
-      return;
-    }
-
-    const mesh = new THREE.Mesh(geometry, FOLIAGE_LINEAR_KINDS.has(kind) ? this.foliageMaterial : this.material);
-    drawVisibleBlocks(THREE, mesh);
-    mesh.name = `furniture-${kind}`;
-    mesh.matrixAutoUpdate = false;
-    mesh.updateMatrix();
-    this.group.add(mesh);
-    this.linear.set(kind, mesh);
+    yield* meshes.putSteps(yield* coloredProfileGeometrySteps(THREE, buffer, { flat: FLAT_SHADED_LINEAR_KINDS.has(kind), packed: true }), lotOf(this.bubble));
   }
 
   /**
@@ -1685,10 +1667,7 @@ export class FurnitureLayer {
     }
     this.lampGlassMeshes.clear();
 
-    for (const mesh of this.linear.values()) {
-      this.group.remove(mesh);
-      mesh.geometry.dispose();
-    }
+    for (const meshes of this.linear.values()) meshes.dispose();
     this.linear.clear();
     syncGarlandGlow(this);
 

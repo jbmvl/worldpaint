@@ -18,11 +18,17 @@
  *   copié en plus sur le GPU ;
  * - **la case n'est pas une donnée du décor.** Elle ne décide que de ce qui est
  *   envoyé au GPU : la taille et l'origine des cases ne changent pas l'image.
+ *
+ * Avec un lot de décor (`core/decorLot.js`), chaque lot garde ses cases ; une
+ * case tient dans une colonne du sol et sort avec elle, mais les tampons, que
+ * les cases d'un lot partagent, ne sont rendus qu'avec la dernière.
  */
 
+import { WHOLE_LOT, columnKey } from '../core/decorLot.js';
 import { finishGeneration } from '../core/generationSteps.js';
+import { splitByLotSteps } from './lotMeshes.js';
 
-/** Côté d'une case, en mètres : quelques cases dans le carré d'ombre, quelques dizaines dans la portée du détail. */
+/** Côté d'une case, en mètres : quelques cases dans le carré d'ombre, quelques dizaines dans la portée du détail. Un sous-multiple de `COLUMN_M`. */
 export const MESH_CELL_M = 96;
 const TRIANGLES_PER_STEP = 4096;
 
@@ -62,7 +68,7 @@ function* splitByCellsSteps(THREE, geometry, cellM = MESH_CELL_M) {
       if (slot === undefined) {
         slot = cells.length;
         slotOf.set(key, slot);
-        cells.push({ count: 0, start: 0, min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] });
+        cells.push({ column: columnKey(cx * cellM, cz * cellM), count: 0, start: 0, min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] });
       }
     }
     slots[t] = slot;
@@ -100,6 +106,7 @@ function* splitByCellsSteps(THREE, geometry, cellM = MESH_CELL_M) {
       new THREE.Vector3((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2),
       Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2
     );
+    part.userData.column = cell.column;
     return part;
   });
 }
@@ -130,35 +137,69 @@ export class CellMeshes {
     this.group = new THREE.Group();
     this.group.name = name;
     this.group.matrixAutoUpdate = false;
+    /** @type {Array<Array<Object>>} maillages affichés, une liste par lot gardé, puis la frange. */
+    this.lots = [];
+    this._edge = null;
   }
 
-  /** Remplace les maillages par ceux de `geometry` ; `null` les retire. */
-  set(geometry) {
-    finishGeneration(this.setSteps(geometry));
+  /** Pose la géométrie d'un lot ; sans lot, elle remplace tout. `null` : rien à poser. */
+  set(geometry, lot = WHOLE_LOT) {
+    finishGeneration(this.setSteps(geometry, lot));
   }
 
-  /** `set` par lots : les maillages affichés restent en place jusqu'à la dernière étape. */
-  *setSteps(geometry) {
+  /** `set` par étapes : les maillages affichés restent en place jusqu'à la dernière. */
+  *setSteps(geometry, lot = WHOLE_LOT) {
     const { THREE, group } = this;
-    const parts = geometry ? yield* splitByCellsSteps(THREE, geometry) : null;
-    for (const mesh of group.children) mesh.geometry.dispose();
-    group.clear();
-    if (!parts) {
-      this.scene.remove(group);
-      return;
+    const { owned, edge } = lot.whole ? { owned: geometry } : geometry ? yield* splitByLotSteps(THREE, geometry, lot) : {};
+    const parts = owned ? yield* splitByCellsSteps(THREE, owned) : null;
+    const edgeParts = edge ? yield* splitByCellsSteps(THREE, edge) : null;
+    if (lot.whole) {
+      for (const meshes of this.lots) this._drop(meshes);
+      this.lots = [];
     }
-    for (const part of parts) {
-      const mesh = new THREE.Mesh(part, this.material);
-      mesh.name = group.name;
-      mesh.matrixAutoUpdate = false;
-      mesh.castShadow = this.castShadow;
-      mesh.receiveShadow = true;
-      group.add(mesh);
-    }
-    if (!group.parent) this.scene.add(group);
+    if (this._edge) this._drop(this._edge);
+    if (parts) this.lots.push(this._add(parts));
+    this._edge = edgeParts ? this._add(edgeParts) : null;
+    this._attach();
+  }
+
+  /** Retire les cases des colonnes que plus aucun lot ne tient. */
+  release(gone) {
+    this.lots = this.lots.filter((meshes) => {
+      for (const mesh of meshes) if (gone.has(mesh.geometry.userData.column)) this.group.remove(mesh);
+      if (meshes.some((mesh) => mesh.parent)) return true;
+      this._drop(meshes);
+      return false;
+    });
+    this._attach();
   }
 
   dispose() {
     this.set(null);
+  }
+
+  _add(parts) {
+    return parts.map((part) => {
+      const mesh = new this.THREE.Mesh(part, this.material);
+      mesh.name = this.group.name;
+      mesh.matrixAutoUpdate = false;
+      mesh.castShadow = this.castShadow;
+      mesh.receiveShadow = true;
+      this.group.add(mesh);
+      return mesh;
+    });
+  }
+
+  _drop(meshes) {
+    for (const mesh of meshes) {
+      this.group.remove(mesh);
+      mesh.geometry.dispose();
+    }
+  }
+
+  _attach() {
+    const { scene, group } = this;
+    if (!group.children.length) scene.remove(group);
+    else if (!group.parent) scene.add(group);
   }
 }

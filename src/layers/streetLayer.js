@@ -38,7 +38,7 @@ import { streetSurfaceAt } from './townStyle.js';
 import { defaultTheme } from '../themes/default.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
 import { createProfileStore, drainProfileBuffer } from './facetBuffers.js';
-import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
+import { LotMeshes } from './lotMeshes.js';
 
 /** Marge d'un lot autour d'une rive, en mètres (`decorLot`). */
 const STREET_MARGIN_M = 25;
@@ -147,8 +147,7 @@ export class StreetLayer {
       polygonOffsetUnits: -8,
     });
     this.markingMaterial.name = 'street-markings';
-    /** @type {Object|null} */
-    this.markingMesh = null;
+    this.markingMesh = new LotMeshes({ THREE, parent: scene, material: this.markingMaterial, name: 'street-markings', receiveShadow: true });
   }
 
   /**
@@ -672,38 +671,12 @@ export class StreetLayer {
     const { THREE } = this;
     const geometry = yield* storedProfileGeometrySteps(THREE, store);
 
-    yield* this.cells.setSteps(geometry);
+    yield* this.cells.setSteps(geometry, lotOf(this.bubble));
   }
 
   /** Le marquage de la voirie, dans son maillage à lui : ce n'est pas la même matière. */
   _applyMarkings(buffer) {
-    const { THREE } = this;
-    const geometry = toColoredGeometry(THREE, buffer);
-    if (geometry) setBlocksInOrder(geometry);
-
-    if (!geometry) {
-      if (this.markingMesh) {
-        this.scene.remove(this.markingMesh);
-        this.markingMesh.geometry.dispose();
-        this.markingMesh = null;
-      }
-      return;
-    }
-
-    if (this.markingMesh) {
-      this.markingMesh.geometry.dispose();
-      this.markingMesh.geometry = geometry;
-      return;
-    }
-
-    const mesh = new THREE.Mesh(geometry, this.markingMaterial);
-    drawVisibleBlocks(THREE, mesh);
-    mesh.name = 'street-markings';
-    mesh.matrixAutoUpdate = false;
-    mesh.receiveShadow = true;
-    mesh.updateMatrix();
-    this.scene.add(mesh);
-    this.markingMesh = mesh;
+    this.markingMesh.put(toColoredGeometry(this.THREE, buffer), lotOf(this.bubble));
   }
 
   /**
@@ -723,11 +696,7 @@ export class StreetLayer {
     this.disposed = true;
     this.index = null;
     this.cells.dispose();
-    if (this.markingMesh) {
-      this.scene.remove(this.markingMesh);
-      this.markingMesh.geometry.dispose();
-      this.markingMesh = null;
-    }
+    this.markingMesh.dispose();
     this.material.dispose();
     this.markingMaterial.dispose();
   }

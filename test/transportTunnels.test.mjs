@@ -176,7 +176,7 @@ test('l’entaille ordinaire de la route s’arrête elle aussi au portail',asyn
 test('le sol commun couvre l’intervalle entre deux chaussées sans masquer leur ruban',()=>{
   const segments=[tunnel(),tunnel(7,{width:1})];resolveTunnelProfiles(segments,[],ground,{frame:testFrame});
   const layer=render(segments),structure=roofs(segments)[0];
-  const positions=layer.geometry.attributes.position.array;
+  const positions=layer.meshes.meshes[0].geometry.attributes.position.array;
   let floor=false;
   for(let i=0;i<positions.length;i+=3) {
     if(Math.abs(positions[i+1]-structure.platform[0])<.01) floor=true;

@@ -51,7 +51,7 @@ import { reachedRadius } from '../core/decorReach.js';
 import { KeptCut } from '../terrain/keptCut.js';
 import { Kit } from '../models/kit.js';
 import { createFurnitureMaterial } from './furnitureKit.js';
-import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
+import { LotMeshes } from './lotMeshes.js';
 
 /** Marge d'un lot autour d'une voie, en mètres (`decorLot`). */
 const RAIL_MARGIN_M = 10;
@@ -299,13 +299,11 @@ export class RailwayLayer {
     this.group.name = 'railway';
     scene.add(this.group);
 
-    this.ballastMesh = null;
-    this.ballastGeometry = null;
-    this.railMesh = null;
-    this.railGeometry = null;
+    this.ballastMeshes = new LotMeshes({ THREE, parent: this.group, material: this.ballastMaterial, name: 'railway' });
+    this.railMeshes = new LotMeshes({ THREE, parent: this.group, material: this.railMaterial, name: 'railway' });
     this.catenaryMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.catenaryMaterial.name = 'railway-catenary';
-    this.catenaryMesh = null;
+    this.catenaryMeshes = new LotMeshes({ THREE, parent: this.group, material: this.catenaryMaterial, name: 'railway-catenary' });
     this.count = 0;
     this._anchor = null;
     this._frame = null;
@@ -449,82 +447,23 @@ export class RailwayLayer {
   }
 
   _apply(ballastGeometry, railGeometry) {
-    const { THREE } = this;
-    for (const geometry of [ballastGeometry, railGeometry]) if (geometry) setBlocksInOrder(geometry);
-
-    if (!ballastGeometry) {
-      if (this.ballastMesh) {
-        this.group.remove(this.ballastMesh);
-        this.ballastMesh.geometry.dispose();
-        this.ballastMesh = null;
-      }
-      this.ballastGeometry = null;
-    } else if (this.ballastMesh) {
-      this.ballastMesh.geometry.dispose();
-      this.ballastMesh.geometry = ballastGeometry;
-      this.ballastGeometry = ballastGeometry;
-    } else {
-      this.ballastMesh = new THREE.Mesh(ballastGeometry, this.ballastMaterial);
-      this.ballastMesh.name = 'railway';
-      drawVisibleBlocks(THREE, this.ballastMesh);
-      this.ballastMesh.matrixAutoUpdate = false;
-      this.ballastMesh.updateMatrix();
-      this.group.add(this.ballastMesh);
-      this.ballastGeometry = ballastGeometry;
-    }
-
-    if (!railGeometry) {
-      if (this.railMesh) {
-        this.group.remove(this.railMesh);
-        this.railMesh.geometry.dispose();
-        this.railMesh = null;
-      }
-      this.railGeometry = null;
-    } else if (this.railMesh) {
-      this.railMesh.geometry.dispose();
-      this.railMesh.geometry = railGeometry;
-      this.railGeometry = railGeometry;
-    } else {
-      this.railMesh = new THREE.Mesh(railGeometry, this.railMaterial);
-      this.railMesh.name = 'railway';
-      drawVisibleBlocks(THREE, this.railMesh);
-      this.railMesh.matrixAutoUpdate = false;
-      this.railMesh.updateMatrix();
-      this.group.add(this.railMesh);
-      this.railGeometry = railGeometry;
-    }
+    const lot = lotOf(this.bubble);
+    this.ballastMeshes.put(ballastGeometry, lot);
+    this.railMeshes.put(railGeometry, lot);
   }
 
   _applyCatenary(kit) {
-    if (this.catenaryMesh) {
-      this.group.remove(this.catenaryMesh);
-      this.catenaryMesh.geometry.dispose();
-      this.catenaryMesh = null;
-    }
-    if (kit.vertexCount === 0) return;
-    this.catenaryMesh = new this.THREE.Mesh(setBlocksInOrder(kit.toGeometry(this.THREE, 'railway-catenary')), this.catenaryMaterial);
-    drawVisibleBlocks(this.THREE, this.catenaryMesh);
-    this.catenaryMesh.name = 'railway-catenary';
-    this.catenaryMesh.matrixAutoUpdate = false;
-    this.catenaryMesh.updateMatrix();
-    this.group.add(this.catenaryMesh);
+    this.catenaryMeshes.put(kit.vertexCount ? kit.toGeometry(this.THREE, 'railway-catenary') : null, lotOf(this.bubble));
   }
 
   dispose() {
     this.disposed = true;
     this._cut?.clear();
-    this.catenaryMesh?.geometry.dispose();
+    for (const meshes of [this.ballastMeshes, this.railMeshes, this.catenaryMeshes]) meshes.dispose();
     this.catenaryMaterial.dispose();
-    this.catenaryMesh = null;
-    this.ballastMesh?.geometry.dispose();
-    this.railMesh?.geometry.dispose();
     this.ballastMaterial.dispose();
     this.railMaterial.dispose();
     this.ballastTexture.dispose();
     this.scene.remove(this.group);
-    this.ballastMesh = null;
-    this.railMesh = null;
-    this.ballastGeometry = null;
-    this.railGeometry = null;
   }
 }

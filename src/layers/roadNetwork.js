@@ -171,7 +171,7 @@ import {
   roadEdgeNoise,
 } from '../materials/proceduralTextures.js';
 import { defaultTheme } from '../themes/default.js';
-import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
+import { LotMeshes } from './lotMeshes.js';
 
 /**
  * Le pictogramme cycliste, construit une fois : c'est un dessin fixe, en
@@ -1426,11 +1426,11 @@ export class RoadNetwork {
     this._surface = -1;
 
     this.materials = materials;
-    /** @type {Record<string, Object|null>} un maillage par profil rencontré. */
+    /** @type {Record<string, LotMeshes>} par profil rencontré. */
     this.meshes = {};
-    /** @type {Record<string, Object|null>} un maillage de carrefours par revêtement. */
+    /** @type {Record<string, LotMeshes>} les carrefours, par revêtement. */
     this.junctionMeshes = {};
-    /** @type {Object|null} maillage du marquage au sol. */
+    /** @type {LotMeshes|null} le marquage au sol. */
     this.markingMesh = null;
     /** Traits de marquage posés à la dernière reconstruction. */
     this.markings = 0;
@@ -1886,36 +1886,13 @@ export class RoadNetwork {
   _applyMarkings(buffer) { return finishGeneration(this._applyMarkingsSteps(buffer)); }
 
   *_applyMarkingsSteps(buffer) {
-    const { THREE } = this;
-    const geometry = yield* coloredProfileGeometrySteps(THREE, buffer);
-    if (geometry) setBlocksInOrder(geometry);
-
-    if (!geometry) {
-      if (this.markingMesh) {
-        this.scene.remove(this.markingMesh);
-        this.markingMesh.geometry.dispose();
-        this.markingMesh = null;
-      }
-      return;
-    }
-
-    if (this.markingMesh) {
-      this.markingMesh.geometry.dispose();
-      this.markingMesh.geometry = geometry;
-      return;
-    }
-
-    const mesh = new THREE.Mesh(geometry, this.materials.markings);
-    drawVisibleBlocks(THREE, mesh);
-    mesh.name = 'road-markings';
-    mesh.matrixAutoUpdate = false;
-    mesh.receiveShadow = true;
-    mesh.updateMatrix();
-    // Après les rubans **et** après les surfaces de carrefour : le marquage
-    // est ce qu'on peint en dernier sur une chaussée revêtue.
-    mesh.renderOrder = 1 + ROAD_PROFILE_ORDER.length + 2;
-    this.scene.add(mesh);
-    this.markingMesh = mesh;
+    this.markingMesh ??= new LotMeshes({
+      THREE: this.THREE, parent: this.scene, material: this.materials.markings, name: 'road-markings', receiveShadow: true,
+      // Après les rubans **et** après les surfaces de carrefour : le marquage
+      // est ce qu'on peint en dernier sur une chaussée revêtue.
+      renderOrder: 1 + ROAD_PROFILE_ORDER.length + 2,
+    });
+    yield* this.markingMesh.putSteps(yield* coloredProfileGeometrySteps(this.THREE, buffer), lotOf(this.bubble));
   }
 
   /** Revêtement d'un profil : celui de sa surface de carrefour. */
@@ -1932,76 +1909,28 @@ export class RoadNetwork {
   _applyJunctionBuffer(surface, buffer) { return finishGeneration(this._applyJunctionBufferSteps(surface, buffer)); }
 
   *_applyJunctionBufferSteps(surface, buffer) {
-    const { THREE } = this;
-    const geometry = yield* ribbonProfileGeometrySteps(THREE, buffer);
-    if (geometry) setBlocksInOrder(geometry);
-    const existing = this.junctionMeshes[surface];
-
-    if (!geometry) {
-      if (existing) {
-        this.scene.remove(existing);
-        existing.geometry.dispose();
-        this.junctionMeshes[surface] = null;
-      }
-      return;
-    }
-
-    if (existing) {
-      existing.geometry.dispose();
-      existing.geometry = geometry;
-      return;
-    }
-
-    const mesh = new THREE.Mesh(geometry, this.materials.junctions[surface]);
-    drawVisibleBlocks(THREE, mesh);
-    mesh.name = `road-junction-${surface}`;
-    mesh.matrixAutoUpdate = false;
-    mesh.receiveShadow = true;
-    mesh.updateMatrix();
-    // Après tous les rubans : la surface d'un carrefour est ce qui les relie,
-    // elle se pose donc par-dessus leurs bouches et non l'inverse. Un
-    // carrefour de chemins se dessine avant celui des chaussées bitumées.
-    mesh.renderOrder = 1 + ROAD_PROFILE_ORDER.length + (isPaved({ surface }) ? 3 : 1);
-    this.scene.add(mesh);
-    this.junctionMeshes[surface] = mesh;
+    this.junctionMeshes[surface] ??= new LotMeshes({
+      THREE: this.THREE, parent: this.scene, material: this.materials.junctions[surface], name: `road-junction-${surface}`, receiveShadow: true,
+      // Après tous les rubans : la surface d'un carrefour est ce qui les relie,
+      // elle se pose donc par-dessus leurs bouches et non l'inverse. Un
+      // carrefour de chemins se dessine avant celui des chaussées bitumées.
+      renderOrder: 1 + ROAD_PROFILE_ORDER.length + (isPaved({ surface }) ? 3 : 1),
+    });
+    yield* this.junctionMeshes[surface].putSteps(yield* ribbonProfileGeometrySteps(this.THREE, buffer), lotOf(this.bubble));
   }
 
   _applyBuffer(profile, buffer) { return finishGeneration(this._applyBufferSteps(profile, buffer)); }
 
   *_applyBufferSteps(profile, buffer) {
-    const { THREE } = this;
-    const geometry = yield* ribbonProfileGeometrySteps(THREE, buffer);
-    if (geometry) setBlocksInOrder(geometry);
-    const existing = this.meshes[profile];
-
-    if (!geometry) {
-      if (existing) {
-        this.scene.remove(existing);
-        existing.geometry.dispose();
-        this.meshes[profile] = null;
-      }
-      return;
-    }
-
-    if (existing) {
-      existing.geometry.dispose();
-      existing.geometry = geometry;
-      return;
-    }
-
-    const mesh = new THREE.Mesh(geometry, this.materials.byProfile[profile]);
-    drawVisibleBlocks(THREE, mesh);
-    mesh.name = `road-${profile}`;
-    mesh.matrixAutoUpdate = false;
-    mesh.receiveShadow = true;
-    mesh.updateMatrix();
     // Après le terrain, dans l'ordre de la hiérarchie : la voie la plus importante se dessine par-dessus.
     // Un chemin passe avant tout ce qui est revêtu, marquage compris.
     const rank = ROAD_PROFILE_ORDER.length - ROAD_PROFILE_ORDER.indexOf(profile);
     const paved = isPaved(this.theme.roads.profiles[profile]);
-    mesh.renderOrder = 1 + rank + (paved ? ROAD_PROFILE_ORDER.length + 2 : 0);
-    this.scene.add(mesh);
-    this.meshes[profile] = mesh;
+    this.meshes[profile] ??= new LotMeshes({
+      THREE: this.THREE, parent: this.scene, material: this.materials.byProfile[profile], name: `road-${profile}`, receiveShadow: true,
+      renderOrder: 1 + rank + (paved ? ROAD_PROFILE_ORDER.length + 2 : 0),
+    });
+    yield* this.meshes[profile].putSteps(yield* ribbonProfileGeometrySteps(this.THREE, buffer), lotOf(this.bubble));
   }
 
   dispose() {
@@ -2016,19 +1945,7 @@ export class RoadNetwork {
     this.earthworks = null;
     this.junctionAreas = null;
     this.bubble?.setRoadCut?.(null); // sinon un changement d'observateur laisse des tranchées vides
-    for (const store of [this.meshes, this.junctionMeshes]) {
-      for (const key of Object.keys(store)) {
-        const mesh = store[key];
-        if (!mesh) continue;
-        this.scene.remove(mesh);
-        mesh.geometry.dispose();
-        store[key] = null;
-      }
-    }
-    if (this.markingMesh) {
-      this.scene.remove(this.markingMesh);
-      this.markingMesh.geometry.dispose();
-      this.markingMesh = null;
-    }
+    for (const store of [this.meshes, this.junctionMeshes]) for (const meshes of Object.values(store)) meshes.dispose();
+    this.markingMesh?.dispose();
   }
 }

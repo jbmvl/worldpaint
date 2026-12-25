@@ -244,23 +244,21 @@ export function buildChristmasGarlands(layer, buffer, facades, roadIndex, here, 
   return out;
 }
 
-/** Aligne le maillage allumé de nuit sur la géométrie de jour, qu'il partage. */
+/** Aligne les maillages allumés de nuit sur ceux de jour, dont ils partagent la géométrie. */
 export function syncGarlandGlow(layer) {
-  const source = layer.linear.get('garland');
-  let glow = layer.garlandGlow;
-  if (!source) {
-    if (glow) layer.group.remove(glow);
-    layer.garlandGlow = null;
-    return;
+  const sources = layer.linear.get('garland')?.meshes ?? [];
+  if (layer.garlandGlow) layer.group.remove(layer.garlandGlow);
+  layer.garlandGlow = null;
+  if (!sources.length) return;
+  const glow = new layer.THREE.Group();
+  glow.name = 'furniture-garland-glow';
+  for (const { geometry } of sources) {
+    const mesh = new layer.THREE.Mesh(geometry, layer.lampGlassMaterial);
+    mesh.name = glow.name;
+    mesh.matrixAutoUpdate = false;
+    glow.add(mesh);
   }
-  if (!glow) {
-    glow = new layer.THREE.Mesh(source.geometry, layer.lampGlassMaterial);
-    glow.name = 'furniture-garland-glow';
-    glow.matrixAutoUpdate = false;
-    glow.updateMatrix();
-    layer.group.add(glow);
-    layer.garlandGlow = glow;
-  }
-  glow.geometry = source.geometry;
   glow.visible = layer.lampGlassMaterial.opacity > 0.01;
+  layer.group.add(glow);
+  layer.garlandGlow = glow;
 }

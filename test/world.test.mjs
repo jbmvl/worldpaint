@@ -9100,7 +9100,7 @@ function stubBubble(elevation = 0) {
 
 /** Hauteurs des sommets produits par une couche d'ouvrages. */
 function worksHeights(layer) {
-  const positions = layer.mesh?.geometry.attributes.position?.array || [];
+  const positions = layer.meshes.meshes[0]?.geometry.attributes.position?.array || [];
   const out = [];
   for (let i = 1; i < positions.length; i += 3) out.push(positions[i]);
   return out;
@@ -9250,7 +9250,7 @@ test('sur un versant, un voile de pile se fonde sur son propre terrain', () => {
   assert.ok(layer.rebuild([segment], { x: 50, z: 0 }));
   assert.ok(layer.counts.piers >= 4, `des appuis (${layer.counts.piers})`);
 
-  const positions = layer.mesh.geometry.attributes.position.array;
+  const positions = layer.meshes.meshes[0].geometry.attributes.position.array;
   for (let i = 0; i < positions.length; i += 3) {
     const [x, y, z] = [positions[i], positions[i + 1], positions[i + 2]];
     assert.ok(y >= slope(x, z) - 1e-3, `rien d’enterré sous son propre sol (${y} < ${slope(x, z)})`);
@@ -9277,7 +9277,7 @@ test('un tunnel reçoit deux portails et une voûte continue ouverte', () => {
   assert.equal(layer.counts.portals, 2, 'une tête par bout');
 
   const xs = [];
-  const positions = layer.mesh.geometry.attributes.position.array;
+  const positions = layer.meshes.meshes[0].geometry.attributes.position.array;
   for (let i = 0; i < positions.length; i += 3) xs.push(positions[i]);
   assert.ok(xs.some((x) => x > 105 && x < 145), 'la voûte continue dans la montagne');
   assert.equal(layer.tunnelMouths.length, 2);
@@ -15070,7 +15070,7 @@ test('les culées rejoignent le front de tranchée sans barrer les voies inféri
     platform: new Float32Array(21).fill(10), works: new Uint8Array(21).fill(WORK_BRIDGE) };
   const earthworks = { index: { queryAll: (x) => x > 40 && x < 60 ? [{ segment: { delta: [-8] }, row: 0 }] : [] } };
   layer.rebuild([segment], { x: 50, z: 0 }, { earthworks });
-  const p = layer.mesh.geometry.attributes.position.array;
+  const p = layer.meshes.meshes[0].geometry.attributes.position.array;
   const feet = [];
   for (let i = 0; i < p.length; i += 3) if (p[i + 1] < 1) feet.push(p[i]);
   assert.ok(feet.some((x) => Math.abs(x - 20) < 2), 'culée côté entrée du creux');

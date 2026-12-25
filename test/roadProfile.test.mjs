@@ -87,7 +87,7 @@ test('le tablier et ses parapets suivent les rampes jusqu’au premier contact a
     bubble:{frame:testFrame, verticalScale:1, surfaceElevationAtLocal:() => 0}});
   layer.rebuild([s], {x:90,z:0});
   assert.equal(layer.counts.spans, 1);
-  const positions = layer.geometry.attributes.position.array;
+  const positions = layer.meshes.meshes[0].geometry.attributes.position.array;
   for (const x of [15, 30, 150, 165]) {
     const hauteurs = [];
     for (let i = 0; i < positions.length; i += 3) {
@@ -118,7 +118,7 @@ test('une route suspendue porte ses piles sur le sol final', () => {
   const bubble={frame:testFrame,verticalScale:1,surfaceElevationAtLocal:()=>0};
   const layer=new BridgeLayer({THREE,scene:new THREE.Scene(),bubble});
   assert.ok(layer.rebuild([s],{x:0,z:0}));assert.ok(layer.counts.piers>=2);
-  const p=layer.geometry.attributes.position.array;
+  const p=layer.meshes.meshes[0].geometry.attributes.position.array;
   assert.ok(Array.from(p).every(Number.isFinite));assert.ok(Array.from(p).some((v,i)=>i%3===1&&v===0));
   layer.dispose();
 });
@@ -187,7 +187,7 @@ test('un carrefour suspendu reçoit une dalle commune avec ses bouches ouvertes'
   const layer=new BridgeLayer({THREE,scene:new THREE.Scene(),bubble:{frame:testFrame,verticalScale:1,surfaceElevationAtLocal:()=>0}});
   layer.rebuild(network.segments,{x:0,z:0},{areas:network.areas});
   assert.equal(layer.counts.spans,5,'quatre bras et une dalle de carrefour');
-  assert.ok(Array.from(layer.geometry.attributes.position.array).every(Number.isFinite));
+  assert.ok(Array.from(layer.meshes.meshes[0].geometry.attributes.position.array).every(Number.isFinite));
   for(const mouth of network.areas.areas[0].mouths) {
     const p=mouth.centre;
     for(const edge of network.areas.areas[0].edges) for(let i=1;i<edge.points.length;i++) {
@@ -224,7 +224,7 @@ test('les piles d’une portion suspendue laissent libre la chaussée inférieur
   const layer=new BridgeLayer({THREE,scene:new THREE.Scene(),bubble:{frame:testFrame,verticalScale:1,surfaceElevationAtLocal:()=>0}});
   const roadIndex={queryAll:(x,z)=>Math.abs(x)<5&&Math.abs(z)<60?[{segment:lower}]:[],deckAt:()=>0};
   layer.rebuild([upper],{x:0,z:0},{roadIndex});
-  const p=layer.geometry.attributes.position.array;
+  const p=layer.meshes.meshes[0].geometry.attributes.position.array;
   for(let i=0;i<p.length;i+=3) if(p[i+1]<5) assert.ok(Math.abs(p[i])>4,'aucun appui dans le passage');
   assert.ok(layer.counts.piers>0);layer.dispose();
 });

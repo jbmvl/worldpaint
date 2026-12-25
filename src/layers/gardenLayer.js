@@ -26,7 +26,7 @@ import { inCorridor } from './roadCorridor.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
 import { createFacetBuffer, facetBufferSize, facetGeometrySteps, pushValues } from './facetBuffers.js';
 import { createFurnitureMaterial } from './furnitureKit.js';
-import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
+import { LotMeshes } from './lotMeshes.js';
 
 /** Marge d'un lot autour d'une maison, en mètres (`decorLot`). */
 const GARDEN_LOT_MARGIN_M = 25;
@@ -299,8 +299,6 @@ export class GardenLayer {
     this.bubble = bubble;
     this.roads = roads;
     this.disposed = false;
-    this.mesh = null;
-    this.geometry = null;
     this.count = 0;
     this.trees = [];
 
@@ -308,6 +306,7 @@ export class GardenLayer {
     // d'épaisseur) : les deux couches partagent un seul programme GPU.
     this.material = createFurnitureMaterial(THREE);
     this.material.name = 'gardens';
+    this.meshes = new LotMeshes({ THREE, parent: scene, material: this.material, name: 'gardens', castShadow: true, receiveShadow: true });
   }
 
   /**
@@ -482,45 +481,15 @@ export class GardenLayer {
 
   /** (Ré)alimente le maillage fusionné. */
   *_applySteps(buffer) {
-    const { THREE } = this;
-    if (buffer.positions.length === 0) {
-      this._clearMesh();
-      return;
-    }
-
-    const geometry = yield* facetGeometrySteps(THREE, buffer);
-    this._bufferSize = facetBufferSize(buffer);
-    if (geometry) setBlocksInOrder(geometry);
-
-    if (this.mesh) {
-      this.geometry.dispose();
-      this.mesh.geometry = geometry;
-    } else {
-      const mesh = new THREE.Mesh(geometry, this.material);
-      mesh.name = 'gardens';
-      mesh.matrixAutoUpdate = false;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.updateMatrix();
-      drawVisibleBlocks(THREE, mesh);
-      this.scene.add(mesh);
-      this.mesh = mesh;
-    }
-    this.geometry = geometry;
-  }
-
-  _clearMesh() {
-    if (!this.mesh) return;
-    this.scene.remove(this.mesh);
-    this.geometry?.dispose();
-    this.mesh = null;
-    this.geometry = null;
+    const geometry = buffer.positions.length ? yield* facetGeometrySteps(this.THREE, buffer) : null;
+    if (geometry) this._bufferSize = facetBufferSize(buffer);
+    yield* this.meshes.putSteps(geometry, lotOf(this.bubble));
   }
 
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
-    this._clearMesh();
+    this.meshes.dispose();
     this.material.dispose();
   }
 }

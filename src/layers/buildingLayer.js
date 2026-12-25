@@ -2426,7 +2426,7 @@ export class BuildingLayer {
       this._wallSize = facetBufferSize(walls);
       this._lampSize = facetBufferSize(lamps);
     }
-    yield* this.cells.setSteps(wallGeometry);
+    yield* this.cells.setSteps(wallGeometry, lotOf(this.bubble));
     this.terraceMeshes.set(terraces);
 
     this.count = built;

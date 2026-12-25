@@ -1,3 +1,4 @@
+import { lotOf } from '../core/decorLot.js';
 import { appendTunnelSeams } from './tunnelSeams.js';
 import { vaultProfile, PORTAL_ARC_STEPS, PORTAL_CLEARANCE_M } from './tunnelGeometry.js';
 export { vaultProfile, PORTAL_ARC_STEPS, PORTAL_CLEARANCE_M } from './tunnelGeometry.js';
@@ -69,7 +70,7 @@ import { defaultTheme } from '../themes/default.js';
 import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
 import { createFurnitureMaterial } from './furnitureKit.js';
 import { srgb } from '../core/color.js';
-import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
+import { LotMeshes } from './lotMeshes.js';
 
 /** Portée des ouvrages autour du point de reconstruction, en mètres (celle de la voirie). */
 export const BRIDGE_RADIUS_M = DECOR_STABLE_RADIUS_M;
@@ -174,8 +175,7 @@ export class BridgeLayer {
 
     // Les tests montent la couche sur un THREE réduit, sans maillage instancié.
     this.lighting = THREE.InstancedMesh ? new TunnelLighting(THREE, scene, theme.tunnelLights ?? defaultTheme.tunnelLights) : null;
-    this.mesh = null;
-    this.geometry = null;
+    this.meshes = new LotMeshes({ THREE, parent: scene, material: this.material, name: 'bridge', castShadow: true, receiveShadow: true });
   }
 
   /**
@@ -700,45 +700,13 @@ export class BridgeLayer {
   }
 
   _apply(geometry) {
-    const { THREE } = this;
-
-    if (!geometry) {
-      if (this.mesh) {
-        this.scene.remove(this.mesh);
-        this.mesh.geometry.dispose();
-        this.mesh = null;
-        this.geometry = null;
-      }
-      return;
-    }
-
-    setBlocksInOrder(geometry);
-    if (this.mesh) {
-      this.geometry.dispose();
-      this.mesh.geometry = geometry;
-    } else {
-      const mesh = new THREE.Mesh(geometry, this.material);
-      mesh.name = 'bridge';
-      drawVisibleBlocks(THREE, mesh);
-      mesh.matrixAutoUpdate = false;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.updateMatrix();
-      this.scene.add(mesh);
-      this.mesh = mesh;
-    }
-    this.geometry = geometry;
+    this.meshes.put(geometry, lotOf(this.bubble));
   }
 
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
-    if (this.mesh) {
-      this.scene.remove(this.mesh);
-      this.mesh.geometry.dispose();
-      this.mesh = null;
-      this.geometry = null;
-    }
+    this.meshes.dispose();
     this.material.dispose();
     this.lighting?.dispose();
   }

@@ -91,7 +91,7 @@ async function renderAccess(ground, meshBelow = 0) {
 }
 // Le radier, relevé devant le seuil ouest : sa teinte et sa place dans le gabarit.
 function floorBefore(layer) {
-  const positions=layer.geometry.attributes.position.array,out=[];
+  const positions=layer.meshes.meshes[0].geometry.attributes.position.array,out=[];
   for(let i=0;i<positions.length;i+=3)
     if(positions[i]<-20.5 && Math.abs(Math.abs(positions[i+2])-1.4)<1e-3 && positions[i+1]<0.3) out.push({x:positions[i],y:positions[i+1]});
   return out;
