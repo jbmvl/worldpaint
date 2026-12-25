@@ -7,13 +7,15 @@ import { finishGeneration } from '../src/core/generationSteps.js';
 
 test('une tuile dense se visite par lots, dans le même ordre et avec le même filtre', () => {
   const source=Object.create(VectorTileSource.prototype);source.zoom=0;
-  const features=Array.from({length:100},(_,i)=>({properties:{i},toGeoJSON:()=>({geometry:{type:'Point',coordinates:[i,0]},properties:{i}})}));
+  const features=Array.from({length:300},(_,i)=>({properties:{i},toGeoJSON:()=>({geometry:{type:'Point',coordinates:[i,0]},properties:{i}})}));
   source.tiles=new Map([[tileKey(0,0,0),{x:0,y:0,z:0,tile:{layers:{poi:{length:features.length,feature:i=>features[i]}}}}]]);
   const expected=[],actual=[],keep=p=>p.i%2===0;
   source.forEachFeature('poi',[{x:0,y:0}],(g,p,b)=>expected.push([g,p,b]),keep);
   const steps=source.forEachFeatureSteps('poi',[{x:0,y:0}],(g,p,b)=>actual.push([g,p,b]),keep);
-  assert.equal(steps.next().done,false);assert.equal(actual.length,0);
-  assert.equal(steps.next().done,false);assert.equal(actual.length,1);
+  // Une pause au 64e écarté, une autre au 64e sommet rendu : ni l'un ni l'autre ne s'étend sans céder.
+  assert.equal(steps.next().done,false);assert.equal(actual.length,64);
+  assert.equal(steps.next().done,false);assert.equal(actual.length,64);
+  assert.equal(steps.next().done,false);assert.equal(actual.length,128);
   finishGeneration(steps);assert.deepEqual(actual,expected);
 });
 test('la collecte urbaine exécute aussi les étapes d’absorption', () => {

@@ -18,6 +18,16 @@ export const VECTOR_ZOOM = 14;
 
 /** Entités écartées d'affilée entre deux étapes : quelques centièmes de milliseconde. */
 const REJECTED_PER_STEP = 64;
+/** Sommets rendus entre deux étapes : une étape traverse cinq générateurs, ce qu'un point ou une maison de cinq sommets ne vaut pas. */
+const VERTICES_PER_STEP = 64;
+
+function vertexCount(node) {
+  if (typeof node[0] === 'number') return 1;
+  if (typeof node[0]?.[0] === 'number') return node.length;
+  let count = 1;
+  for (const part of node) count += vertexCount(part);
+  return count;
+}
 
 /**
  * Emprise géographique d'une tuile, en longitude/latitude. Sert à couper une
@@ -195,6 +205,7 @@ export class VectorTileSource {
       const slots = this._decoded ? decodedSlots(this._decoded, entry, sourceLayer, layer.length) : null;
 
       let rejected = 0;
+      let vertices = 0;
       for (let i = 0; i < layer.length; i++) {
         let record = slots?.[i];
         let feature = null;
@@ -209,7 +220,10 @@ export class VectorTileSource {
           if (++rejected % REJECTED_PER_STEP === 0) yield;
           continue;
         }
-        yield;
+        if (vertices >= VERTICES_PER_STEP) {
+          vertices = 0;
+          yield;
+        }
         if (!record) {
           let geojson = null;
           try {
@@ -223,7 +237,9 @@ export class VectorTileSource {
           // écarte sont des milliers en ville, et les retenir coûte plus que les relire.
           if (slots) slots[i] = record;
         }
-        if (record.geometry) callback(record.geometry, record.properties, bounds, record.id);
+        if (!record.geometry) continue;
+        vertices += vertexCount(record.geometry.coordinates);
+        callback(record.geometry, record.properties, bounds, record.id);
       }
     }
   }

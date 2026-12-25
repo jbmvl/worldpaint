@@ -234,14 +234,14 @@ export function* ribbonProfileGeometrySteps(THREE, buffer) {
   return geometry;
 }
 
-/** Réserve déjà encodée : garde ses tableaux et calcule les normales par lots. */
+/** Réserve déjà encodée : garde ses tableaux, sauf l'index s'il tient sur 16 bits, et calcule les normales par lots. */
 export function* storedProfileGeometrySteps(THREE, store) {
   const positions = store.positions.data.subarray(0, store.positions.length);
   const indices = store.indices.data.subarray(0, store.indices.length);
   const geometry = yield* coloredProfileGeometrySteps(THREE, { positions, indices }, { packed: true });
   if (!geometry) return null;
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+  if (geometry.index.array.BYTES_PER_ELEMENT === 4) geometry.setIndex(new THREE.BufferAttribute(indices, 1));
   geometry.setAttribute('color', new THREE.BufferAttribute(store.colors.data.subarray(0, store.colors.length), 3, true));
   if (store.marks) geometry.setAttribute(store.markAttribute, new THREE.BufferAttribute(store.marks.data.subarray(0, store.marks.length), 3));
   return releaseAfterUpload(geometry);

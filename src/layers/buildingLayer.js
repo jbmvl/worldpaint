@@ -207,19 +207,40 @@ export const PERSONALITY_TWIN_RADIUS_M = 40;
 export function mergeTwinPersonalities(list, radius = PERSONALITY_TWIN_RADIUS_M) {
   const ordered = list.slice().sort((a, b) => a.x - b.x || a.z - b.z);
   const kept = [];
+  const byName = new Map();
   for (const p of ordered) {
-    const twin =
-      p.name &&
-      kept.some(
-        (k) => k.name === p.name && k.class === p.class && Math.hypot(k.x - p.x, k.z - p.z) < radius
-      );
-    if (!twin) kept.push(p);
+    if (p.name) {
+      const namesakes = byName.get(p.name);
+      if (!namesakes) byName.set(p.name, [p]);
+      else if (namesakes.some((k) => k.class === p.class && Math.hypot(k.x - p.x, k.z - p.z) < radius)) continue;
+      else namesakes.push(p);
+    }
+    kept.push(p);
   }
   return kept;
 }
 
 /** Débord, en mètres, au-delà duquel une partie n'appartient plus à la ruine qu'elle longe. */
 export const RUIN_PART_MARGIN_M = 2;
+
+/** Place d'une emprise dans `footprintBoxes` : minX, maxX, minZ, maxZ. */
+const BOX_STRIDE = 4;
+
+/**
+ * Boîtes des emprises, à plat : chaque point d'intérêt les balaie toutes.
+ * Une emprise illisible a une boîte vide, que rien ne touche.
+ */
+function footprintBoxes(candidates, boxed = (c) => c) {
+  const boxes = new Float64Array(candidates.length * BOX_STRIDE);
+  for (let i = 0, at = 0; i < candidates.length; i++, at += BOX_STRIDE) {
+    const c = boxed(candidates[i]);
+    boxes[at] = c.footprint ? c.minX : Infinity;
+    boxes[at + 1] = c.footprint ? c.maxX : -Infinity;
+    boxes[at + 2] = c.footprint ? c.minZ : Infinity;
+    boxes[at + 3] = c.footprint ? c.maxZ : -Infinity;
+  }
+  return boxes;
+}
 
 /**
  * Donne à chaque point d'intérêt un seul bâtiment : le plus grand de ceux qui
@@ -254,14 +275,16 @@ export function* assignPersonalitiesSteps(candidates, personalities, outlines = 
     if (home) homes.set(p, home);
   }
   const claimed = new Set(homes.values());
+  const boxes = footprintBoxes(available, (c) => c.whole || c);
   for (const p of personalities) {
     yield;
     let best = p.named ? homes.get(p) ?? null : null;
-    for (const c of p.named ? [] : available) {
+    for (let i = 0, at = 0; !p.named && i < available.length; i++, at += BOX_STRIDE) {
+      if (p.x < boxes[at] || p.x > boxes[at + 1] || p.z < boxes[at + 2] || p.z > boxes[at + 3]) continue;
+      const c = available[i];
       // Une emprise creusée par une partie garde son tout : l'édifice reste le
       // plus grand qui contient le point, et ses parties restent les siennes.
       const w = c.whole || c;
-      if (!w.footprint || p.x < w.minX || p.x > w.maxX || p.z < w.minZ || p.z > w.maxZ) continue;
       if (!pointInRing(w.footprint, p.x, p.z)) continue;
       const bw = best && (best.whole || best);
       if (!best || w.area > bw.area || (w.area === bw.area && (c.area > best.area || c.area === best.area && (c.x - best.x || c.z - best.z) < 0))) best = c;
@@ -956,7 +979,7 @@ function gatherStreetEdges(ring, roadIndex, sounding) {
     streetEdges[at + 3] = q.z;
     streetEdges[at + 4] = half;
     streetEdges[at + 5] = streetRank(segment) * STREET_RANK_M;
-  });
+  }, 0);
 }
 
 /**
@@ -1074,7 +1097,7 @@ function outlineWithin(ring, x, z, m) {
   return false;
 }
 
-function* frontageBlockSteps(home, candidates, gapOf, free) {
+function* frontageBlockSteps(home, candidates, gapOf, free, boxes = footprintBoxes(candidates)) {
   if (!home.footprint) return null;
   const m = ENSEMBLE_GAP_M;
   // Un sommet de `from` à moins de `m` du contour de `to`.
@@ -1086,9 +1109,11 @@ function* frontageBlockSteps(home, candidates, gapOf, free) {
     return false;
   };
   const members = [];
-  for (const c of candidates) {
-    if (c === home || !c.footprint) continue;
-    if (c.minX > home.maxX + m || c.maxX < home.minX - m || c.minZ > home.maxZ + m || c.maxZ < home.minZ - m) continue;
+  const minX = home.minX - m, maxX = home.maxX + m, minZ = home.minZ - m, maxZ = home.maxZ + m;
+  for (let i = 0, at = 0; i < candidates.length; i++, at += BOX_STRIDE) {
+    if (boxes[at] > maxX || boxes[at + 1] < minX || boxes[at + 2] > maxZ || boxes[at + 3] < minZ) continue;
+    const c = candidates[i];
+    if (c === home) continue;
     if (near(c, home) || near(home, c)) members.push(c);
   }
   if (!members.length) return null;
@@ -2801,11 +2826,12 @@ export class BuildingLayer {
     const owners = yield* assignPersonalitiesSteps(candidates, personalities, outlines);
     yield;
     if (this._roadIndex) {
+      const boxes = footprintBoxes(candidates);
       const gapOf = (c, ensemble) => frontageScore(c.footprint, this._roadIndex, ensemble);
       for (const [home, p] of [...owners]) {
         if (p.secondary || p.named || !regionalLookFor(p.kind, this.region, this.theme)?.front) continue;
         yield;
-        const block = yield* frontageBlockSteps(home, candidates, gapOf, (c) => !owners.has(c));
+        const block = yield* frontageBlockSteps(home, candidates, gapOf, (c) => !owners.has(c), boxes);
         if (!block) continue;
         owners.delete(home);
         owners.set(block, p);

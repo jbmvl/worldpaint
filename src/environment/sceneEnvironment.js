@@ -20,6 +20,9 @@
  * nightHorizon }`) ; elle seule sait d'où vient sa direction artistique.
  *
  * La nuit porte une lune, des étoiles fixes et les passages de nightTraffic.js.
+ * La lune est à sa vraie place à cette date et en ce lieu ; sa phase n'est pas
+ * un réglage : le shader éclaire une sphère par le soleil. Une nuit peut donc
+ * être sans lune.
  * Ceux-ci sont calculés sur la sphère (sans couture UV) et avancent en temps
  * réel, indépendamment de l'heure simulée. Leur finesse tient compte du pixel.
  * Les nuages de Preetham y restent, repeints en gris de nuit (leur masque est
@@ -71,6 +74,8 @@ import { Precipitation } from './precipitation.js';
 import { Debris } from './debris.js';
 import {
   sunDirection,
+  moonDirection,
+  moonIllumination,
   snapToShadowTexels,
   SHADOW_RADIUS_M,
   SHADOW_DISTANCE_M,
@@ -79,6 +84,7 @@ import {
 } from './shadowFrame.js';
 import { NIGHT_TRAFFIC_GLSL, updateNightTraffic } from './nightTraffic.js';
 import { SunShadowChunks } from './sunShadowChunks.js';
+import { ShadowCasters } from './shadowCasters.js';
 import { reliefShadowHeights } from '../terrain/reliefShadow.js';
 import { defaultTheme } from '../themes/default.js';
 
@@ -202,11 +208,14 @@ const NIGHT_CLOUD_GAIN = 1.6;
 /** Part des étoiles éteinte par la nuit américaine : un ciel éclairci les noie. */
 const DAY_FOR_NIGHT_STAR_FADE = 0.6;
 /**
- * Hauteur de soleil sur laquelle la lumière directe s'efface au passage
- * soleil → lune, en nuit américaine : sans ce creux, l'éclairage du relief
+ * Hauteur d'astre sur laquelle la lumière directe s'efface quand elle change
+ * de source, en nuit américaine (soleil → lune, lune qui se couche) : sans ce creux, l'éclairage du relief
  * basculerait d'un côté à l'autre d'une image à la suivante.
  */
 const DAY_FOR_NIGHT_HANDOVER_Y = 0.05;
+
+/** Hauteur de lune, de part et d'autre de l'horizon, où sa lueur s'éteint. */
+const MOON_SET_Y = 0.05;
 
 /** Échelle du bruit de nuages (la valeur par défaut de three, 0,0002, couvre tout le ciel d'une seule valeur : aucun nuage n'apparaît). */
 const CLOUD_SCALE = 0.0015;
@@ -265,6 +274,24 @@ function hexToLinear(hex) {
   const n = parseInt(clean.length === 3 ? clean.replace(/(.)/g, '$1$1') : clean, 16);
   const srgb = [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
   return srgb.map((c) => Math.pow(c, 2.2));
+}
+
+/**
+ * three.js adosse à la carte d'ombre une cible de couleur RGBA que personne ne
+ * lit (l'ombre vient de la profondeur) : un canal suffit, trois octets de moins
+ * par texel. Un accesseur, car la carte renaît à chaque changement de taille.
+ */
+function slimShadowMap(THREE, shadow) {
+  let map = shadow.map;
+  Object.defineProperty(shadow, 'map', {
+    configurable: true,
+    enumerable: true,
+    get: () => map,
+    set(target) {
+      map = target;
+      if (map) map.texture.format = THREE.RedFormat;
+    },
+  });
 }
 
 /**
@@ -382,6 +409,7 @@ export class SceneEnvironment {
     this.uniforms.uTwilightZenith = { value: new THREE.Color(0, 0, 0) };
     // À l'opposé du soleil (pas la vraie position, mais elle se lève quand il se couche).
     this.uniforms.uMoonDirection = { value: new THREE.Vector3(0, 1, 0) };
+    this.uniforms.uMoonGlow = { value: 0 };
     this.uniforms.uStarGain = { value: 1 };
     this.uniforms.uNightCloud = { value: new THREE.Color(0, 0, 0) };
     this.uniforms.uNightVeil = { value: 0 };
@@ -419,6 +447,7 @@ export class SceneEnvironment {
          uniform vec3 uTwilightHorizon;
          uniform vec3 uTwilightZenith;
          uniform vec3 uMoonDirection;
+         uniform float uMoonGlow;
          uniform float uStarGain;
          uniform vec3 uNightCloud;
          uniform float uNightVeil;
@@ -466,10 +495,9 @@ export class SceneEnvironment {
          float nightCloud = max(skyCloudMask * cloudDensity, uNightVeil * smoothstep(-0.05, 0.1, direction.y));
          float skyOpen = 1.0 - clamp(nightCloud, 0.0, 1.0);
 
-         // Lune : un croissant (deux cercles en espace local, l'un mordant
-         // l'autre), pas une vraie phase calculée depuis la date. right/up
-         // forment un repère local perpendiculaire à la lune, où direction se
-         // projette en 2D pour une SDF.
+         // Lune : une sphère éclairée par le soleil, d'où la phase et
+         // l'inclinaison du croissant. right/up forment un repère local
+         // perpendiculaire à la lune, où direction se projette en 2D.
          vec3 moonDir = normalize(uMoonDirection);
          vec3 moonUpHint = abs(moonDir.y) > 0.99 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
          vec3 moonRight = normalize(cross(moonUpHint, moonDir));
@@ -478,12 +506,17 @@ export class SceneEnvironment {
          // Rayon angulaire choisi pour se voir, sans viser le réalisme (le vrai fait ~0,25°).
          vec2 moonLocal = vec2(dot(moonRel, moonRight), dot(moonRel, moonUp)) / 0.02;
          float moonDisc = smoothstep(0.05, -0.05, length(moonLocal) - 1.0);
-         // Le second cercle mord le premier pour ne laisser qu'un croissant (décalage fixe, pas une vraie phase).
-         float moonBite = smoothstep(-0.05, 0.05, length(moonLocal - vec2(0.6, 0.15)) - 1.05);
-         float moonShape = moonDisc * moonBite;
+         // Le terminateur est une demi-ellipse, dans l'axe du soleil ; la marge
+         // de 0.05 laisse la pleine lune entière et la nouvelle lune éteinte.
+         float moonPhase = dot(moonDir, vSunDirection);
+         vec2 moonSunward = normalize(vec2(dot(vSunDirection, moonRight), dot(vSunDirection, moonUp)) + vec2(1e-5));
+         vec2 moonFace = moonLocal / max(1.0, length(moonLocal)); // le liseré adouci se lit comme le limbe
+         float moonAcross = dot(moonFace, vec2(-moonSunward.y, moonSunward.x));
+         float moonEdge = moonPhase * (sqrt(max(0.0, 1.0 - moonAcross * moonAcross)) + 0.05);
+         float moonShape = moonDisc * smoothstep(-0.05, 0.05, dot(moonFace, moonSunward) - moonEdge);
          // Halo large et faible sur l'astre entier, affaibli deux fois (trop lumineux au premier passage).
          float moonGlow = pow(clamp(dot(direction, moonDir), 0.0, 1.0), 60.0);
-         night += vec3(0.85, 0.9, 1.0) * (moonShape * 0.9 + moonGlow * 0.18) * skyOpen;
+         night += vec3(0.85, 0.9, 1.0) * (moonShape * 0.9 + moonGlow * 0.18 * uMoonGlow) * skyOpen;
 
          // Étoiles : un point rond par cellule d'une grille fine, pas la
          // cellule entière allumée par seuil (ça dessinerait des carrés).
@@ -498,7 +531,7 @@ export class SceneEnvironment {
          float starSize = mix(0.1, 0.2, fract(starSeed * 71.3));
          float starPoint = smoothstep(starSize, 0.0, starDist);
          float starPresence = step(0.9935, starSeed);
-         float starVeil = skyOpen * skyOpen * (1.0 - uTwilight);
+         float starVeil = skyOpen * skyOpen * (1.0 - uTwilight) * (1.0 - moonDisc);
          float starMask = smoothstep(0.05, 0.35, direction.y);
          night += vec3(starPresence * starPoint * starVeil * starMask * uStarGain); // éclat fixe, pas de scintillement
 
@@ -510,7 +543,7 @@ export class SceneEnvironment {
 
          // Le nuage reçoit la lueur du crépuscule et, près d'elle, celle de la lune.
          float moonLining = pow(clamp(dot(direction, moonDir), 0.0, 1.0), 6.0);
-         vec3 cloudNight = uNightCloud + twilightLight + vec3(0.85, 0.9, 1.0) * moonLining * 0.12 * (1.0 - uNightVeil);
+         vec3 cloudNight = uNightCloud + twilightLight + vec3(0.85, 0.9, 1.0) * moonLining * 0.12 * uMoonGlow * (1.0 - uNightVeil);
          night = mix(night, cloudNight, clamp(nightCloud, 0.0, 1.0));
 
          texColor = mix( texColor, night, uNightMix );
@@ -553,6 +586,12 @@ export class SceneEnvironment {
     // Biais porté par la normale : décolle l'échantillon des grandes faces obliques sans détacher les ombres de contact.
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.6;
+    slimShadowMap(THREE, this.sun.shadow);
+    this.casters = new ShadowCasters(THREE);
+    this.casters.attach(this.sun.shadow);
+    /** Rendu de l'application, vu passer au ciel : `followShadow` lui redemande la carte d'ombre. */
+    this._renderer = null;
+    this.sky.onBeforeRender = (renderer) => { this._renderer = renderer; };
 
     scene.add(this.sun);
     scene.add(this.sun.target);
@@ -635,8 +674,13 @@ export class SceneEnvironment {
   /**
    * Recentre la boîte d'ombres sur un point, aligné sur la grille de texels.
    * @param {{x:number,y:number,z:number}} point Généralement devant l'observateur.
+   * @param {Object} [camera] Celle de l'image à venir : seuls les projeteurs dont
+   *        l'ombre peut y tomber seront dessinés. Omise, tous ceux de la boîte.
    */
-  followShadow(point) {
+  followShadow(point, camera = null) {
+    this.casters.camera = camera;
+    // Carte gardée d'une image à l'autre par l'application : un plan qui saute la périme.
+    if (camera && this._renderer && !this.casters.covers(camera)) this._renderer.shadowMap.needsUpdate = true;
     this._shadowCenter = snapToShadowTexels(
       point,
       this._lightDir || this._sunDir || { x: 0, y: 1, z: 0 },
@@ -727,7 +771,10 @@ export class SceneEnvironment {
     const nightMix = smoothstep(NIGHT_START_Y, -0.12, dir.y);
     this.nightMix = nightMix;
     this.uniforms.uNightMix.value = nightMix;
-    this.uniforms.uMoonDirection.value.set(-dir.x, -dir.y, -dir.z);
+    const moon = moonDirection(date, lat, lng);
+    this._moonDir = moon;
+    this.uniforms.uMoonDirection.value.set(moon.x, moon.y, moon.z);
+    this.uniforms.uMoonGlow.value = moonIllumination(dir, moon) * smoothstep(-MOON_SET_Y, MOON_SET_Y, moon.y);
     this.uniforms.uStarGain.value = 1 - DAY_FOR_NIGHT_STAR_FADE * americanNight;
     this.uniforms.uNightVeil.value = nightCloudVeil(this.weather);
 
@@ -818,9 +865,12 @@ export class SceneEnvironment {
     // Ciel entièrement bouché : plus de disque solaire pour un contour net.
     // En nuit américaine, la lumière directe passe à la lune une fois le soleil
     // couché, et porte ses ombres : c'est l'éclairage franc et froid qui fait
-    // lire la scène comme une nuit plutôt que comme un jour terne.
+    // lire la scène comme une nuit plutôt que comme un jour terne. Lune trop
+    // basse ou absente, la lumière vient de l'opposé du soleil : le réglage
+    // promet une nuit éclairée, toutes les nuits.
     const moonlit = americanNight > 0 && dir.y < 0;
-    this._lightDir = moonlit ? { x: -dir.x, y: -dir.y, z: -dir.z } : dir;
+    const moonUp = moon.y > SHADOW_MIN_SUN_Y;
+    this._lightDir = !moonlit ? dir : moonUp ? moon : { x: -dir.x, y: -dir.y, z: -dir.z };
     this.sun.castShadow = this._lightDir.y > SHADOW_MIN_SUN_Y && castsShadow(this.weather);
     this._shadeRelief();
 
@@ -828,7 +878,9 @@ export class SceneEnvironment {
     const light = weatherLighting(clearLight, this.weather);
     const [r, g, b] = sunlightColor(light.warmth, light.nightBlend);
     this.sun.color.setRGB(r, g, b);
-    const handover = smoothstep(0, DAY_FOR_NIGHT_HANDOVER_Y, Math.abs(dir.y));
+    const handover =
+      smoothstep(0, DAY_FOR_NIGHT_HANDOVER_Y, Math.abs(dir.y)) *
+      (moonlit ? smoothstep(0, DAY_FOR_NIGHT_HANDOVER_Y, Math.abs(moon.y - SHADOW_MIN_SUN_Y)) : 1);
     // L'air du pays ne règle que le jour : la nuit garde la lumière de la lune.
     const day = 1 - clearLight.nightBlend;
     this.sun.intensity = light.sun * mix(1, handover, americanNight) * mix(1, this.palette.sun ?? 1, day);

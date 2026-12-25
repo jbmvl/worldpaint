@@ -211,13 +211,23 @@ export function cellRandomAt(frame, x, z, step, salt = 0) {
   return hashUnit(id, row, salt);
 }
 
+/** Débord du disque de `worldCellsAround`, en mailles. */
+const AROUND_MARGIN = 1.5;
+
 /**
  * Mailles mondiales (pas voisin de `step`) qui couvrent le disque de `radius`
  * autour de `here`, de la plus proche à la plus lointaine : un plafond atteint
  * coupe alors au bord de la portée, jamais au hasard d'une rangée.
  */
 export function worldCellsAround(frame, here, radius, step) {
-  const cells = worldCellsIn(frame, here.x - radius, here.z - radius, here.x + radius, here.z + radius, step);
-  for (const cell of cells) cell.distance = Math.hypot(cell.x + cell.size / 2 - here.x, cell.z + cell.size / 2 - here.z);
+  const cells = [];
+  for (const cell of worldCellsIn(frame, here.x - radius, here.z - radius, here.x + radius, here.z + radius, step)) {
+    const dx = cell.x + cell.size / 2 - here.x, dz = cell.z + cell.size / 2 - here.z;
+    // Les coins du rectangle ne se trient pas ; la marge couvre un point tiré dans sa maille ou juste à côté.
+    const reach = radius + AROUND_MARGIN * Math.max(cell.size, step);
+    if (dx * dx + dz * dz > reach * reach) continue;
+    cell.distance = Math.hypot(dx, dz);
+    cells.push(cell);
+  }
   return cells.sort((a, b) => a.distance - b.distance || a.row - b.row || a.id - b.id);
 }

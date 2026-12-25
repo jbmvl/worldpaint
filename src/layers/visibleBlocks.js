@@ -330,15 +330,25 @@ function draw(renderer, geometry, { wide }, first, length, instances) {
   renderer.info.update(length, gl.TRIANGLES, instances || 1);
 }
 
-/** Les plans du champ d'une caméra, dans le repère de `mesh`. */
+/** Les plans du champ d'une caméra, dans le repère de `mesh` ; pour l'ombre, ceux des projeteurs utiles (`shadowCasters.js`). */
 function fieldOf(THREE, mesh) {
   let frustum = null;
   let toClip = null;
   return (camera) => {
+    const casters = camera.userData?.casterPlanes;
+    if (casters) return casters.map((plane) => toLocal(plane, mesh.matrixWorld.elements));
     frustum ??= new THREE.Frustum();
     toClip ??= new THREE.Matrix4();
     toClip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mesh.matrixWorld);
     return frustum.setFromProjectionMatrix(toClip, camera.coordinateSystem, camera.reversedDepth).planes;
+  };
+}
+
+/** Un plan du monde dans le repère d'un objet, sans le normer : seul le signe des distances sert. */
+function toLocal({ normal: { x, y, z }, constant }, m) {
+  return {
+    normal: { x: m[0] * x + m[1] * y + m[2] * z, y: m[4] * x + m[5] * y + m[6] * z, z: m[8] * x + m[9] * y + m[10] * z },
+    constant: m[12] * x + m[13] * y + m[14] * z + constant,
   };
 }
 

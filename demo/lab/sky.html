@@ -57,6 +57,11 @@
  *   skyLab.set({ balloons: { distance: 95, y: 30 }, pitchDeg: 0 })
  *   skyLab.set({ balloons: { distance: 42, y: 28, count: 1, first: 2, turn: 0.5 }, height: 1.7, pitchDeg: 36 })
  *
+ *   skyLab.set({ date: '2026-12-26T21:00Z', aim: 'moon', fov: 12 })
+ *
+ * `date` impose l'instant (à 45° N, 0° E) à la place de `sunDeg` : la lune en
+ * dépend ; `aim: 'moon'` la vise, `fov` resserre le champ.
+ *
  * `balloons` aligne face au regard une montgolfière par motif, bouche à `y`
  * (`count`, `first`, `spacing`, `turn` pour n'en montrer qu'une partie).
  */
@@ -120,7 +125,7 @@ function dateForElevation(deg) {
   return new Date(hi);
 }
 
-const state = { sunDeg: 30, lookDeg: 90, pitchDeg: 4, height: 40, weather: null, birds: null, time: 0, clouds: 0, night: null, starlings: null, swallows: null, aim: null, matrix: null, fogRadius: FOG_RADIUS, balloons: null };
+const state = { sunDeg: 30, lookDeg: 90, pitchDeg: 4, height: 40, weather: null, birds: null, time: 0, clouds: 0, night: null, starlings: null, swallows: null, aim: null, matrix: null, fogRadius: FOG_RADIUS, balloons: null, date: null, fov: 60 };
 const life = new LifeLayer({ THREE, scene, bubble: null });
 for (const mesh of life._balloonMeshes) mesh.visible = false;
 life._balloonsVisible = false;
@@ -179,7 +184,7 @@ function placeBalloons(yaw) {
 }
 
 function render() {
-  const date = dateForElevation(state.sunDeg);
+  const date = state.date ? new Date(state.date) : dateForElevation(state.sunDeg);
   const palette = (state.matrix && skyPaletteFor(state.matrix)) || DEFAULT_SKY_PALETTE;
   env.update({ palette, date, lat: LAT, lng: LNG, weather: state.weather });
   env.setFogRadius(state.fogRadius);
@@ -188,6 +193,8 @@ function render() {
   const yaw = sunYaw + (state.lookDeg * Math.PI) / 180;
   const pitch = (state.pitchDeg * Math.PI) / 180;
   camera.position.set(0, state.height, 0);
+  camera.fov = state.fov;
+  camera.updateProjectionMatrix();
   camera.lookAt(Math.sin(yaw) * Math.cos(pitch), state.height + Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
   placeBalloons(yaw);
   env.followCamera(camera);
@@ -240,7 +247,10 @@ function render() {
     life._advanceFireflies(at, labGround);
     life._advanceStarlings(0, at, labGround);
   }
-  if (state.aim) {
+  if (state.aim === 'moon') {
+    const { x, y, z } = env._moonDir;
+    camera.lookAt(camera.position.x + x, camera.position.y + y, camera.position.z + z);
+  } else if (state.aim) {
     // Vise le centre de ce qui vole, pour le regarder de près.
     const mesh = life[state.aim];
     const c = new THREE.Vector3(), p = new THREE.Vector3(), m = new THREE.Matrix4();
@@ -255,6 +265,7 @@ function render() {
     visibilityM: Math.round(Math.sqrt(3) / env.fog.density),
     fog: '#' + env.fog.color.getHexString(THREE.SRGBColorSpace),
     nightMix: env.nightMix,
+    moonDeg: Math.round((env._moonDir.altitude * 180) / Math.PI),
     life: { bats: life.bats.count, fireflies: life.fireflies.count, starlings: life.starlings.count,
       swallowsPerched: life.swallowsPerched.count, swallowsFlying: life.swallowsFlying.count },
   };

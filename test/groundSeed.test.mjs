@@ -116,6 +116,18 @@ test('les mailles d’une passe sont triées du plus proche au plus lointain', (
   for (let i = 1; i < cells.length; i++) assert.ok(cells[i].distance >= cells[i - 1].distance);
 });
 
+test('les mailles d’une passe gardent tout ce qui touche le disque, sans les coins', () => {
+  const here = { x: 12, z: -7 }, radius = 200;
+  const key = (c) => `${c.id}:${c.row}`;
+  const all = worldCellsIn(FRAMES[0], here.x - radius, here.z - radius, here.x + radius, here.z + radius, 22);
+  const kept = new Set(worldCellsAround(FRAMES[0], here, radius, 22).map(key));
+  assert.ok(kept.size < all.length);
+  for (const c of all) {
+    const dx = Math.max(c.x - here.x, 0, here.x - c.x - c.size), dz = Math.max(c.z - here.z, 0, here.z - c.z - c.size);
+    if (Math.hypot(dx, dz) <= radius) assert.ok(kept.has(key(c)));
+  }
+});
+
 test('les cultures poussent aux mêmes points du sol, d’où que l’on parte', () => {
   // Repères alignés est-ouest : même échelle, donc même disque en mètres.
   const [a, b] = FRAMES;

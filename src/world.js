@@ -965,7 +965,7 @@ export class World {
     this.composer.setWind(env.wind, env.weather);
     this.composer.setWetness(env.wetness);
     this.composer.setWaterLight(env.waterLight);
-    env.followShadow(shadowAt || shadowLeadPoint(camera));
+    env.followShadow(shadowAt || shadowLeadPoint(camera), camera);
     return {
       nightMix: env.nightMix,
       wetness: env.wetness,

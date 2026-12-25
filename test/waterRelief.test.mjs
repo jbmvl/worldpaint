@@ -190,3 +190,31 @@ test('le bout d’un axe qui lit la rue au-dessus d’un tunnel ne soulève pas 
   const r=relief([lake([rect(-300,-20,100,20)],7,'river'),river([[-300,0],[100,0]])],elevation);
   for(const x of [-100,0,60,90]) assert.ok(height(r,x,0)<5.6,`cote ${height(r,x,0)} en x=${x}`);
 });
+
+test('la recherche bornée de l’axe le plus proche rend celui du parcours complet, avec ou sans indice',()=>{
+  const line=Array.from({length:40},(_,i)=>[i*18-350,Math.sin(i*0.7)*60]);
+  const r=relief([river(line),river(line.slice(10).map(([x,z])=>[x,z+90])),river([[-300,-200],[-300,-200.00000005],[300,-190]])],()=>10);
+  const components=new Set([...r.axisGrid.values()].flat().map(axis=>axis.component));
+  assert.ok(components.size>1);
+  for(const component of components) {
+    const axes=[...new Set([...r.axisGrid.values()].flat())].filter(axis=>axis.component===component);
+    let hint=null;
+    for(let z=-120;z<=200;z+=17) for(let x=-360;x<=360;x+=13) {
+      let best=null;
+      const cell=r.axisGrid.get(Math.floor(x/128)*67108864+Math.floor(z/128)) ?? [];
+      for(const axis of cell) {
+        if(!axes.includes(axis)) continue;
+        const {a,b}=axis, dx=b.x-a.x, dz=b.z-a.z;
+        const t=Math.max(0,Math.min(1,((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz || 1)));
+        const px=a.x+t*dx, pz=a.z+t*dz, distance=Math.sqrt((x-px)*(x-px)+(z-pz)*(z-pz));
+        if(!best || distance<best.distance-1e-7 || (Math.abs(distance-best.distance)<1e-7 && (px<best.x || (px===best.x && pz<best.z)))) best={x:px,z:pz,distance,axis};
+      }
+      for(const from of [null,hint]) {
+        const hit=r.nearestAxis(x,z,component,{},from);
+        assert.equal(hit?.axis,best?.axis);
+        if(best) assert.deepEqual([hit.x,hit.z,hit.distance],[best.x,best.z,best.distance]);
+      }
+      hint=best?.axis ?? hint;
+    }
+  }
+});

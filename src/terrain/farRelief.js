@@ -88,7 +88,7 @@ export function farnessOf(amplitude) {
  * @param {number} n
  * @param {(i:number, j:number) => boolean} covered Maille sous une tuile maillée de la bulle.
  * @param {Float32Array} heights `(n + 1)²` altitudes, `NaN` où le MNT manque.
- * @returns {{role: Uint8Array, index: Uint32Array}}
+ * @returns {{role: Uint8Array, index: Uint16Array|Uint32Array}}
  */
 export function farGrid(n, covered, heights) {
   const side = n + 1;
@@ -108,7 +108,8 @@ export function farGrid(n, covered, heights) {
   // Par blocs (`visibleBlocks`) : la nappe couvre tout l'horizon, le champ n'en voit qu'un secteur.
   const blocks = gridBlocks(n, FAR_BLOCK_CELLS);
   const starts = new Uint32Array(blocks.length / 4 + 1);
-  const index = new Uint32Array(n * n * 6);
+  // 65 535 est l'indice de coupure de WebGL2 : 16 bits tant qu'aucun sommet ne le porte.
+  const index = new (side * side > 65535 ? Uint32Array : Uint16Array)(n * n * 6);
   let count = 0;
   for (let b = 0; b < starts.length - 1; b++) {
     for (let j = blocks[b * 4 + 1]; j < blocks[b * 4 + 3]; j++) for (let i = blocks[b * 4]; i < blocks[b * 4 + 2]; i++) {

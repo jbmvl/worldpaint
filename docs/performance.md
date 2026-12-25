@@ -210,6 +210,12 @@ Quatre règles en sortent, à ne pas défaire :
   triangles se dessine : un appel coûte plus que lui. Un bloc de végétation
   lourd range ses plantes par cases d'une trentaine de mètres, deux appels au
   plus, et le sous-étage s'y éclaircit case par case.
+- **La carte d'ombres ne reçoit que les projeteurs utiles**
+  (`environment/shadowCasters.js`) : un bloc dont l'ombre ne peut tomber sur
+  rien de visible n'est pas dessiné. Sa cible de couleur, jamais lue, tient
+  sur un seul canal.
+- **Un index tient sur 16 bits jusqu'à 65 535 sommets** : une couche qui bâtit
+  son index choisit le tableau selon le nombre de sommets.
 - **Pas de `discard` dans une matière opaque qui couvre l'image**, pas même
   derrière un test qui ne passe jamais : sa seule présence dans le programme
   prive un GPU à tuiles du rejet des fragments cachés. Le sol percé par les
@@ -253,6 +259,15 @@ image (`materials/shaderWarmup.js`) : seulement ce que la scène montre, ombres
 comprises ; le reste compile pendant l'élargissement (`hidden`). Un maillage
 instancié vide est masqué (`layers/instanceCount.js`), car three.js installe
 son programme même à zéro instance.
+
+Compilé n'est pas encore prêt : au premier dessin d'un programme, Metal
+fabrique son état de pipeline, propre aussi aux attributs du maillage et au
+format de la cible (de 10 à 180 ms chacun, près de 0,9 s sur la première image).
+`materials/pipelineWarmup.js` dessine donc d'avance un triangle réduit à un
+point par combinaison, dans une cible d'un pixel, pendant que le montage laisse
+le GPU libre. Un dessin n'est demandé que lorsque le précédent est fini, et
+`shadersReady` n'attend pas ceux qui restent : les vider avant la première image
+allonge le total, parfois de plus d'une seconde.
 
 Ce coût ne se mesure que sur un vrai GPU et sans cache de shaders : le
 navigateur garde les programmes déjà vus, SwiftShader les compile en parallèle.
