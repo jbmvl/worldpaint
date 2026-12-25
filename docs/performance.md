@@ -290,11 +290,6 @@ pendant ce temps. C'est la portée du monde, la même option qu'une scène figé
 ainsi à 300 m. Le reste de la bulle coûte plus cher qu'un montage d'un trait
 (le proche est bâti deux fois), mais la main est rendue bien plus tôt.
 
-La bulle élargie n'est pas identique à la bulle montée d'un trait :
-`RoadContinuity` garde l'origine des routes déjà vues, et l'élargissement est
-pour elle une extension de fenêtre, comme un déplacement. Haies, poteaux et
-panneaux le long des routes peuvent donc se poser un peu autrement.
-
 ### Ce qui pèse sur un téléphone
 
 - **Le GPU.** Une campagne compte plus de quatre millions de triangles, dont

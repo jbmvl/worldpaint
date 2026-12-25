@@ -238,7 +238,7 @@ export function collectRoadDebug(
     }
 
     // Les nœuds d'ancrage : ceux depuis lesquels le mobilier espacé se compte.
-    // Un tronçon n'en porte qu'un, à son début (voir `anchorDistances`).
+    // Un tronçon n'en porte qu'un, l'origine de sa route (voir `roadOrigin`).
     if (wanted.has('anchors') && segment.anchor && inReach(segment.anchor.x, segment.anchor.z)) {
       const anchor = segment.anchor;
       const y = height(0);

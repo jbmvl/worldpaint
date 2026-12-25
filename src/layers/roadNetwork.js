@@ -92,7 +92,7 @@ import { gradeRoadNetwork, gradeRoadNetworkSteps, smoothRoadProfilesSteps, findR
 import { resolveTransportCrossings } from './transportCrossings.js';
 import { TransportEarthworks } from '../terrain/transportEarthworks.js';
 import { cutElevationAt, fillElevationAt } from '../terrain/roadCut.js';
-import { RoadContinuity } from './roadContinuity.js';
+import { measureChain } from './roadOrigin.js';
 import { filterTownRoads } from './townRoads.js';
 import { lngToTileX, latToTileY } from '../core/tileMath.js';
 import { absorbParallelLinesSteps, facingRows } from './roadBundles.js';
@@ -748,59 +748,6 @@ export function* collectRoadLinesSteps(rawSource, tiles, frame, roads = defaultT
 }
 
 /**
- * Distance depuis le nœud d'ancrage, sommet par sommet, et rang de ce nœud.
- *
- * L'ancrage est un carrefour ou un changement de classe — un point que la
- * donnée porte, et que le découpage ignore. C'est de lui que se comptent les
- * bornes et les lampadaires, et c'est lui qui tire le côté de la ligne
- * téléphonique et l'essence d'un alignement : il ne doit donc dépendre en rien
- * de l'endroit d'où l'on regarde.
- *
- * Le nœud retenu est **le dernier rencontré**, et à défaut **le premier à
- * venir** : une chaîne commence là où la donnée s'arrête, c'est-à-dire au bord
- * mouvant des tuiles chargées, et ses premières lignes n'ont donc rien de
- * stable derrière elles. Se rabattre en avant leur donne un nœud réel ; la
- * distance y est alors négative, ce que `spacedAlongPath` traite sans rien de
- * particulier (c'est une phase, pas une longueur). Une chaîne sans aucun nœud
- * — une voie isolée dans toute la fenêtre — retombe sur son premier sommet,
- * faute de mieux.
- *
- * @param {Array<{x:number,z:number}>} points
- * @param {Array<boolean>} anchors
- * @returns {{distance: Float64Array, anchorIndex: Int32Array}}
- */
-export function anchorDistances(points, anchors) {
-  const rows = points.length;
-  const distance = new Float64Array(rows);
-  const anchorIndex = new Int32Array(rows);
-  const travelled = new Float64Array(rows);
-
-  for (let i = 1; i < rows; i++) {
-    travelled[i] =
-      travelled[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z);
-  }
-
-  let behind = -1;
-  for (let i = 0; i < rows; i++) {
-    if (anchors?.[i]) behind = i;
-    anchorIndex[i] = behind;
-  }
-
-  let ahead = -1;
-  for (let i = rows - 1; i >= 0; i--) {
-    if (anchors?.[i]) ahead = i;
-    if (anchorIndex[i] < 0) anchorIndex[i] = ahead;
-  }
-
-  for (let i = 0; i < rows; i++) {
-    if (anchorIndex[i] < 0) anchorIndex[i] = 0;
-    distance[i] = travelled[i] - travelled[anchorIndex[i]];
-  }
-
-  return { distance, anchorIndex };
-}
-
-/**
  * Ce qu'une travée doit passer en gabarit à chacune de ses lignes : la
  * chaussée qu'elle enjambe, ou rien.
  *
@@ -1155,8 +1102,8 @@ function pickPlatform(index, hits, follows, y) {
  * plate-forme, déjà aplanie en long (`gradeRoadNetwork`) puis tendue sur les
  * travées (`levelWorkSpans`) — c'est elle, et non le terrain, que suivent la
  * falaise du déblai, le mur de soutènement et le tablier d'un pont.
- * `anchor`/`startDistance` se comptent depuis le dernier nœud d'ancrage, pas
- * le début du tronçon découpé.
+ * `anchor`/`startDistance` se comptent depuis l'origine de la route
+ * (`roadOrigin`), pas le début du tronçon découpé.
  *
  * @param {Object} source Instance `VectorTileSource`.
  * @param {Array} tiles   Tuiles à parcourir.
@@ -1285,7 +1232,7 @@ export function* collectRoadSegmentsSteps(
   sampleElevation,
   radius = ROAD_RADIUS_M,
   roads = defaultTheme.roads,
-  { floorAt = null, waterAt = null, urban = null, roadUrban = null, continuity = null, railwaySegments = [], railwayBridges = [], bench = 0, tunnelTheme = defaultTheme, memo = new RoadGraphMemo() } = {}
+  { floorAt = null, waterAt = null, urban = null, roadUrban = null, railwaySegments = [], railwayBridges = [], bench = 0, tunnelTheme = defaultTheme, memo = new RoadGraphMemo() } = {}
 ) {
   const out = [];
   const bands = new Map();
@@ -1317,8 +1264,7 @@ export function* collectRoadSegmentsSteps(
 
   for (const chain of chains) {
     yield;
-    const stable = continuity?.resolve(chain);
-    const { distance: sinceAnchor, anchorIndex } = stable ?? anchorDistances(chain.points, chain.anchors);
+    const { distance: sinceAnchor, anchor } = measureChain(frame, chain);
     const grounded = groundedChainSpans(chain, sampleElevation, chains, waterAt);
 
     for (const run of clipToRadius(chain.points, here.x, here.z, radius)) {
@@ -1395,7 +1341,7 @@ export function* collectRoadSegmentsSteps(
         path,
         frames,
         startDistance: sinceAnchor[run.startIndex],
-        anchor: stable?.anchor ?? chain.points[anchorIndex[run.startIndex]],
+        anchor,
         platform,
         edges,
         works: runWorks,
@@ -1552,10 +1498,6 @@ export class RoadNetwork {
     if (this.disposed || !this.bubble?.frame || !source) return false;
 
     const { bubble } = this;
-    if (this._continuityFrame !== bubble.frame) {
-      this._continuity = new RoadContinuity(bubble.frame);
-      this._continuityFrame = bubble.frame;
-    }
     const worldOrigin = snowOrigin(bubble.frame);
     // Terrain naturel, déblai exclu : la plate-forme décide de l'entaille, elle ne peut pas en dépendre.
     const sampleElevation = (x, z) => bubble.naturalElevationAtLocal(x, z, 0) * bubble.verticalScale;
@@ -1570,7 +1512,7 @@ export class RoadNetwork {
       sampleElevation,
       shown + lineContext(bubble),
       this.theme.roads,
-      { waterAt, urban, roadUrban, continuity: this._continuity, railwaySegments, railwayBridges, bench: bubble.cutBenchM, tunnelTheme: this.theme, memo: this._graphMemo }
+      { waterAt, urban, roadUrban, railwaySegments, railwayBridges, bench: bubble.cutBenchM, tunnelTheme: this.theme, memo: this._graphMemo }
     );
     // La marge doit couvrir toute la portée du déblai, raccord compris ;
     // laissée à sa valeur par défaut, l'entaille finirait en marche verticale.

@@ -102,6 +102,24 @@ export function createLocalFrame(originLng, originLat, z) {
   });
 }
 
+/** Zoom de la tuile dont le centre sert d'origine au repère d'une scène (≈ 14 km de côté à 45°). */
+export const FRAME_ORIGIN_ZOOM = 11;
+
+/**
+ * Repère local d'une scène ouverte en (lng, lat). Son origine et son échelle
+ * viennent du sol, pas du point d'ouverture : les soudures et les égalités se
+ * tranchent sur des coordonnées de scène, et deux départs voisins doivent les
+ * trancher pareil. Le point d'ouverture n'est donc pas en (0, 0).
+ */
+export function createGroundFrame(lng, lat, z) {
+  const t = lngLatToTile(lng, lat, FRAME_ORIGIN_ZOOM);
+  return createLocalFrame(
+    tileXToLng(Math.floor(t.x) + 0.5, FRAME_ORIGIN_ZOOM),
+    tileYToLat(Math.floor(t.y) + 0.5, FRAME_ORIGIN_ZOOM),
+    z
+  );
+}
+
 /**
  * Décode un pixel Terrarium (Mapzen / AWS elevation-tiles-prod) en mètres.
  * Format : altitude = (R * 256 + G + B / 256) - 32768.

@@ -37,7 +37,7 @@ import { meshSupport } from './meshSupport.js';
 import { CutFingerprint } from './cutFingerprint.js';
 import { ROCK_FILL_FLAG, markRockFill } from './rockFill.js';
 import {
-  createLocalFrame,
+  createGroundFrame,
   tilesAround,
   tilesCovering,
   tileKey,
@@ -357,7 +357,7 @@ export class TerrainBubble {
     const needsFrame = !this.frame || this._frameTooFar(lng, lat);
     if (needsFrame) {
       this._clearTiles();
-      this.frame = createLocalFrame(lng, lat, this.zoom);
+      this.frame = createGroundFrame(lng, lat, this.zoom);
       this.materials?.setFrame(this.frame);
       this._waterRelief = null;
       this._roofCut = null;

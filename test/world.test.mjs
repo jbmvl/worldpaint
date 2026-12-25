@@ -201,7 +201,6 @@ import { VergeStrips } from '../src/layers/vergeStrips.js';
 import { roadStyleFor, onewayFor, isPedestrianWay, roadLines, isPaved } from '../src/layers/roadStyle.js';
 import {
   clipToRadius,
-  anchorDistances,
   collectRoadLines,
   ROAD_PROFILE_ORDER,
   ROAD_LIFT_M,
@@ -6869,60 +6868,6 @@ test('deux sommets plus proches que la tolérance sont le même nœud', () => {
     { profile: 'lane', halfWidth: 1.8, points: [{ x: 100, z: NODE_WELD_M * 0.5 }, { x: 200, z: 0 }] },
   ]);
   assert.equal(merged.length, 1);
-});
-
-test('la distance d’ancrage se compte depuis le dernier carrefour', () => {
-  const points = straight(0, 400, 8); // pas de 50 m
-  const anchors = points.map((_, i) => i === 0 || i === 4 || i === 8);
-  const { distance, anchorIndex } = anchorDistances(points, anchors);
-
-  close(distance[4], 0, 1e-9, 'le carrefour remet le compteur à zéro');
-  close(distance[6], 100, 1e-9, 'et on compte depuis lui');
-  assert.equal(anchorIndex[6], 4);
-
-  // L'invariant qui compte : couper le début de la chaîne — ce que fait le
-  // changement de jeu de tuiles — ne change aucune distance après le carrefour.
-  const truncated = anchorDistances(points.slice(2), anchors.slice(2));
-  close(truncated.distance[4], distance[6], 1e-9, 'stable si la chaîne est tronquée');
-});
-
-test('une tête de chaîne s’ancre au nœud suivant, faute d’en avoir un derrière', () => {
-  // C'est le correctif du « reset » : une chaîne ne commence pas à un
-  // cul-de-sac, elle commence là où les tuiles chargées s'arrêtent — un bord
-  // qui avance avec l'observateur. Ancrées sur ce bout-là, les lignes d'avant
-  // le premier carrefour se replantaient à chaque reconstruction : la ligne
-  // téléphonique changeait de côté, l'alignement d'essence.
-  const points = straight(0, 400, 8); // pas de 50 m
-  const anchors = points.map((_, i) => i === 4); // un seul vrai carrefour, à 200 m
-
-  const { distance, anchorIndex } = anchorDistances(points, anchors);
-  assert.equal(anchorIndex[0], 4, 'la tête vise le carrefour qui la suit');
-  close(distance[0], -200, 1e-9, 'et compte à rebours depuis lui');
-  close(distance[4], 0, 1e-9);
-
-  // Et c'est bien le même nœud, quel que soit l'endroit où la donnée s'arrête.
-  for (const coupe of [1, 2, 3]) {
-    const coupee = anchorDistances(points.slice(coupe), anchors.slice(coupe));
-    for (let i = coupe; i < points.length; i++) {
-      close(
-        coupee.distance[i - coupe],
-        distance[i],
-        1e-9,
-        `coupée à ${coupe} : la ligne ${i} garde sa phase`
-      );
-      assert.deepEqual(
-        points[anchorIndex[i]],
-        points.slice(coupe)[coupee.anchorIndex[i - coupe]],
-        `coupée à ${coupe} : la ligne ${i} garde son nœud`
-      );
-    }
-  }
-
-  // Sans aucun nœud, il faut bien se rabattre sur quelque chose : le premier
-  // sommet, comme avant.
-  const orpheline = anchorDistances(points, points.map(() => false));
-  assert.equal(orpheline.anchorIndex[3], 0);
-  close(orpheline.distance[3], 150, 1e-9);
 });
 
 test('une extrémité de chaîne n’est pas un ancrage : elle bouge avec les tuiles', () => {

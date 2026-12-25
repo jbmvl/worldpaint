@@ -1,9 +1,9 @@
 /* Le même sol rend le même décor, d'où que l'on parte : les règles qui l'assurent, lues dans deux repères. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLocalFrame, lngToTileX, latToTileY } from '../src/core/tileMath.js';
+import { createGroundFrame, createLocalFrame, lngToTileX, latToTileY } from '../src/core/tileMath.js';
 import { cellRandomAt, positionSeed, worldCellAt, worldCellsIn } from '../src/core/groundSeed.js';
-import { RoadContinuity } from '../src/layers/roadContinuity.js';
+import { measureChain } from '../src/layers/roadOrigin.js';
 import { catenaryMasts } from '../src/layers/railwayLayer.js';
 import { abscissesVoirie } from '../src/layers/streetMasonry.js';
 import { junctionSurface } from '../src/layers/roadJunctions.js';
@@ -22,6 +22,11 @@ const near = (a, b, tolerance, message) => assert.ok(Math.abs(a - b) <= toleranc
 
 test('deux départs voisins partagent l’échelle du repère', () => {
   assert.equal(here.scale, elsewhere.scale);
+});
+
+test('le repère vient du sol : deux départs voisins ont le même', () => {
+  const a = createGroundFrame(...LINE[0], ZOOM), b = createGroundFrame(...LINE[3], ZOOM);
+  assert.deepEqual([a.origin, a.scale], [b.origin, b.scale]);
 });
 
 test('une maille du monde garde son identifiant et son tirage d’un repère à l’autre', () => {
@@ -56,7 +61,7 @@ test('la maille d’un point est celle que la grille du monde visite', () => {
 test('une route neuve prend la même origine et le même sens d’où que l’on parte', () => {
   const read = (frame, points) => {
     const chain = { profile: 'minor', points, anchors: points.map(() => false), oneway: points.map(() => 1) };
-    return { chain, ...new RoadContinuity(frame).resolve(chain) };
+    return { chain, ...measureChain(frame, chain) };
   };
   const a = read(here, LINE.map((p) => local(here, p)));
   const b = read(elsewhere, LINE.map((p) => local(elsewhere, p)).reverse());

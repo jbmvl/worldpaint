@@ -199,8 +199,6 @@ function render() {
       }
     },
   };
-  // Un réseau neuf à chaque réglage : sa continuité ne doit rien au précédent.
-  network._continuityFrame = null;
   network.rebuild(source, [], { x: 0, z: 0 });
   drawAxes(lines);
   renderer.render(scene, camera());

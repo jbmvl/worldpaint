@@ -7,7 +7,7 @@
  * le même graphe, et le décor se refait bien plus souvent que les tuiles ne
  * changent. Ce qui dépend de lui (portée, largeurs partagées, cotes) se
  * recalcule à chaque fois, sur des copies : le partage des largeurs et
- * `RoadContinuity` écrivent sur les chaînes et les carrefours qu'ils reçoivent.
+ * `measureChain` écrivent sur les chaînes et les carrefours qu'ils reçoivent.
  *
  * Une source qui ne publie pas ses tuiles décodées (`entriesOf`) n'est jamais
  * reconnue : rien n'est gardé, tout est relu.
