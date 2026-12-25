@@ -23,6 +23,8 @@ const BAND = 8;
 /** Nappe tronquée : sondes minimales, et écart interquartile qui la dit plate. */
 const TRUNCATED_PROBES = 256;
 const TRUNCATED_SPREAD_M = 1;
+/** Marge d'élagage des axes, large devant le départage de `closer`. */
+const NEAR_SLACK = 1e-5;
 const clamp = t => Math.max(0, Math.min(1, t));
 const smooth = t => t * t * (3 - 2 * t);
 // Clé entière d'une cellule : exacte tant que |z| < 2^25.
@@ -211,7 +213,7 @@ export class WaterRelief {
     }
     for(const axis of axes) {
       const r=root(axis);
-      r.component ||= {profiles:new Map()};
+      r.component ||= {profiles:new Map(),near:new Map(),last:null};
       axis.component=r.component;
     }
     for(const group of groups.values()) {
@@ -294,18 +296,20 @@ export class WaterRelief {
     const known=profiles.get(k);
     if(known!==undefined) return known;
     const x=i*PROFILE_STEP-this.originX, z=j*PROFILE_STEP-this.originZ;
-    const near=this.nearestAxis(x,z,component,NEAR);
+    const near=this.nearestAxis(x,z,component,NEAR,component.last);
     // Sans axe à portée, le nœud n'en aura jamais : on le retient, sinon chaque sonde le recherche.
     if(!near) { profiles.set(k,null); return null; }
+    component.last=near.axis;
     const {a,b}=near.axis;
     const length=Math.hypot(b.x-a.x,b.z-a.z), dx=(b.x-a.x)/length, dz=(b.z-a.z)/length;
     // Le profil sonde le lit : une moyenne autour du lit lirait ses talus.
     // Au-delà du bout d'un axe, les sondes retombent toutes sur son extrémité,
     // qui lit souvent la rue au-dessus d'un tunnel : elle ne compte qu'une fois.
-    let count=0;
+    let count=0, hint=near.axis;
     for(let d=-256;d<=256;d+=32) {
-      const hit=this.nearestAxis(near.x+dx*d,near.z+dz*d,component,ACROSS);
+      const hit=this.nearestAxis(near.x+dx*d,near.z+dz*d,component,ACROSS,hint);
       if(!hit) { profiles.set(k,null); return null; }
+      hint=hit.axis;
       const t=(hit.x-near.x)*dx+(hit.z-near.z)*dz;
       let seen=false;
       for(let n=0;n<count && !seen;n++) seen=Math.abs(PROBE_X[n]-hit.x)<1 && Math.abs(PROBE_Z[n]-hit.z)<1;
@@ -329,17 +333,46 @@ export class WaterRelief {
     return node;
   }
 
-  /** Axe le plus proche dans la cellule du point, écrit dans `best` s'il est fourni. */
-  nearestAxis(x,z,component,best={x:0,z:0,distance:Infinity,axis:null}) {
-    const axes=this.axisGrid.get(key(Math.floor(x/CELL),Math.floor(z/CELL)));
-    if(!axes) return null;
+  /**
+   * Axe de la rivière le plus proche dans la cellule du point, écrit dans `best`.
+   * `hint`, un axe proche d'une sonde voisine, borne d'emblée la recherche.
+   */
+  nearestAxis(x,z,component,best,hint=null) {
+    const list=this._riverAxes(key(Math.floor(x/CELL),Math.floor(z/CELL)),component);
+    if(!list) return null;
+    const {axes,boxes}=list;
     best.axis=null;
-    for(const axis of axes) {
-      if(component && axis.component!==component) continue;
-      if(best.axis && !nearBox(x,z,axis.box,best.distance+1e-7)) continue;
+    // La borne n'écarte que ce qui est plus loin qu'un axe de la liste : les
+    // départages de `closer`, à 1e-7 près, restent ceux du parcours complet.
+    let limit=Infinity;
+    if(hint && list.members.has(hint)) limit=(projection(x,z,hint.a,hint.b).distance+NEAR_SLACK)**2;
+    for(let i=0,k=0;i<axes.length;i++,k+=4) {
+      const dx=x<boxes[k] ? boxes[k]-x : x>boxes[k+2] ? x-boxes[k+2] : 0;
+      const dz=z<boxes[k+1] ? boxes[k+1]-z : z>boxes[k+3] ? z-boxes[k+3] : 0;
+      if(dx*dx+dz*dz>limit) continue;
+      const axis=axes[i];
       closer(best,projection(x,z,axis.a,axis.b),axis);
+      const reach=(best.distance+NEAR_SLACK)**2;
+      if(reach<limit) limit=reach;
     }
-    return best.axis ? best : null;
+    return best;
+  }
+
+  /** Axes d'une rivière à portée d'une cellule, boîtes à plat ; rangés au premier besoin. */
+  _riverAxes(cell,component) {
+    let list=component.near.get(cell);
+    if(list!==undefined) return list;
+    const axes=this.axisGrid.get(cell)?.filter(axis=>axis.component===component);
+    list=null;
+    if(axes?.length) {
+      const boxes=new Float64Array(axes.length*4);
+      axes.forEach(({box},i)=>{
+        boxes[i*4]=box.minX; boxes[i*4+1]=box.minZ; boxes[i*4+2]=box.maxX; boxes[i*4+3]=box.maxZ;
+      });
+      list={axes,boxes,members:new Set(axes)};
+    }
+    component.near.set(cell,list);
+    return list;
   }
 
   axisLevel(x,z,axes) {
