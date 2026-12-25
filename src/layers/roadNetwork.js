@@ -1420,28 +1420,6 @@ function overlaps(a, b) {
   return a.minX <= b.maxX && b.minX <= a.maxX && a.minZ <= b.maxZ && b.minZ <= a.maxZ;
 }
 
-/** Lignes des tuiles, puis graphe : ce que `memo` garde, sans rien savoir de l'observateur. */
-function* roadGraphSteps(read, memo) {
-  const [source, tiles, frame, roads, urban, roadUrban] = read;
-  let lines = yield* collectRoadLinesSteps(source, tiles, frame, roads, {
-    urban,
-    roadUrban,
-    buildingsSteps: () => memo.tunnelBuildingsSteps(read, () => collectTunnelBuildingsSteps(source, tiles, frame)),
-  });
-  // L'absorption se pose ici, sur les lignes, et pas plus tard : ce qui n'est
-  // pas dessiné ne doit pas entrer dans le graphe (voir `roadBundles`). Elle
-  // n'a lieu qu'en ville — un boulevard relevé en six voies est un fait
-  // urbain, une contre-allée de campagne est un objet du paysage.
-  if (urban?.any) {
-    lines = yield* absorbParallelLinesSteps(lines, {
-      order: ROAD_PROFILE_ORDER,
-      where: (x, z) => urban.covers(x, z),
-    });
-  }
-  yield;
-  return yield* mergeRoadLinesSteps(lines);
-}
-
 /** `collectRoadSegments` en étapes : une par chaîne et par ouvrage. */
 export function* collectRoadSegmentsSteps(
   source,
@@ -1458,7 +1436,25 @@ export function* collectRoadSegmentsSteps(
   const vetted = new Set(); // tronçons d’une chaîne passée par `groundedChainSpans`
   let anyWorks = false; // vrai dès qu'un tronçon porte un ouvrage
   const read = [source, tiles, frame, roads, urban, roadUrban];
-  const { chains, junctions } = yield* memo.graphSteps(read, () => roadGraphSteps(read, memo));
+  const { chains, junctions } = yield* memo.graphSteps(read, function* () {
+    let lines = yield* collectRoadLinesSteps(source, tiles, frame, roads, {
+      urban,
+      roadUrban,
+      buildingsSteps: () => memo.tunnelBuildingsSteps(read, () => collectTunnelBuildingsSteps(source, tiles, frame)),
+    });
+    // L'absorption se pose ici, sur les lignes, et pas plus tard : ce qui n'est
+    // pas dessiné ne doit pas entrer dans le graphe (voir `roadBundles`). Elle
+    // n'a lieu qu'en ville — un boulevard relevé en six voies est un fait
+    // urbain, une contre-allée de campagne est un objet du paysage.
+    if (urban?.any) {
+      lines = yield* absorbParallelLinesSteps(lines, {
+        order: ROAD_PROFILE_ORDER,
+        where: (x, z) => urban.covers(x, z),
+      });
+    }
+    yield;
+    return yield* mergeRoadLinesSteps(lines);
+  });
   yield;
   yield* fitParallelRoadWidthsSteps(chains.filter((chain) => isPaved(roads.profiles[chain.profile])), junctions, { x: here.x, z: here.z, radius });
   yield;
@@ -1695,17 +1691,6 @@ export class RoadNetwork {
    * @param {Function} [options.waterAt] `(x, z) => booléen`, le point est-il sur l'eau.
    */
   rebuild(...args) { return finishGeneration(this.rebuildSteps(...args)); }
-
-  /**
-   * Lit le graphe d'avance, pour que `rebuildSteps` le trouve prêt : il ne
-   * dépend ni du sol ni de l'observateur. Sans effet si la source ne se laisse
-   * pas reconnaître.
-   */
-  *prepareSteps(source, tiles, { urban = null, roadUrban = null } = {}) {
-    if (this.disposed || !this.bubble?.frame || !source) return;
-    const read = [source, tiles, this.bubble.frame, this.theme.roads, urban, roadUrban];
-    yield* this._graphMemo.prepareSteps(read, () => roadGraphSteps(read, this._graphMemo));
-  }
 
   *rebuildSteps(source, tiles, here, { urban = null, roadUrban = null, railwaySegments = [], railwayBridges = [], groundKindAt = null, waterAt = null } = {}) {
     if (this.disposed || !this.bubble?.frame || !source) return false;

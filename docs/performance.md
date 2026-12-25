@@ -170,8 +170,7 @@ les tableaux de travail ne vivent que d'un côté. Trois règles :
 - rien n'attend le chargement du worker : tant qu'il n'a pas dit `ready`, ou
   s'il disparaît, le même code finit sur le fil principal ;
 - seul le composeur demande `offload: true` : une étape rend alors une promesse,
-  que `rebuild` attend, après avoir bâti le graphe routier, qui ne lit pas la
-  carte (`meanwhile`). `finishGeneration` (tests, Node) ne doit jamais en voir ;
+  que `rebuild` attend. `finishGeneration` (tests, Node) ne doit jamais en voir ;
 - le worker n'importe que des modules relatifs et légers : un import nu ne s'y
   résout pas sans bundler, et chaque module y pèse une seconde fois.
 
