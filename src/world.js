@@ -754,6 +754,31 @@ export class World {
   }
 
   /**
+   * Lance, sans attendre, la compilation des shaders de ce que montre la
+   * scène. Le premier appel y joint ceux que tout lieu porte : juste après
+   * `createWorld`, renderer réglé (ombres, ton, espace de couleur), le GPU
+   * compile pendant les téléchargements. À rappeler pendant le montage, à
+   * mesure que les maillages paraissent. L'image n'en dépend pas.
+   *
+   * @param {Object} renderer Le `WebGLRenderer` de l'application.
+   * @param {Object} camera
+   * @param {{hidden?:boolean}} [options] `hidden` : avec ce que la scène cache
+   *        encore (nuit, pluie, tracteurs…), pour qu'il paraisse sans à-coup ;
+   *        après la première image, qu'il retarderait.
+   */
+  warmShaders(renderer, camera, options) {
+    this.composer.warmShaders(renderer, camera, options);
+  }
+
+  /**
+   * Se résout quand les shaders de ce que montre la scène sont prêts : à
+   * attendre après `mountAt`, avant la première image.
+   */
+  shadersReady(renderer, camera) {
+    return this.composer.shadersReady(renderer, camera);
+  }
+
+  /**
    * Monte le décor en un appel : centre la bulle puis refait tout, d'office.
    * Mailles et semis sont achevés quand la promesse se résout : la première
    * image est complète. Suffit à une scène fixe ; un observateur qui avance

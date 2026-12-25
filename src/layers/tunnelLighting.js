@@ -1,4 +1,5 @@
 import { createGlowGeometry, createGlowMaterial } from './furnitureKit.js';
+import { setInstanceCount } from './instanceCount.js';
 
 /* Lanternes instanciées et leurs halos, sans aucune vraie lumière : allumer ou
  * éteindre une lumière change le nombre de lumières de la scène, et three
@@ -25,7 +26,7 @@ export class TunnelLighting {
     // Comme les halos des lampadaires : additif sans profondeur, peint après le reste.
     this.glow.renderOrder = 8;
     this.glow.frustumCulled = false;
-    this.mesh.count = this.glow.count = fixtures.length;
+    for (const mesh of [this.mesh, this.glow]) setInstanceCount(mesh, fixtures.length);
     const halo = new THREE.Matrix4().makeScale(this.look.haloM, this.look.haloM, this.look.haloM);
     fixtures.forEach((p, i) => {
       this.matrix.makeTranslation(p.x, p.y, p.z);

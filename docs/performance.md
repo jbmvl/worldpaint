@@ -243,12 +243,19 @@ RAM y est lue par le protocole DevTools (`HeapProfiler.collectGarbage` puis
 fluidité est le temps du fil principal par image, sur un trajet cadencé par le
 banc pour que la trajectoire soit la même d'une version à l'autre.
 
-Les shaders compilent dans le processus GPU, et three.js ne bloque qu'au
-premier usage d'un programme (`getProgramInfoLog`). La démo appelle donc
-`renderer.compile(scene, camera)` toutes les 200 ms pendant `mountAt` : les
-maillages déjà publiés partent compiler pendant que le reste se construit, au
-lieu d'attendre la première image. Une application qui monte le monde
-derrière un écran de chargement a intérêt à faire de même.
+Les shaders compilent dans le processus GPU, l'un après l'autre, et three.js
+ne bloque qu'au premier usage d'un programme (`getProgramInfoLog`). Sur un
+appareil qui découvre le décor, c'est le gros de l'attente : ce qui compte est
+le nombre de programmes demandés avant la première image, pas l'heure où on
+les lance. La démo appelle donc `world.warmShaders` dès `createWorld` puis
+toutes les 200 ms pendant `mountAt`, et `world.shadersReady` avant la première
+image (`materials/shaderWarmup.js`) : seulement ce que la scène montre, ombres
+comprises ; le reste compile pendant l'élargissement (`hidden`). Un maillage
+instancié vide est masqué (`layers/instanceCount.js`), car three.js installe
+son programme même à zéro instance.
+
+Ce coût ne se mesure que sur un vrai GPU et sans cache de shaders : le
+navigateur garde les programmes déjà vus, SwiftShader les compile en parallèle.
 
 `--cpu 3` ralentit le processeur par le protocole DevTools : la génération y
 prend à peu près ce qu'un iPhone en économie d'énergie met à monter le même

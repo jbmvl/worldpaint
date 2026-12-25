@@ -20,6 +20,7 @@ import {
   createPersonBodyGeometry,
   SHOULDER,
 } from '../models/people.js';
+import { setInstanceCount } from './instanceCount.js';
 
 /** Tenues distinctes : autant de paires de tracés. */
 export const SPECTATOR_OUTFITS = 6;
@@ -52,7 +53,7 @@ export class SpectatorLayer {
       const body = new THREE.InstancedMesh(createPersonBodyGeometry(THREE, outfit), this.material, SPECTATOR_MAX);
       const arm = new THREE.InstancedMesh(createPersonArmGeometry(THREE, outfit), this.material, SPECTATOR_MAX * 2);
       for (const mesh of [body, arm]) {
-        mesh.count = 0;
+        setInstanceCount(mesh, 0);
         mesh.frustumCulled = false;
         mesh.castShadow = true;
         scene.add(mesh);
@@ -117,8 +118,8 @@ export class SpectatorLayer {
       }
     }
     for (let i = 0; i < this.outfitCount; i++) {
-      this._bodies[i].count = bodyCounts[i];
-      this._arms[i].count = armCounts[i];
+      setInstanceCount(this._bodies[i], bodyCounts[i]);
+      setInstanceCount(this._arms[i], armCounts[i]);
       this._bodies[i].instanceMatrix.needsUpdate = true;
       this._arms[i].instanceMatrix.needsUpdate = true;
     }

@@ -140,7 +140,7 @@ const FORCED_DPR = Number(new URLSearchParams(location.search).get('dpr')) || nu
 renderer.setPixelRatio(FORCED_DPR ?? Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 // Le rig de lumière du moteur monte volontairement au-dessus de 1 (voir
 // `environment/skyModel.js`) ; sans tone mapping ça écrête à blanc plat.
@@ -258,18 +258,18 @@ const BOOT_BUDGET_MS = 50;
 
 /**
  * Compile en tâche de fond, toutes les 200 ms, les shaders que la scène a
- * gagnés (`KHR_parallel_shader_compile`) : un programme encore en compilation
- * bloquerait le rendu qui l'emploie. `stop()` attend que tout soit prêt.
+ * gagnés : un programme encore en compilation bloquerait le rendu qui
+ * l'emploie. Avant la première image, ce qu'elle montre seulement ; pendant
+ * l'élargissement (`hidden`), le reste aussi. `stop()` attend que tout soit prêt.
  */
-function precompileWhileBuilding() {
-  let pending = null;
-  const tick = () => { pending ??= renderer.compileAsync(scene, camera).finally(() => { pending = null; }); };
+function precompileWhileBuilding(hidden = false) {
+  const tick = () => world.warmShaders(renderer, camera, { hidden });
+  tick();
   const timer = setInterval(tick, 200);
   return {
-    async stop() {
+    stop() {
       clearInterval(timer);
-      await pending;
-      await renderer.compileAsync(scene, camera);
+      return world.shadersReady(renderer, camera);
     },
   };
 }
@@ -296,7 +296,7 @@ async function mountScene(lng, lat, { budgetMs } = {}) {
   const t1 = performance.now();
   if (REACH_M === null) {
     world.setReach(null);
-    const widenCompile = precompileWhileBuilding();
+    const widenCompile = precompileWhileBuilding(true);
     const task = world.refresh(lng, lat, { force: true }).finally(() => { widenCompile.stop(); }).then(() => {
       if (widening !== task) return;
       widening = null;

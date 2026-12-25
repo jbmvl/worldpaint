@@ -26,6 +26,7 @@
 import { defaultTheme } from '../themes/default.js';
 import { Kit } from '../models/kit.js';
 import { hash32, randomStream, worldCellsIn } from '../core/groundSeed.js';
+import { setInstanceCount } from './instanceCount.js';
 
 /** Trains en circulation au plus. */
 export const TRAIN_MAX = 2;
@@ -343,7 +344,6 @@ export class TrainLayer {
     this.coachLights = this._instanced(
       createCoachLightsKit(colors).toGeometry(THREE, 'train-lights'), TRAIN_MAX * TRAIN_COACHES, this.lightMaterial);
     this.locomotiveLights.name = this.coachLights.name = 'train-lights';
-    this.coachLights.visible = false;
 
     /** @type {Array<Array<{x,y,z}>>} voies publiées par `railwayLayer`. */
     this._tracks = [];
@@ -362,7 +362,7 @@ export class TrainLayer {
     mesh.name = 'trains';
     mesh.instanceMatrix.setUsage(this.THREE.DynamicDrawUsage);
     mesh.frustumCulled = false;
-    mesh.count = 0;
+    setInstanceCount(mesh, 0);
     this.group.add(mesh);
     return mesh;
   }
@@ -402,7 +402,7 @@ export class TrainLayer {
   setNight(mix) {
     const value = Math.min(1, Math.max(0, Number(mix) || 0));
     this.lightMaterial.opacity = value;
-    this.coachLights.visible = value > 0.01;
+    setInstanceCount(this.coachLights, this.coachLights.count, value > 0.01);
   }
 
   /**
@@ -446,8 +446,9 @@ export class TrainLayer {
         }
       }
     }
-    this.locomotives.count = this.locomotiveLights.count = locomotives;
-    this.coaches.count = this.coachLights.count = coaches;
+    for (const mesh of [this.locomotives, this.locomotiveLights]) setInstanceCount(mesh, locomotives);
+    setInstanceCount(this.coaches, coaches);
+    setInstanceCount(this.coachLights, coaches, this.lightMaterial.opacity > 0.01);
     for (const mesh of [this.locomotives, this.coaches, this.locomotiveLights, this.coachLights]) {
       mesh.instanceMatrix.needsUpdate = true;
     }
