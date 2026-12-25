@@ -1093,6 +1093,12 @@ export class TerrainBubble {
       return atVertex;
     };
     const cut = (x, z, raw) => cutWithMask(x, z, raw).elevation;
+    // À deux pas de pente par maille, le point lu à l'est d'un sommet est celui
+    // que son voisin lirait à l'ouest, et celui du sud, au nord du suivant : un
+    // sommet intérieur n'en lit que deux. Les bords gardent leurs quatre
+    // lectures, pour s'accorder au bit près avec la tuile voisine.
+    const shared = !meshSlope && Math.abs(1 / n - 2 * slopeStep) < 1e-9;
+    const southOf = shared ? new Float64Array(n + 1) : null;
 
     const normalAt = (idx, hE, hW, hS, hN, spanX, spanZ) => {
       const nx = -(hE - hW) / spanX;
@@ -1117,10 +1123,15 @@ export class TerrainBubble {
 
     const columnX = new Float64Array(n + 1);
     for (let i = 0; i <= n; i++) columnX[i] = this.frame.tileToLocal(tile.x + i / n, tile.y).x;
+    let rowAbove = NaN, localZ = NaN;
     for (let j = 0; j <= n; j++) {
       const v = j / n;
       const ty = tile.y + v;
-      const localZ = this.frame.tileToLocal(tile.x, ty).z;
+      rowAbove = localZ;
+      localZ = this.frame.tileToLocal(tile.x, ty).z;
+      // Cotes à l'est du sommet précédent et, par colonne, au sud de la ligne
+      // précédente ; `NaN` derrière un sommet repris tel quel, à relire alors.
+      let eastOf = NaN;
       for (let i = 0; i <= n; i++) {
         const u = i / n;
         const tx = tile.x + u;
@@ -1135,10 +1146,12 @@ export class TerrainBubble {
           const plain = mask >= ROCK_FILL_FLAG ? mask - ROCK_FILL_FLAG : mask;
           if (plain === mask || plain === 0 || plain === 1) {
             roadMask[idx] = plain;
+            if (shared) southOf[i] = eastOf = NaN;
             continue;
           }
         }
         if (shown) lastChanged = j;
+        const inner = shared && !border;
 
         // Bords recousus sur la résolution du voisin.
         if (!cached) {
@@ -1151,9 +1164,9 @@ export class TerrainBubble {
           samples[idx * 5] = raw;
           if (border || !meshSlope) {
             samples[idx * 5 + 1] = this._sample(tx + slopeStep, ty);
-            samples[idx * 5 + 2] = this._sample(tx - slopeStep, ty);
+            samples[idx * 5 + 2] = inner ? samples[idx * 5 - 4] : this._sample(tx - slopeStep, ty);
             samples[idx * 5 + 3] = this._sample(tx, ty + slopeStep);
-            samples[idx * 5 + 4] = this._sample(tx, ty - slopeStep);
+            samples[idx * 5 + 4] = inner ? samples[(idx - n - 1) * 5 + 3] : this._sample(tx, ty - slopeStep);
           }
         }
         const raw = samples[idx * 5];
@@ -1167,10 +1180,22 @@ export class TerrainBubble {
         roadMask[idx] = atVertex.mask;
 
         if (border || !meshSlope) {
-          const hE = cut(localX + stepMeters, localZ, samples[idx * 5 + 1]) * this.verticalScale;
-          const hW = cut(localX - stepMeters, localZ, samples[idx * 5 + 2]) * this.verticalScale;
-          const hS = cut(localX, localZ + stepMeters, samples[idx * 5 + 3]) * this.verticalScale;
-          const hN = cut(localX, localZ - stepMeters, samples[idx * 5 + 4]) * this.verticalScale;
+          const east = cut(localX + stepMeters, localZ, samples[idx * 5 + 1]);
+          const south = cut(localX, localZ + stepMeters, samples[idx * 5 + 3]);
+          let west, north;
+          if (inner) {
+            west = eastOf === eastOf ? eastOf : cut(columnX[i - 1] + stepMeters, localZ, samples[idx * 5 + 2]);
+            north = southOf[i] === southOf[i] ? southOf[i] : cut(localX, rowAbove + stepMeters, samples[idx * 5 + 4]);
+          } else {
+            west = cut(localX - stepMeters, localZ, samples[idx * 5 + 2]);
+            north = cut(localX, localZ - stepMeters, samples[idx * 5 + 4]);
+          }
+          if (shared) {
+            eastOf = east;
+            southOf[i] = south;
+          }
+          const hE = east * this.verticalScale, hW = west * this.verticalScale;
+          const hS = south * this.verticalScale, hN = north * this.verticalScale;
           normalAt(idx, hE, hW, hS, hN, 2 * stepMeters, 2 * stepMeters);
         }
       }

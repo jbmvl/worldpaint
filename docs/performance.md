@@ -20,6 +20,10 @@ que la résolution, les coutures et la révision du DEM restent identiques.
 Une reconstruction du déblai recalcule le déblai, pas les relevés inchangés.
 Les buffers GPU de même taille sont réutilisés. Le cache est libéré avec la
 tuile ; une source d'altitude externe sans `revision` ne l'utilise pas.
+Sur l'anneau dont la maille fait deux pas de pente (96 pour 192), un sommet
+intérieur reprend à l'ouest et au nord les cotes lues par ses voisins : deux
+lectures de pente au lieu de quatre. Les bords gardent les leurs, pour
+s'accorder au bit près avec la tuile voisine.
 
 L’herbe conserve les instances
 des mailles communes à deux fenêtres ; les arbres proches et les fleurs
