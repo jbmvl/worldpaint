@@ -13,19 +13,23 @@ test('sans image vue, le budget reste au plancher', () => {
   assert.equal(new ImageRoom().milliseconds, 8);
 });
 
-test('une image légère laisse jusqu’à 12 ms, une image lourde jamais moins de 8', () => {
+test('une image légère laisse jusqu’à 12 ms, jamais moins de 8', () => {
   assert.equal(watch(new ImageRoom(), { interval: 1000 / 60, cost: 0 }), 12);
-  assert.equal(watch(new ImageRoom(), { interval: 1000 / 60, cost: 14 }), 8);
+  assert.equal(watch(new ImageRoom(), { interval: 1000 / 60, cost: 8 }), 8);
 });
 
-test('une image manquée ou un écran rapide n’élargissent pas le budget', () => {
+test('un plancher qui fait déjà manquer l’image suivante s’étend jusqu’à celle d’après', () => {
+  assert.equal(watch(new ImageRoom(), { interval: 1000 / 120, cost: 1 }), 12);
+  assert.equal(watch(new ImageRoom(), { interval: 1000 / 60, cost: 14 }), 12);
+});
+
+test('une image manquée n’élargit pas le budget', () => {
   assert.ok(Math.abs(watch(new ImageRoom(), { interval: 50, cost: 6 }) - watch(new ImageRoom(), { interval: 1000 / 60, cost: 6 })) < 1e-6);
-  assert.equal(watch(new ImageRoom(), { interval: 1000 / 120, cost: 1 }), 8);
 });
 
 test('une image chère resserre tout de suite, une image légère desserre peu à peu', () => {
   const room = new ImageRoom();
   watch(room, { interval: 1000 / 60, cost: 0 });
-  assert.equal(watch(room, { interval: 1000 / 60, cost: 14, count: 1, from: 1000 }), 8);
-  assert.equal(watch(room, { interval: 1000 / 60, cost: 0, count: 1, from: 1017 }), 8);
+  assert.equal(watch(room, { interval: 1000 / 60, cost: 8, count: 1, from: 1000 }), 8);
+  assert.ok(watch(room, { interval: 1000 / 60, cost: 0, count: 1, from: 1017 }) < 9);
 });

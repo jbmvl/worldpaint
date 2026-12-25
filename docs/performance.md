@@ -87,7 +87,8 @@ ne relance pas la génération. Le compositeur cède après un
 budget CPU de 8 ms, entre couches et entre étapes des routes, bâtiments, jardins et
 familles de mobilier. Une vue entière à rebâtir (`refresh({ force: true })`,
 changement de portée) suit ce que l'image laisse libre, entre 8 et 12 ms
-(`ImageRoom`) ; un recentrage garde 8 ms, car une image manquée s'y voit plus
+(`ImageRoom`), et jusqu'à l'image d'après quand 8 ms font déjà manquer la
+suivante ; un recentrage garde 8 ms, car une image manquée s'y voit plus
 que l'attente. Les étapes publient les maillages à la fin de leur
 couche ; les semis par image attendent la fin de la génération.
 Les couches gardent aussi leur méthode synchrone `rebuild`.
