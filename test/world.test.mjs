@@ -291,6 +291,7 @@ import {
   pushBand,
   appendOpenings,
   wallGroundProfile,
+  ringGroundProfiles,
   profileHighest,
   PLINTH_HEIGHT_M,
   WINDOW_FRAME_M,
@@ -6570,6 +6571,17 @@ test('le budget de baies borne ce qui est posé', () => {
   const style = { shutter: [0, 0, 0], house: true, shutters: false };
   appendOpenings(openings, walls, { x: 0, y: 0 }, { x: 60, y: 0 }, 0, -1, 0, 12, 0, style, undefined, { frame: testFrame });
   assert.equal(openings.panes, 3, 'pas une baie de plus que le budget');
+});
+
+test('ringGroundProfiles rend le relevé de chaque pan sans relire les angles', () => {
+  const ring = [{ x: 0.1, y: 0 }, { x: 9.3, y: 0.2 }, { x: 9.7, y: 5 }, { x: 0, y: 5.1 }];
+  const ground = (x, z) => x * 0.3 + Math.sin(z);
+  let reads = 0;
+  const profiles = ringGroundProfiles(ring, (x, z) => { reads++; return ground(x, z); });
+  const wallByWall = ring.map((a, i) => wallGroundProfile(a, ring[(i + 1) % ring.length], ground));
+  assert.deepEqual(profiles, wallByWall);
+  const total = wallByWall.reduce((sum, profile) => sum + profile.y.length, 0);
+  assert.ok(reads < total, `${reads} lectures pour ${total} hauteurs`);
 });
 
 test('wallGroundProfile relève le sol le long du pan, bouts compris', () => {
