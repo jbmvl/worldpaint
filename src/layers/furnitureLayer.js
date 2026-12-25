@@ -135,6 +135,10 @@ import {
 import { buildDomesticFauna } from './furniture/domesticFauna.js';
 import { buildGardenSnowmen } from './furniture/winterFurniture.js';
 import { buildFlamingoColonies, buildOpenPastureFauna } from './furniture/parcelFauna.js';
+import { drawVisibleBlocks, drawVisibleInstances, setBlocksInOrder, setInstanceBlocks } from './visibleBlocks.js';
+
+/** Pièces que le shader déplace (rotor, vent, grain du sol) : tirées entières, leur volume n'est pas celui de la géométrie. */
+const MOVING_ITEMS = new Set(['windTurbine', ...WIND_SWAY_ITEMS.keys(), ...GROUND_GRAIN_ITEMS]);
 
 /** Pierres posées au sol : elles portent la neige comme les houppes (`rockMaterial`). */
 const SNOW_CAPPED_ITEMS = new Set(['rockSmall', 'rockBoulder', 'rockOutcrop']);
@@ -1179,6 +1183,7 @@ export class FurnitureLayer {
   *_applyLinearSteps(kind, buffer) {
     const { THREE } = this;
     const geometry = yield* coloredProfileGeometrySteps(THREE, buffer, { flat: FLAT_SHADED_LINEAR_KINDS.has(kind), packed: true });
+    if (geometry) setBlocksInOrder(geometry);
     const existing = this.linear.get(kind);
 
     if (!geometry) {
@@ -1197,6 +1202,7 @@ export class FurnitureLayer {
     }
 
     const mesh = new THREE.Mesh(geometry, FOLIAGE_LINEAR_KINDS.has(kind) ? this.foliageMaterial : this.material);
+    drawVisibleBlocks(THREE, mesh);
     mesh.name = `furniture-${kind}`;
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
@@ -1245,6 +1251,7 @@ export class FurnitureLayer {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       // La géométrie est partagée entre toutes les instances ; la sphère
       // englobante de l'ensemble se recalcule après écriture des matrices.
+      if (!MOVING_ITEMS.has(item)) drawVisibleInstances(THREE, mesh);
       this.group.add(mesh);
       this.instanced.set(item, mesh);
     }
@@ -1266,6 +1273,8 @@ export class FurnitureLayer {
     mesh.count = list.length;
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
+    // Seule la neige soulève une pièce : l'épaisseur de sa couche, au plus.
+    if (!MOVING_ITEMS.has(item)) setInstanceBlocks(THREE, mesh, { reach: this._snowLayer?.layerM ?? 0 });
     // Le verre allumé ne naît qu'à la première nuit : de jour, son programme se compilerait pour rien.
     if (this.lampGlassGeometries[item] && (this.lampGlassMeshes.has(item) || this.lampGlassMaterial.opacity > 0)) this._applyLampGlass(item, mesh);
   }
