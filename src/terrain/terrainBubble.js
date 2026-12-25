@@ -82,18 +82,19 @@ const EARTH_AT = { elevation: 0, mask: 0, supported: false };
 const CUT_AT = { elevation: 0, mask: 0 };
 
 /**
- * L'arête la plus proche parmi celles du même segment que `i`. Au droit d'un
- * sommet du tracé — là où chaque section de bordure lit le sol — deux arêtes
- * sont à égale distance : la première du tracé l'emporte, sinon l'arrondi
- * déciderait de la fenêtre où se lit le remblai.
+ * L'arête la plus proche parmi celles d'un même tronçon, de `from` à `to` : le
+ * relevé les range à la suite (`RoadIndex.collect`). Au droit d'un sommet du
+ * tracé — là où chaque section de bordure lit le sol — deux arêtes sont à
+ * égale distance : la première du tracé l'emporte, sinon l'arrondi déciderait
+ * de la fenêtre où se lit le remblai.
  */
-function nearestEdge({ segments, rows, distances }, count, i) {
-  let least = distances[i];
-  for (let j = 0; j < count; j++) if (segments[j] === segments[i] && distances[j] < least) least = distances[j];
-  let nearest = i;
-  for (let j = 0; j < count; j++) {
-    if (segments[j] !== segments[i] || distances[j] > least + EDGE_TIE_M) continue;
-    if (distances[nearest] > least + EDGE_TIE_M || rows[j] < rows[nearest]) nearest = j;
+function nearestEdge({ rows, distances }, from, to) {
+  if (to - from === 1) return from;
+  let least = distances[from];
+  for (let j = from + 1; j < to; j++) if (distances[j] < least) least = distances[j];
+  let nearest = -1;
+  for (let j = from; j < to; j++) {
+    if (distances[j] <= least + EDGE_TIE_M && (nearest < 0 || rows[j] < rows[nearest])) nearest = j;
   }
   return nearest;
 }
@@ -760,42 +761,44 @@ export class TerrainBubble {
     // qu'elle remplace, `NaN` ailleurs.
     // Un sommet ne prend le terrassement que du chemin le plus proche : celui
     // d'un lacet voisin, plus bas, creuserait sous ses pieds.
-    let path = -1;
+    let path = null, pathDistance = Infinity;
     for (let i = 0; i < count; i++) {
-      if (segments[i].paved === false && decks[i] === decks[i] && (path < 0 || distances[i] < distances[path])) path = i;
+      if (segments[i].paved === false && decks[i] === decks[i] && distances[i] < pathDistance) {
+        path = segments[i];
+        pathDistance = distances[i];
+      }
     }
-    if (path >= 0) path = nearestEdge(index.found, count, path);
     const natural = raw;
     const own = this._ownHits?.length >= count ? this._ownHits : (this._ownHits = new Float32Array(Math.max(32, count * 2)));
-    let nearest = -1, nearestOf = null;
-    for (let i = 0; i < count; i++) {
-      own[i] = NaN;
-      const segment = segments[i];
+    // Les arêtes d'un même tronçon se suivent dans le relevé : un tronçon par tour.
+    for (let from = 0, to; from < count; from = to) {
+      const segment = segments[from];
+      for (to = from + 1; to < count && segments[to] === segment;) to++;
       const fills = segment.earthFill;
-      if (!fills || decks[i] !== decks[i]) continue;
-      if (segment.paved === false && i !== path) {
-        own[i] = SKIPPED;
-        continue;
-      }
-      // Les arêtes d'un même tronçon se suivent dans le relevé : une seule recherche par tronçon.
-      if (segment !== nearestOf) nearest = nearestEdge(index.found, count, i);
-      nearestOf = segment;
+      const unpaved = segment.paved === false;
+      const replaced = !!fills && unpaved;
+      for (let i = from; i < to; i++) own[i] = replaced && decks[i] === decks[i] ? SKIPPED : NaN;
+      if (!fills || (unpaved && segment !== path)) continue;
+      const nearest = nearestEdge(index.found, from, to);
       const row = rows[nearest];
-      if (!(fills[row] || fills[Math.min(fills.length - 1, row + 1)])) continue;
-      const along = Math.abs(segment.path[rows[i]].distance - segment.path[row].distance);
-      if (i !== nearest) {
-        if (along <= segment.halfWidth + reach) own[i] = SKIPPED;
+      const filled = fills[row] || fills[Math.min(fills.length - 1, row + 1)];
+      if (unpaved) {
+        // Un chemin monte bien plus raide qu'une route : la cote la plus basse
+        // de la fenêtre le laisserait flotter. Sur une rampe régulière, la maille
+        // interpole exactement la cote prise au point le plus proche.
+        if (decks[nearest] === decks[nearest]) own[nearest] = filled ? decks[nearest] : NaN;
         continue;
       }
-      let level = decks[i];
-      // Un chemin monte bien plus raide qu'une route : la cote la plus basse
-      // de la fenêtre le laisserait flotter. Sur une rampe régulière, la maille
-      // interpole exactement la cote prise au point le plus proche.
-      for (let j = 0; j < count && segment.paved !== false; j++) {
-        if (segments[j] !== segment || decks[j] !== decks[j]) continue;
-        if (Math.abs(segment.path[rows[j]].distance - segment.path[row].distance) <= EARTH_ROAD_WINDOW_M) level = Math.min(level, decks[j]);
+      if (!filled) continue;
+      const at = segment.path[row].distance;
+      let level = decks[nearest];
+      for (let i = from; i < to; i++) {
+        if (decks[i] !== decks[i]) continue;
+        const along = Math.abs(segment.path[rows[i]].distance - at);
+        if (i !== nearest && along <= segment.halfWidth + reach) own[i] = SKIPPED;
+        if (along <= EARTH_ROAD_WINDOW_M) level = Math.min(level, decks[i]);
       }
-      own[i] = level;
+      if (decks[nearest] === decks[nearest]) own[nearest] = level;
     }
 
     // Le remblai d'abord : l'entaille de toute autre chaussée à portée le
@@ -1090,6 +1093,12 @@ export class TerrainBubble {
       return atVertex;
     };
     const cut = (x, z, raw) => cutWithMask(x, z, raw).elevation;
+    // À deux pas de pente par maille, le point lu à l'est d'un sommet est celui
+    // que son voisin lirait à l'ouest, et celui du sud, au nord du suivant : un
+    // sommet intérieur n'en lit que deux. Les bords gardent leurs quatre
+    // lectures, pour s'accorder au bit près avec la tuile voisine.
+    const shared = !meshSlope && Math.abs(1 / n - 2 * slopeStep) < 1e-9;
+    const southOf = shared ? new Float64Array(n + 1) : null;
 
     const normalAt = (idx, hE, hW, hS, hN, spanX, spanZ) => {
       const nx = -(hE - hW) / spanX;
@@ -1114,10 +1123,15 @@ export class TerrainBubble {
 
     const columnX = new Float64Array(n + 1);
     for (let i = 0; i <= n; i++) columnX[i] = this.frame.tileToLocal(tile.x + i / n, tile.y).x;
+    let rowAbove = NaN, localZ = NaN;
     for (let j = 0; j <= n; j++) {
       const v = j / n;
       const ty = tile.y + v;
-      const localZ = this.frame.tileToLocal(tile.x, ty).z;
+      rowAbove = localZ;
+      localZ = this.frame.tileToLocal(tile.x, ty).z;
+      // Cotes à l'est du sommet précédent et, par colonne, au sud de la ligne
+      // précédente ; `NaN` derrière un sommet repris tel quel, à relire alors.
+      let eastOf = NaN;
       for (let i = 0; i <= n; i++) {
         const u = i / n;
         const tx = tile.x + u;
@@ -1132,10 +1146,12 @@ export class TerrainBubble {
           const plain = mask >= ROCK_FILL_FLAG ? mask - ROCK_FILL_FLAG : mask;
           if (plain === mask || plain === 0 || plain === 1) {
             roadMask[idx] = plain;
+            if (shared) southOf[i] = eastOf = NaN;
             continue;
           }
         }
         if (shown) lastChanged = j;
+        const inner = shared && !border;
 
         // Bords recousus sur la résolution du voisin.
         if (!cached) {
@@ -1148,9 +1164,9 @@ export class TerrainBubble {
           samples[idx * 5] = raw;
           if (border || !meshSlope) {
             samples[idx * 5 + 1] = this._sample(tx + slopeStep, ty);
-            samples[idx * 5 + 2] = this._sample(tx - slopeStep, ty);
+            samples[idx * 5 + 2] = inner ? samples[idx * 5 - 4] : this._sample(tx - slopeStep, ty);
             samples[idx * 5 + 3] = this._sample(tx, ty + slopeStep);
-            samples[idx * 5 + 4] = this._sample(tx, ty - slopeStep);
+            samples[idx * 5 + 4] = inner ? samples[(idx - n - 1) * 5 + 3] : this._sample(tx, ty - slopeStep);
           }
         }
         const raw = samples[idx * 5];
@@ -1164,10 +1180,22 @@ export class TerrainBubble {
         roadMask[idx] = atVertex.mask;
 
         if (border || !meshSlope) {
-          const hE = cut(localX + stepMeters, localZ, samples[idx * 5 + 1]) * this.verticalScale;
-          const hW = cut(localX - stepMeters, localZ, samples[idx * 5 + 2]) * this.verticalScale;
-          const hS = cut(localX, localZ + stepMeters, samples[idx * 5 + 3]) * this.verticalScale;
-          const hN = cut(localX, localZ - stepMeters, samples[idx * 5 + 4]) * this.verticalScale;
+          const east = cut(localX + stepMeters, localZ, samples[idx * 5 + 1]);
+          const south = cut(localX, localZ + stepMeters, samples[idx * 5 + 3]);
+          let west, north;
+          if (inner) {
+            west = eastOf === eastOf ? eastOf : cut(columnX[i - 1] + stepMeters, localZ, samples[idx * 5 + 2]);
+            north = southOf[i] === southOf[i] ? southOf[i] : cut(localX, rowAbove + stepMeters, samples[idx * 5 + 4]);
+          } else {
+            west = cut(localX - stepMeters, localZ, samples[idx * 5 + 2]);
+            north = cut(localX, localZ - stepMeters, samples[idx * 5 + 4]);
+          }
+          if (shared) {
+            eastOf = east;
+            southOf[i] = south;
+          }
+          const hE = east * this.verticalScale, hW = west * this.verticalScale;
+          const hS = south * this.verticalScale, hN = north * this.verticalScale;
           normalAt(idx, hE, hW, hS, hN, 2 * stepMeters, 2 * stepMeters);
         }
       }
