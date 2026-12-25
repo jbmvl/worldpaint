@@ -17,6 +17,8 @@ import { JUNCTION_REACH_M } from '../layers/roadJunctions.js';
 import { LEVEL_GROUND } from '../layers/roadWorks.js';
 
 const CELL_M = 8;
+/** Maille qui découpe un tronçon en suites d'arêtes : plus longue, elle inscrit moins mais périme plus loin. */
+const RUN_M = 16;
 const HALF_DIAGONAL_M = CELL_M * Math.SQRT1_2;
 /** Arrondis des boîtes en simple précision. */
 const SLACK_M = 0.1;
@@ -57,6 +59,20 @@ function earthReach(segment, bench) {
   return bench + Math.max(ROAD_CUT_BLEND_M, 12, rise * 4.5);
 }
 
+/** Plus grand écart entre un tracé et la corde de ses lignes `from` à `to`. */
+function bulge(path, from, to) {
+  if (to - from < 2) return 0;
+  const a = path[from], b = path[to], dx = b.x - a.x, dz = b.z - a.z, length2 = dx * dx + dz * dz;
+  let worst = 0;
+  for (let r = from + 1; r < to; r++) {
+    const px = path[r].x - a.x, pz = path[r].z - a.z;
+    let t = length2 > 0 ? (px * dx + pz * dz) / length2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    worst = Math.max(worst, (px - dx * t) ** 2 + (pz - dz * t) ** 2);
+  }
+  return Math.sqrt(worst);
+}
+
 export class CutFingerprint {
   /**
    * @param {Object} o
@@ -87,7 +103,8 @@ export class CutFingerprint {
     this.a = new Int32Array(count);
     this.b = new Int32Array(count);
 
-    // Dernière arête inscrite dans chaque cellule, pour l'enchaînement d'un même tronçon.
+    // Dernière suite d'arêtes inscrite dans chaque cellule, pour l'enchaînement d'un même tronçon.
+    this._near = [];
     this._last = new Array(count);
     this._lastRow = new Int32Array(count);
     if (earthworks) {
@@ -97,7 +114,7 @@ export class CutFingerprint {
     }
     for (const index of roads.indexes ?? [roads]) this._edges(index, EDGE, () => bench + ROAD_CUT_BLEND_M);
     this._areas(junctions);
-    this._last = this._lastRow = null;
+    this._near = this._last = this._lastRow = null;
     if (disc) this._closeBorder();
   }
 
@@ -126,24 +143,28 @@ export class CutFingerprint {
     this.b[at] = h ^ (h >>> 13);
   }
 
-  /** Appelle `visit(cellule)` pour les cellules dont un point peut lire l'arête `[a, b]` à `reach`. */
-  _nearSegment(a, b, reach, visit) {
+  /** Range dans `this._near` les cellules dont un point peut lire un tracé tenu à `reach` de `[a, b]`, et rend leur nombre. */
+  _nearSegment(a, b, reach) {
+    const { minX, minZ, height, _near: near } = this;
     const margin = reach + this.step + SLACK_M;
-    const x0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - margin) / CELL_M) - this.minX);
-    const x1 = Math.min(this.width - 1, Math.floor((Math.max(a.x, b.x) + margin) / CELL_M) - this.minX);
-    const z0 = Math.max(0, Math.floor((Math.min(a.z, b.z) - margin) / CELL_M) - this.minZ);
-    const z1 = Math.min(this.height - 1, Math.floor((Math.max(a.z, b.z) + margin) / CELL_M) - this.minZ);
-    const dx = b.x - a.x, dz = b.z - a.z, length2 = dx * dx + dz * dz;
+    const x0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - margin) / CELL_M) - minX);
+    const x1 = Math.min(this.width - 1, Math.floor((Math.max(a.x, b.x) + margin) / CELL_M) - minX);
+    const z0 = Math.max(0, Math.floor((Math.min(a.z, b.z) - margin) / CELL_M) - minZ);
+    const z1 = Math.min(height - 1, Math.floor((Math.max(a.z, b.z) + margin) / CELL_M) - minZ);
+    const ax = a.x, az = a.z, dx = b.x - ax, dz = b.z - az, length2 = dx * dx + dz * dz;
     const limit = (margin + HALF_DIAGONAL_M) ** 2;
+    let count = 0;
     for (let i = x0; i <= x1; i++) {
-      const px = (this.minX + i + 0.5) * CELL_M - a.x;
+      const px = (minX + i + 0.5) * CELL_M - ax;
       for (let j = z0; j <= z1; j++) {
-        const pz = (this.minZ + j + 0.5) * CELL_M - a.z;
+        const pz = (minZ + j + 0.5) * CELL_M - az;
         let t = length2 > 0 ? (px * dx + pz * dz) / length2 : 0;
         t = t < 0 ? 0 : t > 1 ? 1 : t;
-        if ((px - dx * t) ** 2 + (pz - dz * t) ** 2 <= limit) visit(i * this.height + j);
+        const ex = px - dx * t, ez = pz - dz * t;
+        if (ex * ex + ez * ez <= limit) near[count++] = i * height + j;
       }
     }
+    return count;
   }
 
   _touches(a, b, margin) {
@@ -152,36 +173,71 @@ export class CutFingerprint {
       Math.max(a.z, b.z) + m >= this.minZ * CELL_M && Math.min(a.z, b.z) - m <= (this.minZ + this.height) * CELL_M;
   }
 
-  /** `within` : n'inscrit que là où un terrassement l'est déjà, seul endroit où les appuis sont lus. */
+  /**
+   * Inscrit les arêtes d'un index, par suites : les arêtes d'un même tronçon
+   * qui se suivent et partent de la même maille `RUN_M`. La coupure ne dépend
+   * que du sol, pas du rang : un tronçon raccourci ou recoupé garde ses suites.
+   *
+   * `within` : n'inscrit que là où un terrassement l'est déjà, seul endroit où
+   * les appuis sont lus.
+   */
   _edges(index, kind, reachOf, within = false) {
-    const last = this._last.fill(null), lastRow = this._lastRow;
-    let segment = null, r, edgeA, edgeB, reach = 0;
-    const visit = (at) => {
-      if (within && !this.a[at]) return;
-      hashA = edgeA;
-      hashB = edgeB;
-      if (last[at] === segment) word(Math.round((segment.path[r].distance - segment.path[lastRow[at]].distance) * DISTANCE_GRAIN));
+    this._last.fill(null);
+    let segment = null, from = 0, to = -1, cellX = 0, cellZ = 0, reach = 0;
+    index.forEachEdge((s, k) => {
+      const a = s.path[k], x = Math.floor(a.x / RUN_M), z = Math.floor(a.z / RUN_M);
+      if (s === segment && k === to && x === cellX && z === cellZ) {
+        to++;
+        return;
+      }
+      if (segment) this._run(segment, from, to, kind, reach, within);
+      if (s !== segment) reach = s.halfWidth + reachOf(s);
+      segment = s;
+      from = k;
+      to = k + 1;
+      cellX = x;
+      cellZ = z;
+    });
+    if (segment) this._run(segment, from, to, kind, reach, within);
+  }
+
+  /** Inscrit les lignes `from` à `to` d'un tronçon dans les cellules à portée de l'une de leurs arêtes. */
+  _run(segment, from, to, kind, reach, within) {
+    const { path } = segment;
+    const a = path[from], b = path[to];
+    // La corde, élargie de la flèche du tracé, couvre toutes les arêtes de la suite.
+    reach += bulge(path, from, to);
+    if (!this._touches(a, b, reach)) return;
+    begin(kind);
+    word(to - from);
+    number(segment.halfWidth);
+    word((segment.paved === false ? 1 : 0) | (segment.profile === 'rail' ? 2 : 0));
+    const { platform, crossingBase, earthFill, works, delta } = segment;
+    for (let r = from; r <= to; r++) {
+      const p = path[r];
+      number(p.x);
+      number(p.z);
+      if (r > from) word(Math.round((p.distance - path[r - 1].distance) * DISTANCE_GRAIN));
+      row(platform, r);
+      row(crossingBase, r);
+      row(earthFill, r);
+      row(works, r);
+      row(delta, r);
+    }
+    const runA = hashA, runB = hashB;
+    const { _near: near, _last: last, _lastRow: lastRow } = this;
+    const count = this._nearSegment(a, b, reach);
+    for (let i = 0; i < count; i++) {
+      const at = near[i];
+      if (within && !this.a[at]) continue;
+      hashA = runA;
+      hashB = runB;
+      if (last[at] === segment) word(Math.round((a.distance - path[lastRow[at]].distance) * DISTANCE_GRAIN));
       else word(0x2c1b);
       last[at] = segment;
-      lastRow[at] = r;
+      lastRow[at] = from;
       this._stamp(at);
-    };
-    index.forEachEdge((s, k) => {
-      const a = s.path[k], b = s.path[k + 1];
-      if (s !== segment) reach = reachOf(s);
-      segment = s;
-      if (!this._touches(a, b, s.halfWidth + reach)) return;
-      r = k;
-      begin(kind);
-      number(a.x); number(a.z); number(b.x); number(b.z);
-      number(s.halfWidth);
-      word((s.paved === false ? 1 : 0) | (s.profile === 'rail' ? 2 : 0));
-      word(Math.round((b.distance - a.distance) * DISTANCE_GRAIN));
-      for (const values of [s.platform, s.crossingBase, s.earthFill, s.works, s.delta]) { row(values, k); row(values, k + 1); }
-      edgeA = hashA;
-      edgeB = hashB;
-      this._nearSegment(a, b, s.halfWidth + reach, visit);
-    });
+    }
   }
 
   _vaults(covers) {
@@ -194,7 +250,12 @@ export class CutFingerprint {
       number(p.top0); number(p.top1); number(p.plateau); number(p.reach);
       word((p.first ? 1 : 0) | (p.last ? 2 : 0) | (p.zone ? 4 : 0));
       const a = hashA, b = hashB;
-      this._nearSegment(p.a, p.b, p.reach, (at) => { hashA = a; hashB = b; this._stamp(at); });
+      const count = this._nearSegment(p.a, p.b, p.reach);
+      for (let i = 0; i < count; i++) {
+        hashA = a;
+        hashB = b;
+        this._stamp(this._near[i]);
+      }
     }
   }
 

@@ -1591,6 +1591,8 @@ export class RoadIndex {
     // Boîte de chaque arête élargie de sa demi-largeur, à plat : une cellule
     // écarte ses arêtes trop lointaines sans relire leur tracé.
     const boxes = (this._boxes = new Float32Array(edges * 4));
+    // Tronçon et ligne de chaque arête.
+    const refs = (this._refs = new Int32Array(edges * 2));
     // Plage de cellules de chaque arête ; vide (`min > max`) si elle n'est pas inscrite.
     const spans = new Int32Array(edges * 4);
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -1604,6 +1606,8 @@ export class RoadIndex {
       const works = segment.works;
 
       for (let r = 0; r < path.length - 1; r++, e++) {
+        refs[e * 2] = s;
+        refs[e * 2 + 1] = r;
         spans[e * 4] = 1;
         if (keep ? !keep(segment, r) : !includeWorks && works?.[r] && works[r + 1]) continue;
         const a = path[r];
@@ -1624,9 +1628,8 @@ export class RoadIndex {
       }
     }
 
-    // Les cellules à plat : `_starts[c]` ouvre, dans `_entries`, les triplets
-    // (tronçon, ligne, arête) de la cellule `c`, rangés dans l'ordre des
-    // tronçons. Deux tableaux typés pour tout l'index, comptés avant d'être
+    // Les cellules à plat : `_starts[c]` ouvre, dans `_entries`, les arêtes de la
+    // cellule `c`, rangées dans l'ordre des tronçons. Deux tableaux typés pour tout l'index, comptés avant d'être
     // remplis : il est rebâti plusieurs fois par reconstruction, et une liste
     // par cellule laissait autant de déchets que de cellules.
     const empty = minX > maxX;
@@ -1655,27 +1658,15 @@ export class RoadIndex {
     const starts = (this._starts = new Int32Array((sparse ? sparse.size : this._width * height) + 1));
     for (let i = 0; i < edges * 4; i += 4) {
       for (let cx = spans[i]; cx <= spans[i + 1]; cx++) {
-        for (let cz = spans[i + 2]; cz <= spans[i + 3]; cz++) starts[slotOf(cx, cz) + 1] += 3;
+        for (let cz = spans[i + 2]; cz <= spans[i + 3]; cz++) starts[slotOf(cx, cz) + 1]++;
       }
     }
     for (let c = 1; c < starts.length; c++) starts[c] += starts[c - 1];
     const entries = (this._entries = new Int32Array(starts[starts.length - 1]));
     const cursor = starts.slice(0, -1);
-    e = 0;
-    for (let s = 0; s < this.segments.length; s++) {
-      const path = this.segments[s]?.path;
-      if (!Array.isArray(path) || path.length < 2) continue;
-      for (let r = 0; r < path.length - 1; r++, e++) {
-        for (let cx = spans[e * 4]; cx <= spans[e * 4 + 1]; cx++) {
-          for (let cz = spans[e * 4 + 2]; cz <= spans[e * 4 + 3]; cz++) {
-            const slot = slotOf(cx, cz);
-            const at = cursor[slot];
-            entries[at] = s;
-            entries[at + 1] = r;
-            entries[at + 2] = e;
-            cursor[slot] = at + 3;
-          }
-        }
+    for (let edge = 0, i = 0; edge < edges; edge++, i += 4) {
+      for (let cx = spans[i]; cx <= spans[i + 1]; cx++) {
+        for (let cz = spans[i + 2]; cz <= spans[i + 3]; cz++) entries[cursor[slotOf(cx, cz)]++] = edge;
       }
     }
     this.found = {
@@ -1732,11 +1723,11 @@ export class RoadIndex {
     let bestDistance = Infinity, bestSegment = null, bestIndex = -1, bestRow = -1, bestT = 0;
     const boxes = this._boxes;
     const bucket = this._entries;
-    for (let i = this._starts[slot], end = this._starts[slot + 1]; i < end; i += 3) {
-      const e = bucket[i + 2] * 4;
+    for (let i = this._starts[slot], end = this._starts[slot + 1]; i < end; i++) {
+      const edge = bucket[i], e = edge * 4;
       if (x < boxes[e] - reach || x > boxes[e + 1] + reach || z < boxes[e + 2] - reach || z > boxes[e + 3] + reach) continue;
-      const index = bucket[i];
-      const row = bucket[i + 1];
+      const index = this._refs[edge * 2];
+      const row = this._refs[edge * 2 + 1];
       const segment = this.segments[index];
       if (accept && !accept(segment, index)) continue;
 
@@ -1790,11 +1781,11 @@ export class RoadIndex {
     const hits = [];
     const boxes = this._boxes;
     const bucket = this._entries;
-    for (let i = this._starts[slot], end = this._starts[slot + 1]; i < end; i += 3) {
-      const e = bucket[i + 2] * 4;
+    for (let i = this._starts[slot], end = this._starts[slot + 1]; i < end; i++) {
+      const edge = bucket[i], e = edge * 4;
       if (x < boxes[e] - reach || x > boxes[e + 1] + reach || z < boxes[e + 2] - reach || z > boxes[e + 3] + reach) continue;
-      const index = bucket[i];
-      const row = bucket[i + 1];
+      const index = this._refs[edge * 2];
+      const row = this._refs[edge * 2 + 1];
       const segment = this.segments[index];
       const a = segment.path[row];
       const b = segment.path[row + 1];
@@ -1825,30 +1816,24 @@ export class RoadIndex {
    * sans ordre : `segments`, `rows`, `ts`, `distances`, et `decks` (`NaN` là
    * où `deckAt` rendrait `null`). Pour qui interroge l'index à chaque sommet
    * du terrain et ne retient qu'un minimum : la réserve est réécrite à
-   * l'appel suivant.
+   * l'appel suivant. `into` et `count` rangent les réponses à la suite dans la
+   * réserve d'un autre (`CombinedIndex`).
    *
-   * @returns {number} nombre de chaussées trouvées.
+   * @returns {number} nombre de chaussées rangées dans la réserve.
    */
-  collect(x, z, margin = 0) {
-    const into = this.found;
+  collect(x, z, margin = 0, into = this.found, count = 0) {
     const reach = Math.min(margin, this.margin);
     const slot = this._slot(Math.floor(x / this.cell), Math.floor(z / this.cell));
-    if (slot < 0) return 0;
+    if (slot < 0) return count;
 
-    let count = 0;
-    const boxes = this._boxes;
-    const bucket = this._entries;
-    for (let i = this._starts[slot], end = this._starts[slot + 1]; i < end; i += 3) {
-      const e = bucket[i + 2] * 4;
+    const { segments, includeWorks, _refs: refs, _boxes: boxes, _entries: bucket } = this;
+    const lines = (this._lines ??= this._flatLines());
+    let { rows, ts, distances, decks } = into;
+    for (let i = this._starts[slot], end = this._starts[slot + 1]; i < end; i++) {
+      const edge = bucket[i], e = edge * 4;
       if (x < boxes[e] - reach || x > boxes[e + 1] + reach || z < boxes[e + 2] - reach || z > boxes[e + 3] + reach) continue;
-      const row = bucket[i + 1];
-      const segment = this.segments[bucket[i]];
-      const a = segment.path[row];
-      const b = segment.path[row + 1];
-      const limit = segment.halfWidth + reach;
-      const ax = a.x, az = a.z;
-      const dx = b.x - ax;
-      const dz = b.z - az;
+      const l = edge * 5;
+      const ax = lines[l], az = lines[l + 1], dx = lines[l + 2], dz = lines[l + 3];
       const lengthSq = dx * dx + dz * dz;
       let t = 0;
       if (lengthSq > 0) {
@@ -1858,22 +1843,47 @@ export class RoadIndex {
       const ex = x - (ax + dx * t);
       const ez = z - (az + dz * t);
       const distance = Math.sqrt(ex * ex + ez * ez);
-      if (distance > limit) continue;
-      if (count === into.rows.length) growHits(into);
+      if (distance > lines[l + 4] + reach) continue;
+      if (count === rows.length) {
+        growHits(into);
+        ({ rows, ts, distances, decks } = into);
+      }
+      const segment = segments[refs[edge * 2]];
+      const row = refs[edge * 2 + 1];
       const platform = segment.platform;
       let deck = NaN;
-      if (platform && (this.includeWorks || !beyondTunnel(segment, row, x, z))) {
+      if (platform && (includeWorks || !beyondTunnel(segment, row, x, z))) {
         const h = platform[row];
         deck = h + (platform[Math.min(platform.length - 1, row + 1)] - h) * t;
       }
       into.segments[count] = segment;
-      into.rows[count] = row;
-      into.ts[count] = t;
-      into.distances[count] = distance;
-      into.decks[count] = deck;
+      rows[count] = row;
+      ts[count] = t;
+      distances[count] = distance;
+      decks[count] = deck;
       count++;
     }
     return count;
+  }
+
+  /**
+   * Origine, vecteur et demi-largeur de chaque arête, à plat : `collect` les
+   * relit des centaines de milliers de fois par maille. Faits à sa première
+   * lecture, la plupart des index n'étant jamais lus ainsi.
+   */
+  _flatLines() {
+    const refs = this._refs;
+    const lines = new Float64Array((refs.length / 2) * 5);
+    for (let i = 0, l = 0; i < refs.length; i += 2, l += 5) {
+      const { path, halfWidth } = this.segments[refs[i]];
+      const a = path[refs[i + 1]], b = path[refs[i + 1] + 1];
+      lines[l] = a.x;
+      lines[l + 1] = a.z;
+      lines[l + 2] = b.x - a.x;
+      lines[l + 3] = b.z - a.z;
+      lines[l + 4] = halfWidth;
+    }
+    return lines;
   }
 
   /**
@@ -1909,11 +1919,11 @@ export class RoadIndex {
       for (let cz = cz0; cz <= cz1; cz++) {
         const slot = this._slot(cx, cz);
         if (slot < 0) continue;
-        for (let i = this._starts[slot], end = this._starts[slot + 1]; i < end; i += 3) {
-          const index = bucket[i];
-          const row = bucket[i + 1];
+        for (let i = this._starts[slot], end = this._starts[slot + 1]; i < end; i++) {
+          const edge = bucket[i];
+          const index = this._refs[edge * 2];
+          const row = this._refs[edge * 2 + 1];
           if (stamps) {
-            const edge = bucket[i + 2];
             if (stamps[edge] === stamp) continue;
             stamps[edge] = stamp;
           } else {
@@ -1982,11 +1992,11 @@ export class RoadIndex {
         const iz = inner < 0 ? cz - k + (i % side) : inner & 1 ? cz + k : cz - k;
         const slot = this._slot(ix, iz);
         if (slot < 0) continue;
-        for (let at = this._starts[slot], end = this._starts[slot + 1]; at < end; at += 3) {
-          const e = bucket[at + 2] * 4;
+        for (let at = this._starts[slot], end = this._starts[slot + 1]; at < end; at++) {
+          const edge = bucket[at], e = edge * 4;
           if (x < boxes[e] - room || x > boxes[e + 1] + room || z < boxes[e + 2] - room || z > boxes[e + 3] + room) continue;
-          const index = bucket[at];
-          const row = bucket[at + 1];
+          const index = this._refs[edge * 2];
+          const row = this._refs[edge * 2 + 1];
           const segment = this.segments[index];
           const a = segment.path[row];
           const b = segment.path[row + 1];
@@ -2149,22 +2159,8 @@ export class CombinedIndex {
   }
 
   /** `RoadIndex.collect` sur toutes les emprises, réunies dans `this.found`, sans ordre. */
-  collect(x, z, margin = 0) {
-    const into = this.found;
-    let count = 0;
-    for (const index of this.indexes) {
-      const n = typeof index.collect === 'function' ? index.collect(x, z, margin) : 0;
-      if (n === 0) continue;
-      while (count + n > into.rows.length) growHits(into);
-      const from = index.found;
-      for (let i = 0; i < n; i++, count++) {
-        into.segments[count] = from.segments[i];
-        into.rows[count] = from.rows[i];
-        into.ts[count] = from.ts[i];
-        into.distances[count] = from.distances[i];
-        into.decks[count] = from.decks[i];
-      }
-    }
+  collect(x, z, margin = 0, into = this.found, count = 0) {
+    for (const index of this.indexes) count = index.collect?.(x, z, margin, into, count) ?? count;
     return count;
   }
 
