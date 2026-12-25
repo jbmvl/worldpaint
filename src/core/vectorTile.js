@@ -39,6 +39,8 @@ function rankOf(name) {
 
 function tagValue({ _layer: layer, _at, _end }, rank) {
   const { _pbf: pbf, _ranks: ranks } = layer;
+  // Un filtre nomme des propriétés que la couche n'a pas : rien à relire.
+  if (!layer._named[rank]) return undefined;
   let found = -1;
   pbf.pos = _at;
   while (pbf.pos < _end) {
@@ -258,6 +260,9 @@ class VectorTileLayer {
     this._valuesAt = Uint32Array.from(values);
     this.length = features.length;
     for (const key of this._keys) this._ranks.push(rankOf(key));
+    /** Vrai au rang de chaque nom que porte la couche. */
+    this._named = new Uint8Array(nameRanks.size);
+    for (const rank of this._ranks) this._named[rank] = 1;
   }
 
   /** @param {number} i */

@@ -466,6 +466,10 @@ export function clipPolygonOutsideCorridor(
     if (segment.works?.[row] && segment.works[row + 1]) return;
     const a = path[row];
     const b = path[row + 1];
+    // Une arête dont le gabarit (`cut`), même pris en diagonale, n'atteint pas la boîte ne coupe rien.
+    const far = 1.5 * (segment.halfWidth + margin + CORRIDOR_PUSH_CLEARANCE_M);
+    if ((a.x > b.x ? a.x : b.x) + far < minX || (a.x < b.x ? a.x : b.x) - far > maxX) return;
+    if ((a.z > b.z ? a.z : b.z) + far < minZ || (a.z < b.z ? a.z : b.z) - far > maxZ) return;
     edges.push({ segment, row, rank: a.x + b.x + (a.z + b.z) * EDGE_RANK_SLANT });
   });
   // Chaque coupe change l'empreinte que la suivante examine : l'ordre vient du

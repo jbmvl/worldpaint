@@ -136,6 +136,8 @@ function grown(ring, d) {
 }
 
 const EDGE_EPSILON = 1e-7;
+/** Écart de boîtes, en mètres, au-delà duquel deux arêtes ne se croisent pas, même à `EDGE_EPSILON` près. */
+const APART_M = 0.01;
 
 /**
  * Intersections propres de deux anneaux, ou `null` si une intersection tombe
@@ -144,14 +146,26 @@ const EDGE_EPSILON = 1e-7;
  */
 function crossings(a, b) {
   const found = [];
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const q of b) {
+    if (q.x < minX) minX = q.x;
+    if (q.x > maxX) maxX = q.x;
+    if (q.z < minZ) minZ = q.z;
+    if (q.z > maxZ) maxZ = q.z;
+  }
   for (let i = 0; i < a.length; i++) {
     const p = a[i];
-    const p2 = a[(i + 1) % a.length];
+    const p2 = a[i + 1 < a.length ? i + 1 : 0];
+    const loX = (p.x < p2.x ? p.x : p2.x) - APART_M, hiX = (p.x > p2.x ? p.x : p2.x) + APART_M;
+    const loZ = (p.z < p2.z ? p.z : p2.z) - APART_M, hiZ = (p.z > p2.z ? p.z : p2.z) + APART_M;
+    // Deux voisines ne se touchent que par un côté : presque toutes les arêtes s'arrêtent ici.
+    if (loX > maxX || hiX < minX || loZ > maxZ || hiZ < minZ) continue;
     const rx = p2.x - p.x;
     const rz = p2.z - p.z;
     for (let j = 0; j < b.length; j++) {
       const q = b[j];
-      const q2 = b[(j + 1) % b.length];
+      const q2 = b[j + 1 < b.length ? j + 1 : 0];
+      if ((q.x > hiX && q2.x > hiX) || (q.x < loX && q2.x < loX) || (q.z > hiZ && q2.z > hiZ) || (q.z < loZ && q2.z < loZ)) continue;
       const sx = q2.x - q.x;
       const sz = q2.z - q.z;
       const denom = rx * sz - rz * sx;
@@ -186,7 +200,10 @@ function woven(ring, hits, edgeKey, paramKey, posKey) {
   const list = [];
   for (let i = 0; i < ring.length; i++) {
     list.push({ x: ring[i].x, z: ring[i].z, inter: false, [posKey]: list.length });
-    for (const h of (byEdge.get(i) || []).sort((m, n) => m[paramKey] - n[paramKey])) {
+    const own = byEdge.get(i);
+    if (!own) continue;
+    if (own.length > 1) own.sort((m, n) => m[paramKey] - n[paramKey]);
+    for (const h of own) {
       h.node[posKey] = list.length;
       list.push(h.node);
     }

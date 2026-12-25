@@ -1894,8 +1894,10 @@ export class RoadIndex {
    * @param {number} maxX
    * @param {number} maxZ
    * @param {Function} visit `(segment, row, index) => void`.
+   * @param {number} [slack] Écart à la boîte au-delà duquel une emprise n'est pas
+   *        rendue ; sans lui, tout ce que portent les cellules traversées l'est.
    */
-  forEachNear(minX, minZ, maxX, maxZ, visit) {
+  forEachNear(minX, minZ, maxX, maxZ, visit, slack = Infinity) {
     const cx0 = Math.floor(minX / this.cell);
     const cx1 = Math.floor(maxX / this.cell);
     const cz0 = Math.floor(minZ / this.cell);
@@ -1908,13 +1910,16 @@ export class RoadIndex {
     const stamp = stamps ? (this._stamp = (this._stamp || 0) + 1) : 0;
     if (stamps) this._walking = true;
     const bucket = this._entries;
+    const boxes = this._boxes;
+    const loX = minX - slack, hiX = maxX + slack, loZ = minZ - slack, hiZ = maxZ + slack;
 
     for (let cx = cx0; cx <= cx1; cx++) {
       for (let cz = cz0; cz <= cz1; cz++) {
         const slot = this._slot(cx, cz);
         if (slot < 0) continue;
         for (let i = this._starts[slot], end = this._starts[slot + 1]; i < end; i++) {
-          const edge = bucket[i];
+          const edge = bucket[i], e = edge * 4;
+          if (boxes[e] > hiX || boxes[e + 1] < loX || boxes[e + 2] > hiZ || boxes[e + 3] < loZ) continue;
           const index = this._refs[edge * 2];
           const row = this._refs[edge * 2 + 1];
           if (stamps) {
