@@ -161,8 +161,8 @@ export function macroNoiseField(size = 128, seed = 40213) {
   return { size, data: stretchToUnit(fractalNoise(size, [1, 2, 4], seed)) };
 }
 
-export function createMacroCanvas(size = 128, seed = 40213) {
-  const { data: noise } = macroNoiseField(size, seed);
+/** @param {{size:number,data:Float32Array}} [field] `macroNoiseField`, s'il est déjà calculé. */
+export function createMacroCanvas({ size, data: noise } = macroNoiseField()) {
   const canvas = createCanvas(size, size);
   const ctx = canvas.getContext('2d');
   const image = ctx.createImageData(size, size);
