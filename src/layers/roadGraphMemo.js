@@ -82,6 +82,11 @@ export class RoadGraphMemo {
     return { chains: graph.chains.map(copyChain), junctions: graph.junctions.map(copyJunction) };
   }
 
+  /** Bâtit le graphe s'il manque, sans le copier ; rien si la source n'est pas reconnue, il serait relu. */
+  *prepareSteps(context, build) {
+    if (this._recognise(...context) && !this._kept.has('graph')) this._kept.set('graph', yield* build());
+  }
+
   *tunnelBuildingsSteps(context, build) {
     if (!this._recognise(...context)) return yield* build();
     if (!this._kept.has('tunnelBuildings')) this._kept.set('tunnelBuildings', yield* build());

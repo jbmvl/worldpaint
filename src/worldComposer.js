@@ -741,6 +741,8 @@ export class WorldComposer {
         const pause = budget.checkpoint();
         return pause ? pause.then(alive) : alive();
       };
+      // Ce qui peut avancer pendant qu'un worker répond, une fois.
+      let meanwhile = null;
       const rebuild = async (layer, label, ...args) => {
         if (!layer.rebuildSteps) { layer.rebuild(...args); return true; }
         const steps = layer.rebuildSteps(...args);
@@ -759,7 +761,15 @@ export class WorldComposer {
             }
             if (result.done) return true;
             // Une étape confiée à un worker : le fil principal est libre jusqu'à sa réponse.
-            if (result.value instanceof Promise) { await result.value; budget.resume(); }
+            if (result.value instanceof Promise) {
+              const work = meanwhile;
+              meanwhile = null;
+              if (work && !await work()) return false;
+              const waited = performance.now();
+              await result.value;
+              // Réponse déjà là : le navigateur n'a pas eu la main, le budget court toujours.
+              if (!work || performance.now() - waited > 1) budget.resume();
+            }
           }
         } finally {
           steps.return?.();
@@ -825,7 +835,9 @@ export class WorldComposer {
       this.metrics?.record('preparationEau', performance.now() - waterStart);
 
       // 1. Occupation du sol — tout le reste la lit.
+      //    Le graphe routier, qui ne la lit pas, se bâtit pendant que le worker la finit.
       const wasReady = this.groundClass.ready;
+      meanwhile = () => rebuild({ rebuildSteps: () => this.roads.prepareSteps(this.vectorTiles, near, { urban, roadUrban }) }, 'routes');
       if (!await rebuild(this.groundClass, 'carteSol', cover, wanted, here, this.bubble.frame, {
         urban,
         roadUrban,
@@ -836,6 +848,7 @@ export class WorldComposer {
         roadRadius: reachedRadius(ROAD_RADIUS_M, this.bubble),
         offload: true,
       })) return false;
+      meanwhile = null;
       this.bubble.materials.syncGroundClass();
       const classArrived = !wasReady && this.groundClass.ready;
 
