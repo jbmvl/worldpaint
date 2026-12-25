@@ -5,6 +5,8 @@
  *
  *   node scripts/buildings-audit.mjs [site ...] [--json <fichier>] [--dims '<cotes JSON>']
  *
+ * La sortie est le total et une ligne par site ; `--json` écrit tout le relevé.
+ *
  * `--dims` remplace des cotes de `INFILL_DIMENSIONS` le temps d'une mesure.
  *
  * Chaque site de `demo/lab/infill/` est un carré de 2 km tiré d'Overture Maps :
@@ -248,6 +250,6 @@ const total = {
   fantomesPct: Math.round(100 * sum('_fantomes') / Math.max(1, sum('batimentsSemes'))),
   semisMsMax: Math.max(...rows.map((r) => r.semisMs)),
 };
-for (const r of rows) console.log(JSON.stringify(r));
-console.log('\nTOTAL', JSON.stringify(total, null, 1));
+for (const r of rows) console.log(`${r.site} : ${r.batimentsSemes} semés, ${r.maisonsPar100m.osmEtSemis} maisons par 100 m (réel ${r.maisonsPar100m.verite}), ${r.semisMs} ms`);
+console.log('TOTAL', JSON.stringify(total));
 if (jsonOut) writeFileSync(jsonOut, JSON.stringify({ total, rows }, null, 1) + '\n');

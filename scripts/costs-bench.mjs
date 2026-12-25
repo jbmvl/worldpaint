@@ -6,7 +6,7 @@
  *   node scripts/costs-bench.mjs [--root <dépôt>] [--lieu station-montreuil-bellay]
  *        [--runs 3] [--out reports/costs.json] [--lng … --lat …] [--move 0]
  *        [--latence 100 --debit 20] [--cpu 3] [--near 0] [--detail 375] [--saison automne|hiver]
- *        [--court] [--jeu] [--avant <dépôt>]
+ *        [--court] [--jeu] [--avant <dépôt>] [--tout]
  *
  * `--court` : une passe, un quart de tour et 400 m de trajet, une vingtaine de
  * secondes. Il suffit à voir une régression franche ; un écart de quelques
@@ -24,6 +24,9 @@
  * alternées (avant, après, avant…) pour que l'état de la machine pèse autant
  * sur l'une que sur l'autre, puis rend le tableau avant/après. Avec `--court`,
  * la comparaison tient en une minute.
+ *
+ * La sortie est courte ; `--tout` y ajoute le relevé complet, que `--out` écrit
+ * toujours, passes et couches comprises.
  *
  * Sans Playwright, le banc pilote Chrome par son protocole de débogage
  * (`cdpBrowser.mjs`).
@@ -130,7 +133,7 @@ try {
       const page = await browser.newPage({ viewport: { width: 480, height: 300 } });
       const errors = [], missing = [];
       page.on('pageerror', (e) => errors.push(e.message));
-      page.on('response', (r) => { if (r.status() >= 400) missing.push(new URL(r.url()).pathname); });
+      page.on('response', (r) => { if (r.status() >= 400 && !r.url().endsWith('favicon.ico')) missing.push(new URL(r.url()).pathname); });
       await page.route('**/*', (r) => (new URL(r.request().url()).hostname === 'localhost' ? r.continue() : r.abort()));
       const cdp = await page.context().newCDPSession(page);
       if (latency || mbps) {
@@ -154,7 +157,6 @@ try {
       peak = 0;
       const mount = await page.evaluate(() => window.costsLab.mount());
       mount.pssPeakBytes = peak;
-      console.error(`  première image ${Math.round(mount.totalMs)} ms (mountAt ${Math.round(mount.mountMs)} ms), scène complète ${Math.round(mount.fullMs ?? mount.totalMs)} ms`);
       mount.heapRetainedBytes = await heapAfterGc();
       mount.pssBytes = pss(pid);
       let move = null;
@@ -169,7 +171,7 @@ try {
       }
       const webgl = await page.evaluate(() => { const gl = window.costsLab.renderer.getContext(); const e = gl.getExtension('WEBGL_debug_renderer_info'); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : null; });
       passes.push({ baseline, mount, move, errors, missing, webgl, tiles: { count: tileCount, bytes: tileBytes } });
-      console.error(`passe ${run + 1}/${runs} : génération ${Math.round(mount.totalMs)} ms, tas retenu ${(mount.heapRetainedBytes / 2 ** 20).toFixed(0)} Mo, image (trajet) p95 ${move?.run.frame.p95.toFixed(1) ?? '—'} ms${errors.length ? `, erreurs : ${errors.join(' | ')}` : ''}`);
+      if (runs > 1) console.error(`passe ${run + 1}/${runs} : ${Math.round(mount.totalMs)} ms`);
     } finally {
       clearInterval(sampler);
       // SwiftShader peut faire attendre la fermeture une vingtaine de secondes : la mesure est déjà prise.
@@ -183,7 +185,14 @@ try {
 
 const summary = summarize(passes, root);
 if (out) { mkdirSync(dirname(resolve(out)), { recursive: true }); writeFileSync(resolve(out), JSON.stringify({ summary, passes }, null, 2) + '\n'); }
-console.log(JSON.stringify(summary, null, 2));
+if (args.includes('--tout')) console.log(JSON.stringify(summary, null, 2));
+else {
+  const { ram, generation: g, trajet, scene, fluidite, erreurs, tuilesManquantes } = summary;
+  console.log(`${lieu}, ${runs} passe(s) : première image ${g.totalMs} ms, scène complète ${g.sceneCompleteMs} ms ; génération ${trajet.generationParKmMs ?? '—'} ms/km, trajet p95 ${fluidite.trajet.imageP95Ms ?? '—'} ms`);
+  console.log(`tas ${ram.tasRetenuApresMontageMo} Mo, pic ${ram.tasPicMontageMo} au montage, ${ram.tasPicTrajetMo ?? '—'} au trajet ; ${scene.appels} appels, ${scene.triangles} triangles`);
+  if (tuilesManquantes.length) console.log(`${tuilesManquantes.length} tuiles manquantes, dont ${tuilesManquantes[0]}`);
+  if (erreurs.length) console.log(`${erreurs.length} erreurs, dont ${erreurs[0].slice(0, 200)}`);
+}
 
 /** Médianes des passes. */
 function summarize(passes, root) {
@@ -237,10 +246,9 @@ async function compare(beforeRoot) {
   const sides = { avant: { root: beforeRoot, passes: [] }, apres: { root, passes: [] } };
   for (let run = 0; run < runs; run++) {
     for (const [name, side] of Object.entries(sides)) {
-      console.error(`${name}, passe ${run + 1}/${runs}`);
       const file = join(dir, `${name}-${run}.json`);
-      const child = spawnSync(process.execPath, [new URL(import.meta.url).pathname, ...kept, '--root', side.root, '--runs', '1', '--out', file], { stdio: ['ignore', 'ignore', 'inherit'] });
-      if (child.status !== 0) throw new Error(`${name} : le banc a échoué`);
+      const child = spawnSync(process.execPath, [new URL(import.meta.url).pathname, ...kept, '--root', side.root, '--runs', '1', '--out', file], { stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8' });
+      if (child.status !== 0) throw new Error(`${name} : le banc a échoué\n${child.stderr.slice(-800)}`);
       side.passes.push(...JSON.parse(readFileSync(file, 'utf8')).passes);
     }
   }
@@ -272,8 +280,17 @@ async function compare(beforeRoot) {
   ];
   const cell = (f, s) => { try { return f(s); } catch { return null; } };
   console.log(`${lieu}, ${runs} passe(s) de chaque côté${short ? ', banc court' : ''}\n`);
-  console.log('| critère | mesure | avant | après |\n| --- | --- | ---: | ---: |');
-  for (const [group, label, f] of rows) console.log(`| ${group} | ${label} | ${cell(f, a) ?? '—'} | ${cell(f, b) ?? '—'} |`);
-  for (const [name, s] of [['avant', a], ['après', b]]) if (s.erreurs.length) console.log(`\nerreurs ${name} : ${s.erreurs.join(' | ')}`);
+  console.log('| mesure | avant | après |\n| --- | ---: | ---: |');
+  // Les lignes non mesurées ou identiques tiennent en une ligne chacune.
+  const same = [], missing = [];
+  for (const [group, label, f] of rows) {
+    const [before, after] = [cell(f, a), cell(f, b)];
+    if (before == null && after == null) missing.push(label);
+    else if (before === after && !args.includes('--tout')) same.push(`${label} ${before}`);
+    else console.log(`| ${group}, ${label} | ${before ?? '—'} | ${after ?? '—'} |`);
+  }
+  if (same.length) console.log(`identiques : ${same.join(', ')}`);
+  if (missing.length) console.log(`non mesurés : ${missing.join(', ')}`);
+  for (const [name, s] of [['avant', a], ['après', b]]) if (s.erreurs.length) console.log(`${s.erreurs.length} erreurs ${name}, dont ${s.erreurs[0].slice(0, 200)}`);
   if (out) { mkdirSync(dirname(resolve(out)), { recursive: true }); writeFileSync(resolve(out), JSON.stringify({ avant: a, apres: b, passes: sides }, null, 2) + '\n'); }
 }

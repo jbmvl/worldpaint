@@ -41,7 +41,8 @@ avec `grep` si un test nomme ce que tu modifies.
 ## Sorties sobres
 
 - Chercher avec `grep -n`, résultats limités, puis lire seulement la plage utile ; jamais un fichier entier ni plusieurs fichiers d'un coup.
-- Tests : n'afficher que les échecs et le bilan, jamais le journal complet.
+- Tests et bancs rendent une sortie courte ; ne demander le détail (`TESTS_TOUT=1`, `--tout`) que pour un écart à expliquer, et lire dans le fichier de `--out` la seule valeur cherchée.
+- Un script qui mesure ou vérifie écrit moins de dix lignes par défaut, et le reste dans un fichier ou sous `--tout`.
 
 ## Où est la documentation
 

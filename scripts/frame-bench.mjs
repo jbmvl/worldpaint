@@ -7,7 +7,7 @@
  *   node scripts/frame-bench.mjs [--lieu lyon] [--lng … --lat …] [--caps 8]
  *        [--detail 375] [--niveau full|light] [--dpr 2] [--ombre 2048] [--taille 1280x800]
  *        [--shot <fichier.png>] [--out <fichier.json>] [--sans-ablation]
- *        [--gpu-couches] [--meteo sec|pluie-legere|forte-pluie|neige|orage|<JSON>]
+ *        [--gpu-couches] [--tout] [--meteo sec|pluie-legere|forte-pluie|neige|orage|<JSON>]
  *
  * `--meteo` reprend ce que le jeu envoie (`sceneWeather.js` de 1230-bornes)
  * pour une famille de codes WMO ; un JSON passe un état arbitraire.
@@ -26,6 +26,8 @@ import { dirname, join, resolve } from 'node:path';
 import { chromium } from './cdpBrowser.mjs';
 
 const args = process.argv.slice(2);
+/** Lignes montrées par tableau de couches ; `--tout` les montre toutes, `--out` les écrit toutes. */
+const SHOWN = args.includes('--tout') ? Infinity : 8;
 const flag = (name, fallback) => { const i = args.indexOf(`--${name}`); return i < 0 ? fallback : args[i + 1]; };
 const root = resolve(dirname(new URL(import.meta.url).pathname), '..');
 const [width, height] = flag('taille', '1280x800').split('x').map(Number);
@@ -88,15 +90,15 @@ try {
   if (gpuLayers) {
     const { full, layers } = gpuLayers;
     console.log(`\nGPU par couche, cap ${worst.heading}° (ombre ${full.shadow.toFixed(3)} ms, image ${full.image.toFixed(3)} ms, CPU ${full.submit.toFixed(3)} ms)\n\n| couche | objets | ombre | image | CPU |\n| --- | ---: | ---: | ---: | ---: |`);
-    for (const r of layers) console.log(`| ${r.layer} | ${r.objects} | ${r.shadow.toFixed(3)} | ${r.image.toFixed(3)} | ${r.submit.toFixed(3)} |`);
+    for (const r of layers.slice(0, SHOWN)) console.log(`| ${r.layer} | ${r.objects} | ${r.shadow.toFixed(3)} | ${r.image.toFixed(3)} | ${r.submit.toFixed(3)} |`);
   }
   console.log(`\nCap ${worst.heading}° — par couche\n\n| couche | appels | triangles | appels (ombre) | triangles (ombre) |\n| --- | ---: | ---: | ---: | ---: |`);
-  for (const r of breakdown.slice(0, 25)) console.log(`| ${r.layer} | ${r.draws} | ${k(r.triangles)} | ${r.shadowDraws} | ${k(r.shadowTriangles)} |`);
+  for (const r of breakdown.slice(0, SHOWN)) console.log(`| ${r.layer} | ${r.draws} | ${k(r.triangles)} | ${r.shadowDraws} | ${k(r.shadowTriangles)} |`);
   const sum = (key) => breakdown.reduce((n, r) => n + r[key], 0);
   console.log(`| **total** | ${sum('draws')} | ${k(sum('triangles'))} | ${sum('shadowDraws')} | ${k(sum('shadowTriangles'))} |`);
   if (ablation) {
     console.log(`\nImage complète : ${ablation.fullMs.toFixed(2)} ms — gagné en éteignant\n\n| couche | objets | ms |\n| --- | ---: | ---: |`);
-    for (const r of ablation.layers) console.log(`| ${r.layer} | ${r.objects} | ${r.savedMs.toFixed(2)} |`);
+    for (const r of ablation.layers.slice(0, SHOWN)) console.log(`| ${r.layer} | ${r.objects} | ${r.savedMs.toFixed(2)} |`);
   }
   if (errors.length) console.log(`\nerreurs : ${errors.join(' | ')}`);
   const out = flag('out', null);

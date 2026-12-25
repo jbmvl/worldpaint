@@ -11,11 +11,13 @@
  * perdus, gagnés, ou restés en place avec un autre aspect. Le « montage direct
  * refait » est le témoin : tout écart y serait un tirage non déterministe.
  * Entre parenthèses, l'écart médian des éléments perdus à leur plus proche voisin.
- * `--tout` liste aussi les maillages identiques.
+ * Une ligne par visite, puis ses maillages les plus touchés ; `--tout` les
+ * liste tous, identiques compris, avec des exemples de positions.
  */
 import { spawn } from 'node:child_process';
 import { join, resolve } from 'node:path';
 
+const SHOWN = 6;
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
   const joined = args.find((a) => a.startsWith(`--${name}=`));
@@ -46,11 +48,15 @@ try {
   const result = await page.evaluate((o) => window.permanenceLab.run(o), options);
   if (args.includes('--json')) console.log(JSON.stringify(result));
   else for (const [visit, rows] of Object.entries(result)) {
-    const differing = rows.filter((r) => r.lost + r.gained + r.changed);
-    console.log(`\n${visit} : ${differing.length} maillages différents sur ${rows.length}`);
-    for (const r of args.includes('--tout') ? rows : differing) {
-      console.log(`  ${r.key.padEnd(48)} ${String(r.total).padStart(7)}  -${r.lost} +${r.gained} ~${r.changed}  (${r.shift === null ? '> 2' : r.shift} m)  ${r.examples.map((e) => `[${e}]`).join(' ')}`);
+    const all = args.includes('--tout');
+    const weight = (r) => r.lost + r.gained + r.changed;
+    const differing = rows.filter(weight).sort((a, b) => weight(b) - weight(a));
+    const shown = all ? rows : differing.slice(0, SHOWN);
+    console.log(`${visit} : ${differing.length} maillages différents sur ${rows.length}`);
+    for (const r of shown) {
+      console.log(`  ${r.key} ${r.total} -${r.lost} +${r.gained} ~${r.changed} (${r.shift === null ? '> 2' : r.shift} m)${all ? ` ${r.examples.map((e) => `[${e}]`).join(' ')}` : ''}`);
     }
+    if (!all && differing.length > SHOWN) console.log(`  … ${differing.length - SHOWN} de plus (--tout)`);
   }
 } finally {
   await browser.close();
