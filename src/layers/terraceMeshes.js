@@ -9,6 +9,10 @@
 import { createFacetBuffer, facetGeometry, pushValues } from './facetBuffers.js';
 import { MESH_CELL_M } from './cellMeshes.js';
 import { markFloodlit } from '../materials/landmarkFloodlight.js';
+import { sinkFarAway } from '../materials/farSink.js';
+
+/** Profondeur qui enfouit une table et ses assises, en mètres. */
+const TABLE_SINK_M = 1;
 
 export class TerraceMeshes {
   /**
@@ -22,6 +26,7 @@ export class TerraceMeshes {
     this.scene = scene;
     this.buildKit = buildKit;
     this.material = new THREE.MeshLambertMaterial({ vertexColors: true });
+    sinkFarAway(this.material, 'terraces', TABLE_SINK_M);
     this.geometries = new Map();
     this.group = new THREE.Group();
     this.group.name = 'building-terraces';

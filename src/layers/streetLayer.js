@@ -35,15 +35,16 @@ import { srgb } from '../core/color.js';
 import { snowOrigin } from '../terrain/snowCover.js';
 import { streetSurfaceAt } from './townStyle.js';
 import { defaultTheme } from '../themes/default.js';
-import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
+import { farReach } from '../core/decorReach.js';
+import { createFarSink, sinkFarAway } from '../materials/farSink.js';
 import { createProfileStore, drainProfileBuffer } from './facetBuffers.js';
 import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
 
 /** Chaussées qui peuvent porter un trottoir (dessertes ; pas de voie rapide, chemin, sentier ou piste cyclable). */
 export const STREET_PROFILES = new Set(['major', 'minor', 'lane']);
 
-/** Portée de la voirie autour du point de reconstruction, en mètres. */
-export const STREET_RADIUS_M = DECOR_STABLE_RADIUS_M;
+/** Profondeur qui enfouit une bordure, et une traversée sous la chaussée, en mètres. */
+const STREET_SINK_M = 0.4;
 /** Décalage du disque de lecture du bâti, au-delà de la rive. */
 export const STREET_PROBE_M = 15;
 /** Rayon de ce disque. Un front bâti de village tient dans trente mètres. */
@@ -128,7 +129,7 @@ export class StreetLayer {
       polygonOffsetUnits: -4,
     });
     this.material.name = 'streets';
-    peindreJoints(this.material, theme.streets);
+    peindreJoints(this.material, theme.streets, createFarSink('streets', STREET_SINK_M));
     this.cells = new CellMeshes({ THREE, scene, material: this.material, name: 'streets' });
 
     // Le marquage a sa matière à lui, et une seule raison de l'avoir : il est
@@ -142,6 +143,7 @@ export class StreetLayer {
       polygonOffsetFactor: -4,
       polygonOffsetUnits: -8,
     });
+    sinkFarAway(this.markingMaterial, 'streets', STREET_SINK_M);
     this.markingMaterial.name = 'street-markings';
     /** @type {Object|null} */
     this.markingMesh = null;
@@ -164,8 +166,8 @@ export class StreetLayer {
    * @param {Object} [context.urban] Masque urbain publié par la composition.
    * @returns {boolean} vrai si de la voirie a été posée.
    */
-  /** Portée des rues : la leur, ou celle du décor si elle est plus courte. */
-  _radius() { return reachedRadius(STREET_RADIUS_M, this.bubble); }
+  /** Portée des rues : ce qui s'en voit, et ce que l'observateur parcourt avant la relève. */
+  _radius() { return farReach('streets', this.bubble); }
 
   rebuild(...args) { return finishGeneration(this.rebuildSteps(...args)); }
 

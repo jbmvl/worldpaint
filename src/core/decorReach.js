@@ -69,6 +69,37 @@ export function decorStepFor(radius) {
   return Math.max(Math.min(DETAIL_RING_M, radius / 2), (radius - RELIEF_MARGIN_M) * DECOR_STEP_M / (NEAR_M + DECOR_STEP_M));
 }
 
+/**
+ * Distance de la caméra au-delà de laquelle une famille d'objets ne se dessine
+ * plus, ou plus que par sa forme simple, en mètres. C'est le seul réglage du
+ * lointain de ces familles ; la portée bâtie s'en déduit (`farReach`).
+ */
+export const FAR_VISIBLE_M = {
+  /** Clôtures de jardin. Les buissons, eux, vont jusqu'au bout de la portée. */
+  gardens: 110,
+  /** Trottoirs, bordures et caniveaux : au-delà, le sol peint. Jamais moins que `gardens`, qui lit leur emprise. */
+  streets: 120,
+  /** Tables de terrasse. */
+  terraces: 130,
+  /** Petit mobilier (`FAR_SUNK_ITEMS`). */
+  smallItems: 110,
+  /** Encadrements et meneaux ; la vitre, les volets et la porte restent. */
+  windowFrames: 120,
+};
+
+/**
+ * Rayon bâti d'une famille autour du point de reconstruction : sa distance
+ * visible, plus ce que l'observateur parcourt avant la relève suivante. Ce
+ * qu'une relève ajoute ou retire est donc toujours au-delà du visible.
+ *
+ * @param {keyof FAR_VISIBLE_M} family
+ * @param {Object|null} [bubble]
+ */
+export function farReach(family, bubble) {
+  const reach = reachedRadius(DECOR_STABLE_RADIUS_M, bubble);
+  return Math.min(reach, FAR_VISIBLE_M[family] + decorStepFor(reach) + RELIEF_MARGIN_M);
+}
+
 /** Marge du terrain, des tuiles vectorielles et du sol autour de la portée : facteur, puis mètres. */
 export const REACH_MARGIN = 1.25;
 export const REACH_MARGIN_M = 60;

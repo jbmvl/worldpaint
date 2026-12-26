@@ -681,7 +681,18 @@ relevé ne l'occupe : une arène ou un vélodrome sont alors leur propre bâtime
 
 **Inventé**, sous conditions : une maison isolée (pas mitoyenne), à moins de
 170 m, dans 62 % des cas — une clôture basse à piquets et deux à cinq buissons,
-cadrés sur le rectangle du toit.
+cadrés sur le rectangle du toit. La clôture ne se voit que de près : elle
+s'enfonce dans le sol au bout de sa distance visible (voir ci-dessous).
+
+### Ce qui s'efface au loin
+
+Clôtures de jardin, bordures et traversées de rue, tables de terrasse et petit
+mobilier (`FAR_SUNK_ITEMS`) s'enfoncent dans le sol sur les vingt derniers mètres
+de leur distance visible, lue contre la caméra (`materials/farSink.js`) ; les
+fenêtres y perdent encadrement et meneaux. Une distance par famille, toutes dans
+`FAR_VISIBLE_M` (`core/decorReach.js`). Chaque famille n'est bâtie que jusqu'à
+cette distance plus un pas de relève (`farReach`) : ce qu'une relève ajoute ou
+retire est toujours au-delà du visible.
 
 ---
 

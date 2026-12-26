@@ -50,7 +50,7 @@ import { appendDomeTop, appendCampanileTop, appendBulbTop, towerSide, towerRise,
 import { pushPanel, pushBand, pushFacetQuad } from './panelGeometry.js';
 import { defaultTheme } from '../themes/default.js';
 import { LabelAtlas, pushLabelQuad, labelFontPxForCellHeight, LABEL_PX_PER_M } from '../materials/labelAtlas.js';
-import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
+import { DECOR_STABLE_RADIUS_M, farReach, reachedRadius } from '../core/decorReach.js';
 import { monumentCovering, monumentsWithin } from '../core/monuments.js';
 import { appendSurveyed, placeSurveyed, surveyedCovering } from './surveyedBuilding.js';
 import { NAMED_BUILDINGS } from '../core/namedBuildings.js';
@@ -1228,18 +1228,20 @@ export function appendOpenings(
       // 1. L'encadrement : une bande claire tout autour de la baie. Sans lui,
       //    une fenêtre est un rectangle sombre collé sur un mur ; avec lui,
       //    c'est un percement. Il coûte un quadrilatère.
-      const casing = at(along, WINDOW_LIFT_M.frame);
-      pushPanel(
-        walls,
-        { x: casing.x - ux * frameHalf, y: casing.z - uz * frameHalf },
-        { x: casing.x + ux * frameHalf, y: casing.z + uz * frameHalf },
-        sill - WINDOW_FRAME_M,
-        head + WINDOW_FRAME_M,
-        nx,
-        nz,
-        frameTint,
-        frameTint
-      );
+      if (!openings.plain) {
+        const casing = at(along, WINDOW_LIFT_M.frame);
+        pushPanel(
+          walls,
+          { x: casing.x - ux * frameHalf, y: casing.z - uz * frameHalf },
+          { x: casing.x + ux * frameHalf, y: casing.z + uz * frameHalf },
+          sill - WINDOW_FRAME_M,
+          head + WINDOW_FRAME_M,
+          nx,
+          nz,
+          frameTint,
+          frameTint
+        );
+      }
 
       // 2. Le vitrage — sauf volets clos, où il n'y a rien à voir derrière.
       if (!closed) {
@@ -1256,7 +1258,7 @@ export function appendOpenings(
           GLASS_SKY
         );
         // Meneau : la croisée à deux vantaux, une bande d'encadrement au milieu.
-        if (look.mullion) {
+        if (look.mullion && !openings.plain) {
           const bar = at(along, WINDOW_LIFT_M.shutter);
           pushPanel(
             walls,
@@ -1394,13 +1396,13 @@ export function appendGlazing(
       for (let k = 0; k < bays; k++) {
         const left = from + k * step + pier / 2;
         const right = from + (k + 1) * step - pier / 2;
-        panel(WINDOW_LIFT_M.frame, left - WINDOW_FRAME_M, right + WINDOW_FRAME_M, sill - WINDOW_FRAME_M, head + WINDOW_FRAME_M, frameTint);
+        if (!openings.plain) panel(WINDOW_LIFT_M.frame, left - WINDOW_FRAME_M, right + WINDOW_FRAME_M, sill - WINDOW_FRAME_M, head + WINDOW_FRAME_M, frameTint);
         panel(WINDOW_LIFT_M.glass, left, right, sill, head, GLASS_DEEP, GLASS_SKY);
       }
     } else {
-      panel(WINDOW_LIFT_M.frame, from - WINDOW_FRAME_M, to + WINDOW_FRAME_M, sill - WINDOW_FRAME_M, head + WINDOW_FRAME_M, frameTint);
+      if (!openings.plain) panel(WINDOW_LIFT_M.frame, from - WINDOW_FRAME_M, to + WINDOW_FRAME_M, sill - WINDOW_FRAME_M, head + WINDOW_FRAME_M, frameTint);
       panel(WINDOW_LIFT_M.glass, from, to, sill, head, GLASS_DEEP, GLASS_SKY);
-      for (let k = 1; k < bays; k++) {
+      for (let k = 1; k < bays && !openings.plain; k++) {
         const along = from + k * step;
         panel(WINDOW_LIFT_M.shutter, along - WINDOW_FRAME_M * 0.5, along + WINDOW_FRAME_M * 0.5, sill, head, frameTint);
       }
@@ -2343,6 +2345,7 @@ export class BuildingLayer {
       grid.add(candidate);
     }
 
+    const framed = farReach('windowFrames', this.bubble);
     let built = 0;
     let panes = 0;
     const footprints = [];
@@ -2356,7 +2359,7 @@ export class BuildingLayer {
       // seconde porte donc bien plus loin que la première.
       const openings =
         candidate.distance <= Math.min(PANE_RADIUS_M, radius)
-          ? { panes: 0, lit: candidate.distance <= Math.min(WINDOW_RADIUS_M, radius) ? lamps : null, budget: Infinity }
+          ? { panes: 0, lit: candidate.distance <= Math.min(WINDOW_RADIUS_M, radius) ? lamps : null, budget: Infinity, plain: candidate.distance > framed }
           : null;
       // Rangs de sommets définitifs : ce qui précède est indexé avant d'être mesuré.
       settleFacets(walls);
@@ -2393,7 +2396,7 @@ export class BuildingLayer {
       settleFacets(walls);
       const firstColor = walls.colors.length;
       const distance = Math.hypot(site.x - here.x, site.z - here.z);
-      const openings = { panes: 0, lit: distance <= Math.min(WINDOW_RADIUS_M, radius) ? lamps : null, budget: Infinity };
+      const openings = { panes: 0, lit: distance <= Math.min(WINDOW_RADIUS_M, radius) ? lamps : null, budget: Infinity, plain: distance > framed + site.reachM };
       const landmark = this._appendSurveyed(site, walls, distance <= PANE_RADIUS_M + site.reachM ? openings : null);
       built++;
       panes += openings.panes;
@@ -2419,7 +2422,8 @@ export class BuildingLayer {
       this._lampSize = facetBufferSize(lamps);
     }
     yield* this.cells.setSteps(wallGeometry);
-    this.terraceMeshes.set(terraces);
+    const laid = farReach('terraces', this.bubble);
+    this.terraceMeshes.set(terraces.filter((table) => Math.hypot(table.x - here.x, table.z - here.z) <= laid));
 
     this.count = built;
     this.paneCount = panes;

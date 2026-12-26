@@ -22,6 +22,7 @@
  * sa position quantifiée. Seules les faces au niveau du support (`up` nul :
  * caniveau, contact, dessus du béton) portent des joints.
  */
+import { installFarSink } from '../materials/farSink.js';
 import { srgb } from '../core/color.js';
 
 /** Repère d'un sommet sans joint (chaussée, comblement, face verticale du béton). */
@@ -76,15 +77,17 @@ if (vStreetJoint.y >= 0.0 && vStreetJoint.z > -0.001) {
 
 /**
  * Fait peindre les joints par une matière à couleurs de sommet (la voirie).
- * La teinte du joint suit la couleur de la matière (mouillure).
+ * La teinte du joint suit la couleur de la matière (mouillure). `farSink` :
+ * la descente au loin (`createFarSink`).
  */
-export function peindreJoints(material, style) {
+export function peindreJoints(material, style, farSink) {
   const tone = srgb(style.joint ?? style.gutter);
   const uniforms = {
     uJointColor: { value: [tone[0], tone[1], tone[2]] },
     uJointStyle: { value: [style.gutterWidth, style.gutterSlabLength, style.kerbBlockLength, style.jointWidth] },
   };
   material.onBeforeCompile = (shader) => {
+    if (farSink) installFarSink(shader, farSink);
     shader.uniforms.uJointColor = uniforms.uJointColor;
     shader.uniforms.uJointStyle = uniforms.uJointStyle;
     shader.vertexShader = shader.vertexShader

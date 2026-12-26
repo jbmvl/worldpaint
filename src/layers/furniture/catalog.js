@@ -172,6 +172,16 @@ export const GROUND_GRAIN_ITEMS = new Set(['pumpkin', 'pricklyPear', 'treeSpurge
  */
 export const WIND_SWAY_ITEMS = new Map([['caneClump', 0.02]]);
 
+/**
+ * Petites pièces qui ne se lisent plus de loin : elles s'enfoncent au bout de
+ * `FAR_VISIBLE_M.smallItems` et ne sont pas posées au-delà de `farReach`. Ni
+ * un poteau qui porte un fil ou une lisse, ni un point d'eau, ni un panneau.
+ */
+export const FAR_SUNK_ITEMS = new Set([
+  'driftwood', 'rockSmall', 'pumpkin', 'cemeteryTomb', 'cemeteryTombFlat', 'stump', 'milestone', 'agave',
+  'bench', 'flowerPlanter', 'woodPile', 'pricklyPear', 'treeSpurge', 'snowman', 'laundryLine',
+]);
+
 /** Formes ponctuelles du catalogue, dans l'ordre où on les instancie. */
 export const POINT_ITEMS = [
   'streetLamp',

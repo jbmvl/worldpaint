@@ -22,7 +22,8 @@ import { pushPanel } from './panelGeometry.js';
 import { srgb } from '../core/color.js';
 import { defaultTheme } from '../themes/default.js';
 import { inCorridor } from './roadCorridor.js';
-import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
+import { DECOR_STABLE_RADIUS_M, farReach, reachedRadius } from '../core/decorReach.js';
+import { createFarSink } from '../materials/farSink.js';
 import { createFacetBuffer, facetBufferSize, facetGeometrySteps, pushValues } from './facetBuffers.js';
 import { createFurnitureMaterial } from './furnitureKit.js';
 import { drawVisibleBlocks, setBlocksInOrder } from './visibleBlocks.js';
@@ -302,7 +303,7 @@ export class GardenLayer {
 
     // Le matériau du mobilier (`DoubleSide` compris : une planche n'a pas
     // d'épaisseur) : les deux couches partagent un seul programme GPU.
-    this.material = createFurnitureMaterial(THREE);
+    this.material = createFurnitureMaterial(THREE, { farSink: createFarSink('gardens', PICKET_HEIGHT_M + PICKET_CAP_M + 0.4) });
     this.material.name = 'gardens';
   }
 
@@ -329,12 +330,13 @@ export class GardenLayer {
       .map((house) => ({ house, distance: Math.hypot(house.x - here.x, house.z - here.z) }))
       .filter((entry) => entry.distance <= reachedRadius(GARDEN_RADIUS_M, this.bubble));
 
+    const fenced = farReach('gardens', this.bubble);
     const neighbours = houses || [];
     const index = this.roads?.index || null;
     // Le trottoir compte autant que la chaussée : c'est la clôture qui cède, jamais la rue.
     const clear = (x, z) => !inCorridor(index, x, z) && !pavement?.covers(x, z, 0);
 
-    for (const { house } of near) {
+    for (const { house, distance } of near) {
       if (randomAt(this.bubble.frame, house.x, house.z, 211) >= GARDEN_SHARE) continue;
 
       const drawn =
@@ -344,7 +346,8 @@ export class GardenLayer {
       if (margin == null) continue;
       if (!isDetached(house, neighbours, margin)) continue;
 
-      this._appendGarden(buffer, trees, house, margin);
+      if (distance <= fenced) this._appendFence(buffer, house, margin);
+      this._appendBushes(trees, house, margin);
       built++;
       yield;
     }
@@ -355,8 +358,8 @@ export class GardenLayer {
     return built > 0;
   }
 
-  /** Un jardin : sa clôture, son portillon, ses buissons. */
-  _appendGarden(buffer, trees, house, margin) {
+  /** La clôture d'un jardin et son portillon. */
+  _appendFence(buffer, house, margin) {
     const { bubble } = this;
     const ground = (x, z) => bubble.surfaceElevationAtLocal(x, z) * bubble.verticalScale;
     const tone = FENCE_TONES[Math.floor(randomAt(bubble.frame, house.x, house.z, 223) * FENCE_TONES.length)];
@@ -407,8 +410,6 @@ export class GardenLayer {
         previous = { x: px, z: pz, foot, gap: picket.gap };
       }
     }
-
-    this._appendBushes(trees, house, margin);
   }
 
   /** Une planche : un rectangle et sa pointe. */
