@@ -581,28 +581,41 @@ export function* findRoadSupportsSteps(segments, groundAt, areas = null) {
     const mask = segment.supports = new Uint8Array(path.length);
     if (!segment.paved) continue;
     const frames = segment.frames ?? pathFrames(path);
-    const ecartsSol = [];
-    for (let r = 0; r < path.length; r++) {
-      if (r % 64 === 0) yield;
+    const known = new Map();
+    const over = (r, side) => {
       const p = path[r];
-      const px = frames[r * 4 + 2], pz = frames[r * 4 + 3];
-      const left = platform[r] - groundAt(p.x + px * halfWidth, p.z + pz * halfWidth);
-      const right = platform[r] - groundAt(p.x - px * halfWidth, p.z - pz * halfWidth);
-      const centre = platform[r] - groundAt(p.x, p.z);
-      ecartsSol.push(Math.max(centre, Math.min(left, right)));
-    }
-    const suspended = ecartsSol.map((ecart, r) => !segment.works?.[r] && ecart >= ROAD_SUPPORT_DROP_M);
-    for (let r = 0; r < path.length;) {
-      if (!suspended[r]) { r++; continue; }
-      const from = r;
-      while (r + 1 < path.length && suspended[r + 1]) r++;
-      const to = r++;
-      if (path[to].distance - path[from].distance < ROAD_SUPPORT_LENGTH_M) continue;
-      let a = from, b = to;
-      // Le seuil choisit l'ouvrage ; seul le retour au sol termine ses accès.
-      while (a > 0 && !segment.works?.[a] && ecartsSol[a] > .0001) a--;
-      while (b + 1 < path.length && !segment.works?.[b] && ecartsSol[b] > .0001) b++;
-      for (let i = a; i <= b; i++) if (!segment.works?.[i]) mask[i] = 1;
+      const w = side * halfWidth;
+      return platform[r] - groundAt(p.x + frames[r * 4 + 2] * w, p.z + frames[r * 4 + 3] * w);
+    };
+    const ecart = (r) => {
+      if (!known.has(r)) known.set(r, Math.max(over(r, 0), Math.min(over(r, 1), over(r, -1))));
+      return known.get(r);
+    };
+    // Le vide sous l'axe, ou sous les deux rives : la première lecture qui tranche suffit.
+    const suspended = (r) => !segment.works?.[r] &&
+      (over(r, 0) >= ROAD_SUPPORT_DROP_M || (over(r, 1) >= ROAD_SUPPORT_DROP_M && over(r, -1) >= ROAD_SUPPORT_DROP_M));
+    const last = path.length - 1;
+    // Une portée d'au moins `ROAD_SUPPORT_LENGTH_M` contient toujours une des
+    // lignes sondées : le sol n'est lu ailleurs qu'autour de celles qui pendent.
+    for (let r = 0, done = -1; r <= last;) {
+      yield;
+      if (r > done && suspended(r)) {
+        let from = r, to = r;
+        while (from > done + 1 && suspended(from - 1)) from--;
+        while (to < last && suspended(to + 1)) to++;
+        done = to;
+        if (path[to].distance - path[from].distance >= ROAD_SUPPORT_LENGTH_M) {
+          let a = from, b = to;
+          // Le seuil choisit l'ouvrage ; seul le retour au sol termine ses accès.
+          while (a > 0 && !segment.works?.[a] && ecart(a) > .0001) a--;
+          while (b < last && !segment.works?.[b] && ecart(b) > .0001) b++;
+          for (let i = a; i <= b; i++) if (!segment.works?.[i]) mask[i] = 1;
+        }
+      }
+      if (r === last) break;
+      let next = r + 1;
+      while (next < last && path[next + 1].distance - path[r].distance <= ROAD_SUPPORT_LENGTH_M) next++;
+      r = next;
     }
   }
   for (const area of areas?.areas ?? []) {
