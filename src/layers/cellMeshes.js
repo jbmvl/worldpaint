@@ -27,6 +27,7 @@
 import { WHOLE_LOT, columnKey } from '../core/decorLot.js';
 import { finishGeneration } from '../core/generationSteps.js';
 import { splitByLotSteps } from './lotMeshes.js';
+import { drawWithin } from './visibleBlocks.js';
 
 /** Côté d'une case, en mètres : quelques cases dans le carré d'ombre, quelques dizaines dans la portée du détail. Un sous-multiple de `COLUMN_M`. */
 export const MESH_CELL_M = 96;
@@ -128,12 +129,14 @@ export class CellMeshes {
    * @param {Object} options.material
    * @param {string} options.name Nom du groupe et de ses maillages.
    * @param {boolean} [options.castShadow]
+   * @param {number} [options.visibleM] Distance de la caméra au-delà de laquelle une case ne se dessine pas.
    */
-  constructor({ THREE, scene, material, name, castShadow = false }) {
+  constructor({ THREE, scene, material, name, castShadow = false, visibleM = Infinity }) {
     this.THREE = THREE;
     this.scene = scene;
     this.material = material;
     this.castShadow = castShadow;
+    this.visibleM = visibleM;
     this.group = new THREE.Group();
     this.group.name = name;
     this.group.matrixAutoUpdate = false;
@@ -184,6 +187,7 @@ export class CellMeshes {
       mesh.matrixAutoUpdate = false;
       mesh.castShadow = this.castShadow;
       mesh.receiveShadow = true;
+      if (Number.isFinite(this.visibleM)) drawWithin(this.THREE, mesh, this.visibleM);
       this.group.add(mesh);
       return mesh;
     });

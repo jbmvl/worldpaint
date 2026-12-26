@@ -31,6 +31,7 @@ import { Kit, polygonPoints, ROTOR_SPIN_ATTRIBUTE } from '../models/kit.js';
 import { radioMast } from '../models/radioMast.js';
 import { snowman, christmasTree, christmasTreeLights, lampOrnament, lampOrnamentLights } from '../models/winterProps.js';
 import { treePrototype } from '../models/treeKit.js';
+import { createFarSink, installFarSink, FAR_SINK_ATTRIBUTE } from '../materials/farSink.js';
 import { installGroundGrain, GROUND_GRAIN_ATTRIBUTE, createWindUniforms, installFoliageWind, installFoliageLighting } from '../materials/foliageMaterial.js';
 
 export { Kit, polygonPoints, ROTOR_SPIN_ATTRIBUTE };
@@ -2151,9 +2152,10 @@ export function createLampGlassMaterial(THREE) {
  * leur normale dépend d'un contour qu'on ne contrôle pas. Les pièces posées
  * à même un champ y suivent le grain low poly du sol par leur géométrie
  * (`setGroundGrain`), ancré par `groundOrigin` (`TerrainMaterials.groundOrigin`) :
- * un programme à part coûtait une compilation de plus.
+ * un programme à part coûtait une compilation de plus. `farSink` : la descente
+ * au loin (`createFarSink`), pour une couche dont toutes les pièces s'effacent.
  */
-export function createFurnitureMaterial(THREE, { foliage = false, groundOrigin = null } = {}) {
+export function createFurnitureMaterial(THREE, { foliage = false, groundOrigin = null, farSink = createFarSink('smallItems') } = {}) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   material.name = 'furniture';
   // Vent du feuillage, pesé par sommet (`setWindSway`) : seules les plantes
@@ -2164,6 +2166,7 @@ export function createFurnitureMaterial(THREE, { foliage = false, groundOrigin =
   material.onBeforeCompile = (shader) => {
     installGroundGrain(shader, THREE, { perInstance: true, origin: groundOrigin });
     installFoliageWind(shader, wind, { weightAttribute: WIND_SWAY_ATTRIBUTE });
+    installFarSink(shader, farSink, { perVertex: true });
     if (foliage) installFoliageLighting(shader, THREE);
   };
   // Les rangs de feuillage (haies, vignes) s'éclairent comme les buissons.
@@ -2172,7 +2175,7 @@ export function createFurnitureMaterial(THREE, { foliage = false, groundOrigin =
     material.customProgramCacheKey = () => 'furniture-foliage';
   }
   // Sans l'attribut, une géométrie ne prend ni grain ni vent, quelle que soit la valeur générique laissée par un autre programme.
-  material.defaultAttributeValues = { [GROUND_GRAIN_ATTRIBUTE]: [0, 0], [WIND_SWAY_ATTRIBUTE]: [0] };
+  material.defaultAttributeValues = { [GROUND_GRAIN_ATTRIBUTE]: [0, 0], [WIND_SWAY_ATTRIBUTE]: [0], [FAR_SINK_ATTRIBUTE]: [0] };
   return material;
 }
 

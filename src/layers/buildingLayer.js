@@ -51,7 +51,7 @@ import { appendDomeTop, appendCampanileTop, appendBulbTop, towerSide, towerRise,
 import { pushPanel, pushBand, pushFacetQuad } from './panelGeometry.js';
 import { defaultTheme } from '../themes/default.js';
 import { LabelAtlas, pushLabelQuad, labelFontPxForCellHeight, LABEL_PX_PER_M } from '../materials/labelAtlas.js';
-import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
+import { DECOR_STABLE_RADIUS_M, FAR_VISIBLE_M, farReach, reachedRadius } from '../core/decorReach.js';
 import { monumentCovering, monumentsWithin } from '../core/monuments.js';
 import { appendSurveyed, placeSurveyed, surveyedCovering } from './surveyedBuilding.js';
 import { NAMED_BUILDINGS } from '../core/namedBuildings.js';
@@ -1136,7 +1136,7 @@ export function outerRings(geometry) {
  * de la position au sol et du rang, pour rester stable d'une reconstruction
  * à l'autre.
  *
- * @param {Object} openings Budget : `{panes, budget, lit}`.
+ * @param {Object} openings Budget : `{panes, budget, lit, frames}` ; `frames` reçoit encadrements et meneaux, sinon `walls`.
  * @param {Object} walls    Accumulateur de la géométrie opaque.
  * @param {{x:number, y:number}} a Début du pan, au sol.
  * @param {{x:number, y:number}} b Fin du pan, au sol.
@@ -1182,6 +1182,7 @@ export function appendOpenings(
   const length = Math.hypot(b.x - a.x, b.y - a.y);
   const storeys = height - minHeight;
   if (length < 3 || storeys < look.sillM + look.heightM) return;
+  const frames = openings.frames ?? walls;
 
   const grid = windowGrid(length, storeys, look);
   const startLevel = skipGroundLevel ? 1 : 0;
@@ -1236,7 +1237,7 @@ export function appendOpenings(
       //    c'est un percement. Il coûte un quadrilatère.
       const casing = at(along, WINDOW_LIFT_M.frame);
       pushPanel(
-        walls,
+        frames,
         { x: casing.x - ux * frameHalf, y: casing.z - uz * frameHalf },
         { x: casing.x + ux * frameHalf, y: casing.z + uz * frameHalf },
         sill - WINDOW_FRAME_M,
@@ -1265,7 +1266,7 @@ export function appendOpenings(
         if (look.mullion) {
           const bar = at(along, WINDOW_LIFT_M.shutter);
           pushPanel(
-            walls,
+            frames,
             { x: bar.x - ux * WINDOW_FRAME_M * 0.5, y: bar.z - uz * WINDOW_FRAME_M * 0.5 },
             { x: bar.x + ux * WINDOW_FRAME_M * 0.5, y: bar.z + uz * WINDOW_FRAME_M * 0.5 },
             sill,
@@ -1365,6 +1366,7 @@ export function appendGlazing(
   const from = look.marginM;
   const to = length - look.marginM;
   if (to - from < 1.5) return;
+  const frames = openings.frames ?? walls;
   const ux = (b.x - a.x) / length;
   const uz = (b.y - a.y) / length;
   const at = (along, lift) => ({ x: a.x + ux * along + nx * lift, z: a.y + uz * along + nz * lift });
@@ -1385,9 +1387,9 @@ export function appendGlazing(
     }
   }
 
-  const panel = (lift, left, right, bottom, top, low, high = low) => {
+  const panel = (lift, left, right, bottom, top, low, high = low, into = walls) => {
     const p = at(0, lift);
-    pushPanel(walls, { x: p.x + ux * left, y: p.z + uz * left }, { x: p.x + ux * right, y: p.z + uz * right }, bottom, top, nx, nz, low, high);
+    pushPanel(into, { x: p.x + ux * left, y: p.z + uz * left }, { x: p.x + ux * right, y: p.z + uz * right }, bottom, top, nx, nz, low, high);
   };
   const bays = Math.max(1, Math.round((to - from) / look.mullionM));
   const step = (to - from) / bays;
@@ -1400,15 +1402,15 @@ export function appendGlazing(
       for (let k = 0; k < bays; k++) {
         const left = from + k * step + pier / 2;
         const right = from + (k + 1) * step - pier / 2;
-        panel(WINDOW_LIFT_M.frame, left - WINDOW_FRAME_M, right + WINDOW_FRAME_M, sill - WINDOW_FRAME_M, head + WINDOW_FRAME_M, frameTint);
+        panel(WINDOW_LIFT_M.frame, left - WINDOW_FRAME_M, right + WINDOW_FRAME_M, sill - WINDOW_FRAME_M, head + WINDOW_FRAME_M, frameTint, frameTint, frames);
         panel(WINDOW_LIFT_M.glass, left, right, sill, head, GLASS_DEEP, GLASS_SKY);
       }
     } else {
-      panel(WINDOW_LIFT_M.frame, from - WINDOW_FRAME_M, to + WINDOW_FRAME_M, sill - WINDOW_FRAME_M, head + WINDOW_FRAME_M, frameTint);
+      panel(WINDOW_LIFT_M.frame, from - WINDOW_FRAME_M, to + WINDOW_FRAME_M, sill - WINDOW_FRAME_M, head + WINDOW_FRAME_M, frameTint, frameTint, frames);
       panel(WINDOW_LIFT_M.glass, from, to, sill, head, GLASS_DEEP, GLASS_SKY);
       for (let k = 1; k < bays; k++) {
         const along = from + k * step;
-        panel(WINDOW_LIFT_M.shutter, along - WINDOW_FRAME_M * 0.5, along + WINDOW_FRAME_M * 0.5, sill, head, frameTint);
+        panel(WINDOW_LIFT_M.shutter, along - WINDOW_FRAME_M * 0.5, along + WINDOW_FRAME_M * 0.5, sill, head, frameTint, frameTint, frames);
       }
     }
     openings.panes++;
@@ -2211,6 +2213,8 @@ export class BuildingLayer {
     this.floodlights = createFloodlights(THREE, theme.floodlight ?? defaultTheme.floodlight);
     installFloodlight(this.material, this.floodlights);
     this.cells = new CellMeshes({ THREE, scene, material: this.material, name: 'buildings', castShadow: true });
+    // À part des murs : leurs encadrements ne se dessinent que de près.
+    this.frameMeshes = new LotMeshes({ THREE, parent: scene, material: this.material, name: 'building-frames', receiveShadow: true, visibleM: FAR_VISIBLE_M.windowFrames });
     this.terraceMeshes = new TerraceMeshes({
       THREE,
       scene,
@@ -2330,6 +2334,7 @@ export class BuildingLayer {
     const view = { source, tiles, here, radius, frame: bubble.frame };
 
     const walls = createFacetBuffer(this._wallSize);
+    const frames = createFacetBuffer(this._frameSize);
     const lamps = createFacetBuffer(this._lampSize);
     const labels = { quads: [] };
     const houses = [];
@@ -2345,6 +2350,7 @@ export class BuildingLayer {
     const landmarks = [];
     this._landmarkSink = landmarks;
     const floodlit = [];
+    const floodlitFrames = [];
     const lot = lotOf(bubble);
     // Vidée avant d'être remplie : `_applyLabels` y repose tout, enseignes gardées comprises.
     this.labelAtlas.reset();
@@ -2380,11 +2386,12 @@ export class BuildingLayer {
       // seconde porte donc bien plus loin que la première.
       const openings =
         !lot.whole || candidate.distance <= Math.min(PANE_RADIUS_M, radius)
-          ? { panes: 0, lit: !lot.whole || candidate.distance <= Math.min(WINDOW_RADIUS_M, radius) ? lamps : null, budget: Infinity }
+          ? { panes: 0, frames, lit: !lot.whole || candidate.distance <= Math.min(WINDOW_RADIUS_M, radius) ? lamps : null, budget: Infinity }
           : null;
       // Rangs de sommets définitifs : ce qui précède est indexé avant d'être mesuré.
       settleFacets(walls);
       const firstColor = walls.colors.length;
+      const firstFrame = frames.colors.length;
       const landmarkCount = landmarks.length;
       if (
         this._appendBuilding(
@@ -2408,6 +2415,7 @@ export class BuildingLayer {
       if (landmarks.length > landmarkCount && FLOODLIT_KINDS.has(landmarks[landmarks.length - 1].kind)) {
         settleFacets(walls);
         floodlit.push(firstColor, walls.colors.length, landmarks[landmarks.length - 1]);
+        floodlitFrames.push(firstFrame, frames.colors.length, landmarks[landmarks.length - 1]);
       }
       if (openings) panes += openings.panes;
     }
@@ -2417,8 +2425,9 @@ export class BuildingLayer {
       if (!lot.covers(site.x, site.z, Math.max(site.reachM, LOT_MARGIN_M))) continue;
       settleFacets(walls);
       const firstColor = walls.colors.length;
+      const firstFrame = frames.colors.length;
       const distance = Math.hypot(site.x - here.x, site.z - here.z);
-      const openings = { panes: 0, lit: !lot.whole || distance <= Math.min(WINDOW_RADIUS_M, radius) ? lamps : null, budget: Infinity };
+      const openings = { panes: 0, frames, lit: !lot.whole || distance <= Math.min(WINDOW_RADIUS_M, radius) ? lamps : null, budget: Infinity };
       const landmark = this._appendSurveyed(site, walls, !lot.whole || distance <= PANE_RADIUS_M + site.reachM ? openings : null);
       built++;
       panes += openings.panes;
@@ -2428,22 +2437,29 @@ export class BuildingLayer {
       if (!FLOODLIT_KINDS.has(landmark.kind)) continue;
       settleFacets(walls);
       floodlit.push(firstColor, walls.colors.length, landmark);
+      floodlitFrames.push(firstFrame, frames.colors.length, landmark);
     }
 
     // Tout se prépare avant de paraître : les murs, leurs fenêtres et leurs projecteurs changent dans la même étape.
     const lampGeometry = lamps.positions.length ? yield* facetGeometrySteps(THREE, lamps) : null;
     let wallGeometry = null;
+    let frameGeometry = null;
     const floodRanks = floodlitRanks(landmarks, here, lot.fresh ? [] : this._floodRanks, lot.radius + FLOODLIT_KEEP_M);
     if (walls.positions.length) {
       settleFacets(walls);
       const slots = slotsOf(floodRanks);
-      for (let i = 2; i < floodlit.length; i += 3) floodlit[i] = slots.get(floodlit[i]) ?? 0;
-      yield* markFloodlitSteps(walls.colors.data, walls.colors.length, floodlit);
+      for (const [buffer, ranges] of [[walls, floodlit], [frames, floodlitFrames]]) {
+        for (let i = 2; i < ranges.length; i += 3) ranges[i] = slots.get(ranges[i]) ?? 0;
+        yield* markFloodlitSteps(buffer.colors.data, buffer.colors.length, ranges);
+      }
       yield;
       wallGeometry = yield* facetGeometrySteps(THREE, walls, { bounds: false });
+      if (frames.positions.length) frameGeometry = yield* facetGeometrySteps(THREE, frames);
       this._wallSize = facetBufferSize(walls);
+      this._frameSize = facetBufferSize(frames);
       this._lampSize = facetBufferSize(lamps);
     }
+    yield* this.frameMeshes.putSteps(frameGeometry, lot);
     yield* this.cells.setSteps(wallGeometry, lot);
     const held = (name, items, { at, context } = {}) => this._held[name].put(items, lot, at, context);
 
@@ -2456,7 +2472,8 @@ export class BuildingLayer {
     this.footprints = held('footprints', footprints, { context: true });
     this.surveyedSites = held('surveyedSites', this._surveyed, { context: true });
     this.terraces = held('terraces', terraces);
-    this.terraceMeshes.set(this.terraces);
+    const laid = farReach('terraces', bubble);
+    this.terraceMeshes.set(this.terraces.filter((table) => Math.hypot(table.x - here.x, table.z - here.z) <= laid));
     this._terraceSink = null;
     this.smoke.set(held('smokes', smokes));
     this._smokeSink = null;
@@ -3742,6 +3759,7 @@ export class BuildingLayer {
     if (this.disposed) return;
     this.disposed = true;
     this.cells.dispose();
+    this.frameMeshes.dispose();
     this.terraceMeshes.dispose();
     this.windowMeshes.dispose();
     this._clearLabels();

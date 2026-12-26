@@ -49,6 +49,7 @@ export const CROP_MIN_CELLS = 3;
  */
 export const LABEL_EXACT = {
   buildings: 'bâtiment',
+  'building-frames': 'encadrements de fenêtres',
   'building-windows': 'fenêtres allumées',
   gardens: 'jardin (clôture et buissons)',
   streets: 'voirie (caniveau, bordure)',

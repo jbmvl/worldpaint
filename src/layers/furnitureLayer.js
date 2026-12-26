@@ -55,6 +55,8 @@ import { LEVEL_GROUND } from './roadWorks.js';
 import { collectBuiltUpAreas, collectPlaceNames } from './settlement.js';
 import { installSightlineClearing, sightlineCrosses } from '../materials/sightlineClearing.js';
 import { advanceFoliageWind, setFoliageWind } from '../materials/foliageMaterial.js';
+import { setFarSink } from '../materials/farSink.js';
+import { farReach } from '../core/decorReach.js';
 import { installFoliageSnow, snowLiftWeights, snowLook, snowOnSweptCrest, snowOrigin, SNOW_LIFT_ATTRIBUTE } from '../terrain/snowCover.js';
 import { LabelAtlas, pushLabelQuad, labelFontPxForCellHeight, LABEL_PX_PER_M } from '../materials/labelAtlas.js';
 import {
@@ -100,6 +102,7 @@ import {
   POINT_ITEMS,
   MARKET_CHALET_ITEMS,
   GROUND_GRAIN_ITEMS,
+  FAR_SUNK_ITEMS,
   WIND_SWAY_ITEMS,
   PLANTED_TREE,
 } from './furniture/catalog.js';
@@ -737,13 +740,14 @@ export class FurnitureLayer {
       seafrontPalms(placements.get(PLANTED_TREE) ?? [], this.region, () =>
         nearSea(seaRingsIn(source, tiles, this.bubble.frame), SEAFRONT_PALM_M)
       );
+      const sunk = farReach('smallItems', this.bubble);
       for (const [item, list] of placements) {
         if (item === PLANTED_TREE) {
           for (const p of list) {
             const tree = plantedTree(this.bubble.frame, p, this.theme.trees);
             if (tree) this.trees.push(tree);
           }
-        } else this._applyInstances(item, list);
+        } else this._applyInstances(item, FAR_SUNK_ITEMS.has(item) ? list.filter((p) => Math.hypot(p.x - here.x, p.z - here.z) <= sunk) : list);
         yield;
       }
       this.fountains = publishFountains(placements);
@@ -1246,6 +1250,7 @@ export class FurnitureLayer {
     }
 
     if (GROUND_GRAIN_ITEMS.has(item)) setGroundGrain(THREE, mesh.geometry, this.theme.surfaces.farmland);
+    if (FAR_SUNK_ITEMS.has(item)) setFarSink(THREE, mesh.geometry);
     if (WIND_SWAY_ITEMS.has(item)) setWindSway(THREE, mesh.geometry, WIND_SWAY_ITEMS.get(item));
 
     list.forEach((p, index) => {

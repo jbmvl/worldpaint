@@ -23,7 +23,8 @@ import { pushPanel } from './panelGeometry.js';
 import { srgb } from '../core/color.js';
 import { defaultTheme } from '../themes/default.js';
 import { inCorridor } from './roadCorridor.js';
-import { DECOR_STABLE_RADIUS_M, reachedRadius } from '../core/decorReach.js';
+import { DECOR_STABLE_RADIUS_M, FAR_VISIBLE_M, reachedRadius } from '../core/decorReach.js';
+import { createFarSink } from '../materials/farSink.js';
 import { createFacetBuffer, facetBufferSize, facetGeometrySteps, pushValues } from './facetBuffers.js';
 import { createFurnitureMaterial } from './furnitureKit.js';
 import { LotMeshes } from './lotMeshes.js';
@@ -305,9 +306,9 @@ export class GardenLayer {
 
     // Le matériau du mobilier (`DoubleSide` compris : une planche n'a pas
     // d'épaisseur) : les deux couches partagent un seul programme GPU.
-    this.material = createFurnitureMaterial(THREE);
+    this.material = createFurnitureMaterial(THREE, { farSink: createFarSink('gardens', PICKET_HEIGHT_M + PICKET_CAP_M + 0.4) });
     this.material.name = 'gardens';
-    this.meshes = new LotMeshes({ THREE, parent: scene, material: this.material, name: 'gardens', castShadow: true, receiveShadow: true });
+    this.meshes = new LotMeshes({ THREE, parent: scene, material: this.material, name: 'gardens', castShadow: true, receiveShadow: true, visibleM: FAR_VISIBLE_M.gardens });
   }
 
   /**

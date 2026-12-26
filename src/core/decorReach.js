@@ -69,6 +69,41 @@ export function decorStepFor(radius) {
   return Math.max(Math.min(DETAIL_RING_M, radius / 2), (radius - RELIEF_MARGIN_M) * DECOR_STEP_M / (NEAR_M + DECOR_STEP_M));
 }
 
+/**
+ * Distance de la caméra au-delà de laquelle une famille d'objets ne se dessine
+ * plus, ou plus que par sa forme simple, en mètres. C'est le seul réglage du
+ * lointain de ces familles ; la portée bâtie s'en déduit (`farReach`).
+ */
+export const FAR_VISIBLE_M = {
+  /** Clôtures de jardin. Les buissons, eux, vont jusqu'au bout de la portée. */
+  gardens: 110,
+  /** Trottoirs, bordures et caniveaux : au-delà, le sol peint. Jamais moins que `gardens`, qui lit leur emprise. */
+  streets: 120,
+  /** Tables de terrasse. */
+  terraces: 130,
+  /** Petit mobilier (`FAR_SUNK_ITEMS`). */
+  smallItems: 110,
+  /** Encadrements et meneaux ; la vitre, les volets et la porte restent. */
+  windowFrames: 120,
+};
+
+/**
+ * Rayon posé d'une famille autour du point de reconstruction : sa distance
+ * visible, plus ce que l'observateur parcourt avant la relève suivante. Ce
+ * qu'une relève ajoute ou retire est donc toujours au-delà du visible.
+ *
+ * Réservé aux listes reposées entières à chaque relève. Ce qu'un lot bâtit une
+ * fois pour toutes se bâtit complet, si loin qu'il soit : c'est son maillage
+ * qui ne se dessine pas au-delà (`visibleM`).
+ *
+ * @param {keyof FAR_VISIBLE_M} family
+ * @param {Object|null} [bubble]
+ */
+export function farReach(family, bubble) {
+  const reach = shownRadius(DECOR_STABLE_RADIUS_M, bubble);
+  return Math.min(reach, FAR_VISIBLE_M[family] + decorStepFor(reach) + RELIEF_MARGIN_M);
+}
+
 /** Marge du terrain, des tuiles vectorielles et du sol autour de la portée : facteur, puis mètres. */
 export const REACH_MARGIN = 1.25;
 export const REACH_MARGIN_M = 60;
@@ -103,6 +138,11 @@ const LOT_CONTEXT_M = 120;
  */
 export function reachedRadius(radius, bubble) {
   if (bubble?.lot) return Math.min(radius, bubble.lot.radius + LOT_CONTEXT_M);
+  return shownRadius(radius, bubble);
+}
+
+/** `reachedRadius` sans la marge de lecture d'un lot : ce qui est montré. */
+function shownRadius(radius, bubble) {
   const reach = bubble?.decorReachMeters ?? bubble?.reachMeters;
   return Number.isFinite(reach) && reach > 0 ? Math.min(radius, reach) : radius;
 }

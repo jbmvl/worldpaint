@@ -21,6 +21,9 @@
  * Des exemplaires instanciés suivent la même règle, sans que leur tampon bouge
  * (`drawVisibleInstances`) : l'image et l'ombre y lisent chacune leurs plages.
  *
+ * Un maillage peut aussi porter une distance visible (`visibleM`) : ses blocs
+ * plus lointains que cela de la caméra ne se dessinent pas, ombre comprise.
+ *
  * Les blocs vivent sur la géométrie (`userData.blocks`) : la remplacer sur le
  * maillage suffit, le crochet lit celle qu'on dessine. Sans blocs, ou dans un
  * mode que le tirage par plages ne sait pas rendre, le maillage part entier.
@@ -206,13 +209,14 @@ function putBox(boxes, b, box, reach, rise) {
  *        `ends` : fin de ce qui se dessine d'un bloc, quand il n'est montré qu'en partie.
  * @param {Array<{normal: {x, y, z}, constant: number}>} planes Six plans, vers l'intérieur.
  * @param {number[]} out Reçoit `début, fin` par plage.
+ * @param {{x, y, z, reach}|null} [eye] Point de vue : rien au-delà de `reach` autour de lui.
  * @returns {number} Nombre de plages.
  */
-export function visibleRanges({ starts, boxes, ends = null }, planes, out, minSkip, maxRanges) {
+export function visibleRanges({ starts, boxes, ends = null }, planes, out, minSkip, maxRanges, eye = null) {
   out.length = 0;
   for (let b = 0; b < starts.length - 1; b++) {
     const end = ends ? ends[b] : starts[b + 1];
-    if (end === starts[b] || outside(boxes, b * 6, planes)) continue;
+    if (end === starts[b] || outside(boxes, b * 6, planes) || (eye && beyond(boxes, b * 6, eye))) continue;
     if (out.length && starts[b] - out[out.length - 1] < minSkip) out[out.length - 1] = end;
     else out.push(starts[b], end);
   }
@@ -235,6 +239,13 @@ function outside(boxes, at, planes) {
   return false;
 }
 
+function beyond(boxes, at, { x, y, z, reach }) {
+  const dx = Math.max(boxes[at] - x, 0, x - boxes[at + 3]);
+  const dy = Math.max(boxes[at + 1] - y, 0, y - boxes[at + 4]);
+  const dz = Math.max(boxes[at + 2] - z, 0, z - boxes[at + 5]);
+  return dx * dx + dy * dy + dz * dz > reach * reach;
+}
+
 /** Un double-face transparent se rend en deux passes sous un seul crochet : pas de plages. */
 const drawnWhole = (renderer, material) => !renderer.isWebGLRenderer || material.wireframe
   || (material.transparent && material.side === 2 && !material.forceSinglePass);
@@ -244,15 +255,16 @@ const drawnWhole = (renderer, material) => !renderer.isWebGLRenderer || material
  * par `drawRange`, donc par three.js ; les suivantes la suivent aussitôt,
  * programme, tampons et uniformes encore liés.
  */
-export function drawVisibleBlocks(THREE, mesh, { minSkip = MIN_SKIP_TRIANGLES, maxRanges = MAX_RANGES } = {}) {
+export function drawVisibleBlocks(THREE, mesh, { minSkip = MIN_SKIP_TRIANGLES, maxRanges = MAX_RANGES, visibleM = Infinity } = {}) {
   const ranges = [];
   const inField = fieldOf(THREE, mesh);
+  const eyeOf = eyeFrom(THREE, mesh, visibleM);
   let count = 0;
   return hook(mesh, {
-    before(renderer, camera, geometry, material) {
+    before(renderer, camera, geometry, material, viewer) {
       const blocks = geometry.userData.blocks;
       if (!blocks || drawnWhole(renderer, material)) return;
-      count = visibleRanges(blocks, inField(camera), ranges, minSkip * 3, maxRanges);
+      count = visibleRanges(blocks, inField(camera), ranges, minSkip * 3, maxRanges, eyeOf(viewer));
       // Une longueur négative et three.js n'émet aucun appel.
       if (count) geometry.setDrawRange(ranges[0], ranges[1] - ranges[0]);
       else geometry.setDrawRange(0, -1);
@@ -344,6 +356,36 @@ function fieldOf(THREE, mesh) {
   };
 }
 
+/** La caméra dans le repère de `mesh`, et sa portée ; `null` : aucune distance visible. */
+function eyeFrom(THREE, mesh, visibleM) {
+  if (!Number.isFinite(visibleM)) return () => null;
+  const eye = Object.assign(new THREE.Vector3(), { reach: visibleM });
+  const toMesh = new THREE.Matrix4();
+  return (camera) => eye.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(toMesh.copy(mesh.matrixWorld).invert());
+}
+
+/**
+ * Tait un maillage entier, image et ombre, quand sa sphère est au-delà de
+ * `visibleM` de la caméra. Sa plage de dessin lui est rendue aussitôt.
+ */
+export function drawWithin(THREE, mesh, visibleM) {
+  const eyeOf = eyeFrom(THREE, mesh, visibleM);
+  let kept = null;
+  return hook(mesh, {
+    before(renderer, camera, geometry, material, viewer) {
+      const { center, radius } = geometry.boundingSphere;
+      if (center.distanceTo(eyeOf(viewer)) - radius <= visibleM) return;
+      kept = { ...geometry.drawRange };
+      geometry.setDrawRange(0, -1);
+    },
+    after(renderer, geometry) {
+      if (!kept) return;
+      geometry.setDrawRange(kept.start, kept.count);
+      kept = null;
+    },
+  });
+}
+
 /** Un plan du monde dans le repère d'un objet, sans le normer : seul le signe des distances sert. */
 function toLocal({ normal: { x, y, z }, constant }, m) {
   return {
@@ -353,9 +395,9 @@ function toLocal({ normal: { x, y, z }, constant }, m) {
 }
 
 function hook(mesh, { before, after }) {
-  mesh.onBeforeRender = (renderer, scene, camera, geometry, material) => before(renderer, camera, geometry, material);
+  mesh.onBeforeRender = (renderer, scene, camera, geometry, material) => before(renderer, camera, geometry, material, camera);
   mesh.onAfterRender = (renderer, scene, camera, geometry, material) => after(renderer, geometry, material);
-  mesh.onBeforeShadow = (renderer, object, camera, shadowCamera, geometry, material) => before(renderer, shadowCamera, geometry, material);
+  mesh.onBeforeShadow = (renderer, object, camera, shadowCamera, geometry, material) => before(renderer, shadowCamera, geometry, material, camera);
   mesh.onAfterShadow = (renderer, object, camera, shadowCamera, geometry, material) => after(renderer, geometry, material);
   return mesh;
 }

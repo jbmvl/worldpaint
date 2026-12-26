@@ -120,9 +120,10 @@ export class LotMeshes {
    * @param {number} [options.renderOrder]
    * @param {boolean} [options.castShadow]
    * @param {boolean} [options.receiveShadow]
+   * @param {number} [options.visibleM] Distance de la caméra au-delà de laquelle un bloc ne se dessine pas.
    */
-  constructor({ THREE, parent, material, name, renderOrder = 0, castShadow = false, receiveShadow = false }) {
-    Object.assign(this, { THREE, parent, material, name, renderOrder, castShadow, receiveShadow });
+  constructor({ THREE, parent, material, name, renderOrder = 0, castShadow = false, receiveShadow = false, visibleM = Infinity }) {
+    Object.assign(this, { THREE, parent, material, name, renderOrder, castShadow, receiveShadow, visibleM });
     /** @type {Array<Object>} maillages affichés, frange comprise. */
     this.meshes = [];
     this._edge = null;
@@ -181,7 +182,7 @@ export class LotMeshes {
 
   _add(geometry) {
     const mesh = new this.THREE.Mesh(geometry, this.material);
-    drawVisibleBlocks(this.THREE, mesh);
+    drawVisibleBlocks(this.THREE, mesh, { visibleM: this.visibleM });
     mesh.name = this.name;
     mesh.matrixAutoUpdate = false;
     mesh.castShadow = this.castShadow;
