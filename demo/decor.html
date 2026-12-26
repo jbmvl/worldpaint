@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Décor téléchargé ou généré</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1d211c; color: #f4f5ef; font: 16px/1.35 system-ui, sans-serif; overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #panel { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: 460px; margin: 0 auto; padding: 14px; border-radius: 14px; background: #1d211cee; }
+  .row { display: flex; gap: 8px; margin-bottom: 8px; }
+  button { flex: 1; min-height: 46px; border: 0; border-radius: 10px; font: inherit; font-weight: 600; background: #3a4038; color: inherit; }
+  button[aria-pressed=true] { background: #f4f5ef; color: #1d211c; }
+  button.go { background: #ee8a3c; color: #1d211c; }
+  button:disabled { opacity: .45; }
+  #status { min-height: 1.35em; margin: 4px 0 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 4px 6px 4px 0; text-align: right; border-top: 1px solid #ffffff22; font-weight: 400; }
+  th:first-child, td:first-child { text-align: left; }
+  th, td:not(:first-child) { white-space: nowrap; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js",
+  "three/examples/jsm/objects/Sky.js": "https://cdn.jsdelivr.net/npm/three@0.185.1/examples/jsm/objects/Sky.js",
+  "pbf": "https://cdn.jsdelivr.net/npm/pbf@5.1.2/index.js",
+  "suncalc": "https://cdn.jsdelivr.net/npm/suncalc@1.9.0/+esm"
+} }
+</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="panel">
+  <div class="row" id="places"></div>
+  <div class="row">
+    <button class="go" data-mode="prepared" disabled>Téléchargé</button>
+    <button class="go" data-mode="built" disabled>Généré</button>
+  </div>
+  <div id="status">Chargement du moteur…</div>
+  <table id="results" hidden>
+    <thead><tr><th>Essai</th><th>1re image</th><th>Complet</th><th>Fichier</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+<script type="module">
+/*
+ * Page d'essai — le même lieu, installé d'un décor préparé ou généré sur
+ * l'appareil, chronométré du geste à l'image. Un essai par chargement de page :
+ * le bouton recharge, pour que mémoire et shaders repartent de zéro. Les
+ * résultats restent d'un essai à l'autre (session de l'onglet).
+ */
+import * as THREE from 'three';
+import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { createWorld } from '../src/index.js';
+import { NEAR_M, PLACES, WORLD_OPTIONS, vectorSource } from './prepared/settings.js';
+
+const params = new URLSearchParams(location.search);
+const placeId = PLACES[params.get('lieu')] ? params.get('lieu') : 'ventoux';
+const place = PLACES[placeId];
+const mode = params.get('essai');
+const status = document.getElementById('status');
+const go = (lieu, essai) => { location.search = new URLSearchParams({ lieu, ...(essai ? { essai } : {}) }); };
+
+for (const [id, { label }] of Object.entries(PLACES)) {
+  const button = Object.assign(document.createElement('button'), { textContent: label, onclick: () => go(id) });
+  button.setAttribute('aria-pressed', String(id === placeId));
+  document.getElementById('places').append(button);
+}
+const buttons = [...document.querySelectorAll('[data-mode]')];
+for (const button of buttons) button.onclick = () => go(placeId, button.dataset.mode);
+
+const saved = JSON.parse(sessionStorage.getItem('essais') ?? '[]');
+const seconds = (ms) => (ms == null ? '…' : `${(ms / 1000).toFixed(1)} s`);
+function showResults() {
+  document.getElementById('results').hidden = !saved.length;
+  document.querySelector('#results tbody').replaceChildren(...saved.slice(-6).reverse().map((r) => {
+    const row = document.createElement('tr');
+    for (const text of [r.name, seconds(r.first), seconds(r.full), r.file ?? '–']) row.append(Object.assign(document.createElement('td'), { textContent: text }));
+    return row;
+  }));
+}
+showResults();
+
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+const camera = new THREE.PerspectiveCamera(60, 1, 0.5, 20000);
+const resize = () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
+addEventListener('resize', resize);
+resize();
+
+// `?fixe=1` : la vue ne tourne pas, pour comparer deux captures.
+let yaw = 0.6, turning = params.get('fixe') !== '1', dragging = null;
+canvas.addEventListener('pointerdown', (e) => { dragging = e.clientX; turning = false; });
+addEventListener('pointermove', (e) => { if (dragging !== null) { yaw += (e.clientX - dragging) * 0.006; dragging = e.clientX; } });
+addEventListener('pointerup', () => { dragging = null; });
+
+async function download() {
+  const start = performance.now();
+  const res = await fetch(`./prepared/${placeId}.wpd.gz`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const packed = await res.arrayBuffer();
+  const ms = performance.now() - start;
+  const stream = new Response(packed).body.pipeThrough(new DecompressionStream('gzip'));
+  return { bytes: new Uint8Array(await new Response(stream).arrayBuffer()), size: packed.byteLength, ms };
+}
+
+async function run() {
+  const vector = await vectorSource();
+  status.textContent = mode === 'prepared' ? 'Téléchargement…' : 'Génération…';
+  const start = performance.now();
+  const loading = mode === 'prepared' ? download().catch((e) => { console.warn(e); return null; }) : null;
+  const scene = new THREE.Scene();
+  const world = createWorld({ THREE, scene, sky: { Sky }, vector, ...WORLD_OPTIONS });
+  const precompile = (hidden) => {
+    const timer = setInterval(() => world.warmShaders(renderer, camera, { hidden }), 200);
+    return () => { clearInterval(timer); return world.shadersReady(renderer, camera); };
+  };
+  const compiled = precompile(false);
+  if (mode === 'built') world.setReach(NEAR_M);
+  // Un décor écarté se bâtirait sans prévenir : l'essai le dirait « téléchargé » à tort.
+  let refused = false;
+  const warn = console.warn;
+  console.warn = (...args) => { if (String(args[0]).includes('écarté')) refused = true; warn(...args); };
+  await world.mountAt(place.lng, place.lat, { budgetMs: 24, ...(loading ? { decor: loading.then((d) => d?.bytes ?? null) } : {}) });
+  const got = await loading;
+  await compiled();
+
+  const at = world.frame.toLocal(place.lng, place.lat);
+  const ground = world.composer.groundElevationAt(at.x, at.z) ?? 0;
+  const date = new Date(Date.UTC(2026, 5, 21, 14));
+  let last = performance.now();
+  const draw = () => {
+    const now = performance.now();
+    const delta = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    if (turning) yaw += delta * 0.08;
+    const { away, up } = place.eye;
+    camera.position.set(at.x + Math.sin(yaw) * away, ground + up, at.z + Math.cos(yaw) * away);
+    camera.lookAt(at.x, ground + 4, at.z);
+    world.advance(delta, { x: at.x, y: ground, z: at.z });
+    const paint = world.updateSky({ camera, date, lng: place.lng, lat: place.lat });
+    if (paint) renderer.setClearColor(paint.clearColor, 1);
+    renderer.render(scene, camera);
+  };
+  draw();
+  await new Promise((done) => requestAnimationFrame(done));
+  const missing = mode === 'prepared' && (refused || !got);
+  const result = {
+    name: `${place.label}, ${missing ? 'non installé' : mode === 'prepared' ? 'téléchargé' : 'généré'}`,
+    first: performance.now() - start, full: null,
+    file: got ? `${(got.size / 1e6).toFixed(1)} Mo en ${seconds(got.ms)}` : null,
+  };
+  saved.push(result);
+  showResults();
+  renderer.setAnimationLoop(draw);
+  if (mode === 'built') {
+    status.textContent = 'Première image. Le décor continue de se bâtir…';
+    world.setReach(null);
+    const widened = precompile(true);
+    await world.refresh(place.lng, place.lat, { force: true });
+    await widened();
+  }
+  result.full = performance.now() - start;
+  sessionStorage.setItem('essais', JSON.stringify(saved));
+  showResults();
+  status.textContent = 'Décor complet. Glisse pour tourner.';
+  window.decorTrial = { world, result };
+}
+
+const ready = () => { for (const button of buttons) button.disabled = false; };
+if (!mode) { status.textContent = 'Choisis un essai.'; ready(); }
+else run().catch((e) => { console.error(e); status.textContent = `Échec : ${e.message}`; }).finally(ready);
+</script>
+</body>
+</html>

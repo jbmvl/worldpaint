@@ -32,6 +32,7 @@ src/
                 fauna/ holds one file per family of animal
   materials/    procedural textures and shared materials
   environment/  sky, sun, shadows, fog
+  prepared/     scenery built once and installed elsewhere (`prepareDecor`)
   inspect/      debug helpers for labelling what's on screen
   themes/       the art direction — see below
   worldComposer.js   orchestrates the layers in a fixed build order

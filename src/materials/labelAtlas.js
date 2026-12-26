@@ -291,13 +291,27 @@ export class LabelAtlas {
     uv.v0 = cell.y0 / this.height;
     uv.u1 = (cell.x0 + uv.widthPx) / this.width;
     uv.v1 = (cell.y0 + uv.heightPx) / this.height;
-    uv.paint(cell.x0, cell.y0);
+    this._paint(uv);
     return uv;
   }
 
+  /** Peint une case à sa place. Sa recette (`drawn`) est une donnée : un décor préparé la garde, chaque appareil la peint avec ses fontes. */
+  _paint({ u0, v0, widthPx, heightPx, drawn }) {
+    const x0 = Math.round(u0 * this.width), y0 = Math.round(v0 * this.height);
+    if (drawn.icon !== undefined) this._paintSign(x0, y0, widthPx, heightPx, drawn);
+    else this._paintText(x0, y0, widthPx, drawn);
+  }
+
+  /** Repeint toutes les cases posées, après la relecture d'un décor préparé. */
+  repaint() {
+    this.ctx.clearRect(0, 0, this.width, this.height);
+    for (const uv of this._cache.values()) if (uv.u1) this._paint(uv);
+    this.texture.needsUpdate = true;
+  }
+
   /** Une case neuve : posée tout de suite, ou seulement mesurée si l'atlas est différé (`layAll`). */
-  _cell(key, widthPx, heightPx, paint) {
-    const uv = { ...NO_CELL, widthPx, heightPx, key, paint };
+  _cell(key, widthPx, heightPx, drawn) {
+    const uv = { ...NO_CELL, widthPx, heightPx, key, drawn };
     if (!this.deferred && !this._lay(uv).u1) return null;
     this._cache.set(key, uv);
     return uv;
@@ -331,14 +345,19 @@ export class LabelAtlas {
     const cellW = Math.ceil(fit.widthPx) + LABEL_PADDING_PX * 2;
     const cellH = Math.ceil(fit.fontPx * LABEL_LINE_HEIGHT_RATIO) + LABEL_PADDING_PX * 2;
 
-    return this._cell(key, cellW, cellH, (x0, y0) => {
-      this.ctx.font = `${LABEL_FONT_WEIGHT} ${fit.fontPx}px ${font}`;
-      this.ctx.fillStyle = color;
-      this.ctx.textBaseline = 'alphabetic';
-      this.ctx.textAlign = 'left';
-      const baselineY = y0 + LABEL_PADDING_PX + fit.fontPx * LABEL_BASELINE_RATIO;
-      drawSpacedText(this.ctx, text, x0 + LABEL_PADDING_PX, baselineY, fit.letterSpacingPx);
-    });
+    return this._cell(key, cellW, cellH, { text, fontPx: fit.fontPx, color, font });
+  }
+
+  _paintText(x0, y0, cellW, { text, fontPx, color, font }) {
+    const measure = (t, px) => textWidth(this.ctx, t, px, font);
+    // Une fonte plus large que celle qui a mesuré la case se resserre pour y tenir.
+    const fit = fitLabelText({ text, maxWidthPx: cellW - LABEL_PADDING_PX * 2, maxFontPx: fontPx, minFontPx: Math.min(4, fontPx), measure });
+    this.ctx.font = `${LABEL_FONT_WEIGHT} ${fit.fontPx}px ${font}`;
+    this.ctx.fillStyle = color;
+    this.ctx.textBaseline = 'alphabetic';
+    this.ctx.textAlign = 'left';
+    const baselineY = y0 + LABEL_PADDING_PX + fit.fontPx * LABEL_BASELINE_RATIO;
+    drawSpacedText(this.ctx, text, x0 + LABEL_PADDING_PX, baselineY, fit.letterSpacingPx);
   }
 
   /**
@@ -379,7 +398,7 @@ export class LabelAtlas {
     const cached = this._cache.get(key);
     if (cached) return cached;
 
-    return this._cell(key, cellW, cellH, (x0, y0) => this._paintSign(x0, y0, cellW, cellH, { icon, name, background, ink }));
+    return this._cell(key, cellW, cellH, { icon: icon ?? null, name, background, ink });
   }
 
   _paintSign(x0, y0, cellW, cellH, { icon, name, background, ink }) {

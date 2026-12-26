@@ -38,7 +38,7 @@ const alreadyMet = (hits, i) => {
  */
 const CELL_M = 32;
 
-class VaultCovers {
+export class VaultCovers {
   constructor(structures, scale, bench) {
     this.scale = scale;
     this.cells = new Map();

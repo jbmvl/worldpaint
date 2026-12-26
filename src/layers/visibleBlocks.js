@@ -260,6 +260,7 @@ export function drawVisibleBlocks(THREE, mesh, { minSkip = MIN_SKIP_TRIANGLES, m
   const inField = fieldOf(THREE, mesh);
   const eyeOf = eyeFrom(THREE, mesh, visibleM);
   let count = 0;
+  (mesh.userData ??= {}).drawn = { by: 'blocks', options: { minSkip, maxRanges, visibleM } };
   return hook(mesh, {
     before(renderer, camera, geometry, material, viewer) {
       const blocks = geometry.userData.blocks;
@@ -289,6 +290,7 @@ export function drawVisibleInstances(THREE, mesh, { minSkip = MIN_SKIP_TRIANGLES
   const inField = fieldOf(THREE, mesh);
   let count = 0;
   let all = -1;
+  (mesh.userData ??= {}).drawn = { by: 'instances', options: { minSkip, maxRanges } };
   return hook(mesh, {
     before(renderer, camera, geometry, material) {
       const blocks = mesh.userData.blocks;
@@ -371,6 +373,7 @@ function eyeFrom(THREE, mesh, visibleM) {
 export function drawWithin(THREE, mesh, visibleM) {
   const eyeOf = eyeFrom(THREE, mesh, visibleM);
   let kept = null;
+  (mesh.userData ??= {}).drawn = { by: 'distance', options: visibleM };
   return hook(mesh, {
     before(renderer, camera, geometry, material, viewer) {
       const { center, radius } = geometry.boundingSphere;
@@ -384,6 +387,12 @@ export function drawWithin(THREE, mesh, visibleM) {
       kept = null;
     },
   });
+}
+
+/** Repose le tirage d'un maillage relu d'un décor préparé, d'après la recette que ces fonctions y ont laissée. */
+export function drawAgain(THREE, mesh) {
+  const { by, options } = mesh.userData.drawn;
+  return { blocks: drawVisibleBlocks, instances: drawVisibleInstances, distance: drawWithin }[by](THREE, mesh, options);
 }
 
 /** Un plan du monde dans le repère d'un objet, sans le normer : seul le signe des distances sert. */

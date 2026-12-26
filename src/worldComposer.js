@@ -4,6 +4,7 @@ import { GenerationBudget, pauseBetweenTasks } from './core/generationBudget.js'
 import { DECOR_STEP_M, DETAIL_WALL_BUDGET_M, REACH_MARGIN, REACH_MARGIN_M, budgetedRadius, reachedRadius } from './core/decorReach.js';
 import { DecorLots, LOT_FRINGE_M, WHOLE_LOT } from './core/decorLot.js';
 import { KeptRead } from './core/keptRead.js';
+import { captureDecor, installDecor, observeDecor } from './prepared/preparedDecor.js';
 import { GenerationMetrics } from './inspect/generationMetrics.js';
 /*
  * worldComposer — l'orchestrateur du décor. Toutes les couches dépendent les
@@ -157,6 +158,9 @@ function* stepsInLot(bubble, lot, steps) {
     steps.return();
   }
 }
+
+/** Marque d'une tuile dont le décor vient d'un décor préparé. */
+const PREPARED = Symbol('préparé');
 
 /** L'occupation du sol du relief lointain : les mêmes tuiles, au zoom de son MNT. */
 function plugFarCover(far, bubble, vectorConfig) {
@@ -595,15 +599,19 @@ export class WorldComposer {
    *
    * @param {Object} [options]
    * @param {number} [options.budgetMs] Temps CPU entre deux pauses (8 ms).
-   * @returns {Promise<boolean>} vrai si le décor a été bâti.
+   * @param {Uint8Array|Promise<Uint8Array|null>|null} [options.decor] Décor préparé (`prepareDecor`)
+   *        à installer au lieu de bâtir. Ne sert qu'à un monde neuf ; absent, illisible ou
+   *        préparé pour d'autres réglages, le décor se bâtit sur place.
+   * @returns {Promise<boolean>} vrai si le décor a été bâti ou installé.
    */
-  async mountAt(lng, lat, { budgetMs = MOUNT_BUDGET_MS } = {}) {
+  async mountAt(lng, lat, { budgetMs = MOUNT_BUDGET_MS, decor = null } = {}) {
     if (this._refreshTask) await this._refreshTask;
     const pause = pauseBetweenTasks;
-    this._prefetchTiles(lng, lat);
+    if (!decor) this._prefetchTiles(lng, lat);
     // Les tuiles attendent le déblai, qui les remaillerait de toute façon.
     await this._center(lng, lat, { meshes: false, budgetMs, pause });
-    const built = await this.refresh(lng, lat, { force: true, budgetMs, pause });
+    const prepared = await Promise.resolve(decor).catch(() => null);
+    const built = await this.refresh(lng, lat, { force: true, budgetMs, pause, prepared });
     const budget = new GenerationBudget({ milliseconds: budgetMs, gate: this.generation, pause });
     while (!this.disposed && this.bubble.processRebuildQueue(budgetMs)) await budget.checkpoint();
     while (!this.disposed && this.vegetation.pending) {
@@ -612,6 +620,25 @@ export class WorldComposer {
     }
     this._syncFar();
     return built;
+  }
+
+  /**
+   * Bâtit le décor de ce point et rend ce qu'il faut pour l'installer ailleurs
+   * sans le bâtir (`mountAt({ decor })`). Ne sert qu'à un monde neuf, sous Node
+   * ou dans un navigateur. Lève si le décor n'a pas pu être bâti en entier.
+   *
+   * @returns {Promise<Uint8Array>} À compresser avant de la servir.
+   */
+  async prepareDecor(lng, lat, options = {}) {
+    if (this._decorAnchor) throw new Error('prepareDecor : le monde a déjà un décor');
+    this._capture = true;
+    try {
+      await this.mountAt(lng, lat, { ...options, decor: null });
+      if (!(this._capture instanceof Uint8Array)) throw new Error('prepareDecor : décor incomplet');
+      return this._capture;
+    } finally {
+      this._capture = null;
+    }
   }
 
   /**
@@ -704,7 +731,7 @@ export class WorldComposer {
     return task;
   }
 
-  async _refresh(lng, lat, { force = false, budgetMs, pause } = {}) {
+  async _refresh(lng, lat, { force = false, budgetMs, pause, prepared = null } = {}) {
     await this.generation?.wait();
     if (this.disposed) return false;
     if (this._reachChanged && !this.disposed) {
@@ -742,6 +769,10 @@ export class WorldComposer {
     // dit si le rapace remplace le corvidé.
     this.life.setRelief(this.landscape?.relief ?? null);
     const wanted = this._wantedTiles(lng, lat);
+    if (prepared && !this._decorAnchor) {
+      this.vegetation.sync();
+      if (await this._installDecor(prepared, { here, wanted, budgetMs, pause })) return !this._incompleteRefresh;
+    }
     // Lu pendant que les tuiles arrivent ; le bâti l'attend.
     const surveyed = surveyedNear(lng, lat, BUILDING_RADIUS_M);
     // Tuiles des couches d'objets : celles qui touchent leur rayon.
@@ -764,6 +795,7 @@ export class WorldComposer {
 
     this._refreshing = true;
     let lotBuilt = false;
+    const observed = this._capture ? observeDecor(this) : null;
     try {
       const loadStart = performance.now();
       const entries = await Promise.all(wanted.map((t) => this.vectorTiles.load(t.x, t.y, undefined)));
@@ -771,7 +803,7 @@ export class WorldComposer {
       const dataChanged = !this._vectorSnapshot || wanted.length !== this._vectorSnapshot.length ||
         wanted.some((t, i) => {
           const previous = this._vectorSnapshot[i];
-          return !previous || previous.x !== t.x || previous.y !== t.y || previous.entry !== entries[i];
+          return !previous || previous.x !== t.x || previous.y !== t.y || (previous.entry !== entries[i] && previous.entry !== PREPARED);
         });
       if (!force && !stale && !dataChanged) return false;
       if (this.disposed || this.bubble.disposed || this._superseded) return false;
@@ -844,6 +876,7 @@ export class WorldComposer {
       //    le relief corrigé.
       const elevation = this.bubble.elevation;
       const demElevationAt = (x, z) => this.bubble._sample(frame.origin.x + x / frame.scale, frame.origin.y + z / frame.scale, NaN);
+      observed?.name(demElevationAt, 'demElevationAt');
       const roofed = KeptRead.inputs(this.vectorTiles, near, frame, elevation, elevation?.revision);
       if (!this._keptRoofs.recall(roofed)) {
         const roofCut = new RoofCut({ frame, elevationAt: demElevationAt });
@@ -1010,40 +1043,12 @@ export class WorldComposer {
       //    peinte sur la carte une fois les haies posées. Avant les arbres et
       //    les cultures, qui la relisent.
       this.groundClass.paintVerges(this.furniture.verges);
+      if (!await this._dressDecor({ here, checkpoint, replant: classArrived || regionChanged })) return false;
 
-      // 6. Arbres — après les chaussées, dont l'emprise décide où le semis
-      //    s'interrompt. Chaque tuile est resemée à sa place, sans rien
-      //    retirer : l'emprise et le terrain ont pu changer. Seuls l'arrivée de
-      //    la carte du sol et un changement de région font tout replanter.
-      this.vegetation.sync({ replant: classArrived || regionChanged, resettle: true });
-      this.vegetation.setPlants('plantations-mobilier', this.furniture.trees);
-      this.vegetation.setPlants('vergers-mobilier', this.furniture.orchardTrees, { thinned: true });
-      this.vegetation.setPlants('plantations-jardins', this.gardens.trees);
-      this.vegetation.update(here.x, here.z);
-
-      if (!await checkpoint()) return false;
-
-      // 7. Cultures — même carte que le sol.
-      this.crops.invalidate();
-      // Les haies de bas-côté, posées par le mobilier, bornent le champ.
-      this.crops.setVerges(this.furniture.verges);
-      this.crops.update(here.x, here.z, { force: true });
-
-      if (!await checkpoint()) return false;
-
-      // 8. Bêtes et tracteurs à faire vivre. Publiés par le mobilier (fermes,
-      //    labours), qui seul a lu les tuiles : c'est l'endroit où une couche
-      //    animée par image reprend le travail d'une couche reconstruite
-      //    tous les 250 mètres.
-      this.fauna.setAnimals(this.furniture.fauna, here);
-      this.tractors.setTractors(this.furniture.tractors, here);
-
-      this._decorVersion++;
-      // Maillages neufs : ils naissent éteints, il faut leur repasser l'heure.
-      this._night = null;
       this._vectorSnapshot = wanted.map((t, i) => ({ x: t.x, y: t.y, entry: entries[i] }));
       this._decorAnchor = { x: here.x, z: here.z, frame, surface: this.bubble.surfaceGeneration };
       this._incompleteRefresh = false;
+      if (observed) this._capture = captureDecor(this, observed, { here, lng, lat });
       return true;
     } catch (e) {
       console.warn('[world] décor partiel', e?.message || e);
@@ -1055,6 +1060,68 @@ export class WorldComposer {
       this._refreshing = false;
       this._building = false;
     }
+  }
+
+  /** Ce qui pousse et vit sur un décor posé, bâti ici ou relu d'un décor préparé. */
+  async _dressDecor({ here, checkpoint, replant }) {
+    // 6. Arbres — après les chaussées, dont l'emprise décide où le semis
+    //    s'interrompt. Chaque tuile est resemée à sa place, sans rien
+    //    retirer : l'emprise et le terrain ont pu changer. Seuls l'arrivée de
+    //    la carte du sol et un changement de région font tout replanter.
+    this.vegetation.sync({ replant, resettle: true });
+    this.vegetation.setPlants('plantations-mobilier', this.furniture.trees);
+    this.vegetation.setPlants('vergers-mobilier', this.furniture.orchardTrees, { thinned: true });
+    this.vegetation.setPlants('plantations-jardins', this.gardens.trees);
+    this.vegetation.update(here.x, here.z);
+
+    if (!await checkpoint()) return false;
+
+    // 7. Cultures — même carte que le sol.
+    this.crops.invalidate();
+    // Les haies de bas-côté, posées par le mobilier, bornent le champ.
+    this.crops.setVerges(this.furniture.verges);
+    this.crops.update(here.x, here.z, { force: true });
+
+    if (!await checkpoint()) return false;
+
+    // 8. Bêtes et tracteurs à faire vivre. Publiés par le mobilier (fermes,
+    //    labours), qui seul a lu les tuiles : c'est l'endroit où une couche
+    //    animée par image reprend le travail d'une couche reconstruite
+    //    tous les 250 mètres.
+    this.fauna.setAnimals(this.furniture.fauna, here);
+    this.tractors.setTractors(this.furniture.tractors, here);
+
+    this._decorVersion++;
+    // Maillages neufs : ils naissent éteints, il faut leur repasser l'heure.
+    this._night = null;
+    return true;
+  }
+
+  /**
+   * Installe un décor préparé (`prepared/preparedDecor.js`) dans un monde neuf,
+   * à la place des étapes 0 à 5 de `_refresh`. Faux s'il ne convient pas : le
+   * monde n'a pas bougé et se bâtit sur place.
+   */
+  async _installDecor(prepared, { here, wanted, budgetMs, pause }) {
+    const start = performance.now();
+    const installed = installDecor(this, prepared);
+    if (!installed) return false;
+    this.metrics?.record('decorPrepare', performance.now() - start);
+    const { bubble } = this;
+    const frame = bubble.frame;
+    const budget = new GenerationBudget({ gate: this.generation, ...(budgetMs ? { milliseconds: budgetMs } : {}), ...(pause ? { pause } : {}) });
+    const checkpoint = async () => { await budget.checkpoint(); return !this.disposed && bubble.frame === frame && !this._superseded; };
+    this._incompleteRefresh = true;
+    while (bubble.processRebuildQueue(budgetMs)) if (!await checkpoint()) return true;
+    bubble.setTunnelMouths(installed.mouths);
+    this.trains.setTracks(frame, this.railways.tracks, here);
+    if (!await this._dressDecor({ here, checkpoint, replant: true })) return true;
+    // Les tuiles de ce décor n'ont pas été lues ici : leur arrivée ne le périme pas.
+    this._vectorSnapshot = wanted.map((t) => ({ x: t.x, y: t.y, entry: PREPARED }));
+    this._decorAnchor = { ...installed.at, frame, surface: bubble.surfaceGeneration };
+    this._lotSources = { frame, surface: bubble.surfaceFineness(), theme: this.theme, reach: bubble.decorReachMeters, read: new Map() };
+    this._incompleteRefresh = false;
+    return true;
   }
 
   /**

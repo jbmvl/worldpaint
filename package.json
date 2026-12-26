@@ -46,6 +46,7 @@
     "node": ">=20"
   },
   "devDependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "@mapbox/vector-tile": "^3.0.0",
     "@tabler/icons": "^3.48.0"
   }

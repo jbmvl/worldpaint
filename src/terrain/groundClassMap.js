@@ -1260,6 +1260,14 @@ export class GroundClassMap {
     this._data = data;
   }
 
+  /** Reprend la carte qu'un décor préparé vient de verser : elle repart au GPU. */
+  restored() {
+    if (!this._data) return;
+    this.texture.image.data = new Uint8Array(this._data.buffer, this._data.byteOffset, this._data.byteLength);
+    this.texture.needsUpdate = true;
+    this._uploaded = false;
+  }
+
   /**
    * Rend à l'herbe le sol entre chaque chaussée et sa haie de bas-côté (voir
    * `paintVergeStrips`). Les haies sont posées par le mobilier, qui lit cette

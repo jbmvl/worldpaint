@@ -68,6 +68,10 @@ export class ObstacleLights {
     this._quaternion = new THREE.Quaternion();
     this._scale = new THREE.Vector3();
     this._viewport = new THREE.Vector4();
+    this._readViewport = (renderer) => {
+      renderer.getCurrentViewport(this._viewport);
+      this.material.uniforms.uViewport.value.set(this._viewport.z, this._viewport.w);
+    };
   }
 
   set(masts, turbines) {
@@ -82,10 +86,7 @@ export class ObstacleLights {
       this.mesh.name = 'obstacle-lights';
       this.mesh.renderOrder = 8;
       this.mesh.frustumCulled = false;
-      this.mesh.onBeforeRender = (renderer) => {
-        renderer.getCurrentViewport(this._viewport);
-        this.material.uniforms.uViewport.value.set(this._viewport.z, this._viewport.w);
-      };
+      this.mesh.onBeforeRender = this._readViewport;
       this.group.add(this.mesh);
     }
     let index = 0;

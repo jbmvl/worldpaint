@@ -367,7 +367,7 @@ function encoded(THREE, attribute, Type, scale) {
   return new THREE.BufferAttribute(array, attribute.itemSize, true);
 }
 
-function dropArray() {
+export function dropArray() {
   this.array = null;
 }
 

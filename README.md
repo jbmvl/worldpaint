@@ -433,6 +433,24 @@ water painted on the ground) and the far relief keep the whole bubble: the
 landscape stays on the horizon, only the costly generation is bounded. The wall
 budget still tightens buildings further in towns.
 
+### Scenery prepared in advance (`prepareDecor`, `mountAt({ decor })`)
+
+The scenery of a place can be built once, under Node or in a browser, and
+installed elsewhere instead of being built again:
+
+```js
+const bytes = await world.prepareDecor(lng, lat);      // a fresh world; compress before serving
+await otherWorld.mountAt(lng, lat, { decor: bytes });  // a fresh world, same settings (or a promise)
+```
+
+It holds the ground map, roads, bridges, railways, water steps, buildings,
+streets, gardens and furniture. Relief, trees and crops are still made on the
+device. A file that is missing, unreadable or prepared for other settings
+(theme, sources, `view`, `detail`, `reach`) is set aside and the scenery is
+built on the spot. The file does not know which engine version made it: serve it
+per WorldPaint version. `demo/decor.html` compares both on a phone;
+`scripts/prepare-decor.mjs` makes its files.
+
 ### Art direction
 
 Everything that decides what things *look* like — palettes, tree

@@ -790,10 +790,24 @@ export class World {
    * @param {Object} [options]
    * @param {number} [options.budgetMs] Temps CPU entre deux pauses (8 ms par
    *        défaut) ; `Infinity` monte sans rendre la main.
-   * @returns {Promise<boolean>} vrai si le décor a été bâti.
+   * @param {Uint8Array|Promise<Uint8Array|null>|null} [options.decor] Décor
+   *        préparé (`prepareDecor`) à installer au lieu de bâtir, dans un monde
+   *        neuf. S'il manque ou ne convient pas, le décor se bâtit sur place.
+   * @returns {Promise<boolean>} vrai si le décor a été bâti ou installé.
    */
   mountAt(lng, lat, options) {
     return this.composer.mountAt(lng, lat, options);
+  }
+
+  /**
+   * Bâtit le décor d'un point, dans un monde neuf, et rend le fichier qui
+   * l'installera dans un autre monde aux mêmes réglages (`mountAt({ decor })`).
+   * Tourne aussi sous Node, sans WebGL (`scripts/prepare-decor.mjs`).
+   *
+   * @returns {Promise<Uint8Array>} Non compressé.
+   */
+  prepareDecor(lng, lat, options) {
+    return this.composer.prepareDecor(lng, lat, options);
   }
 
   /**
