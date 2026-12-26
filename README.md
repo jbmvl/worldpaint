@@ -351,6 +351,10 @@ world.setReach(null);
 world.refresh(lng, lat, { force: true });
 ```
 
+With a `detail.radius`, the vector tiles of that radius are read from the first
+mount even under a shorter `reach`: the second step then reuses them, and what
+was derived from them, instead of starting over.
+
 Without `reach`, the whole bubble is built. `mountAt` meshes the terrain once,
 after the roads have carved it, and the returned promise resolves on a complete
 scene: tiles meshed, trees sown. `mountAt(lng, lat, { budgetMs })` yields to the

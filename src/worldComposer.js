@@ -744,9 +744,9 @@ export class WorldComposer {
     const wanted = this._wantedTiles(lng, lat);
     // Lu pendant que les tuiles arrivent ; le bâti l'attend.
     const surveyed = surveyedNear(lng, lat, BUILDING_RADIUS_M);
-    // Tuiles des couches d'objets : celles qui touchent leur rayon (`detail.radius`).
+    // Tuiles des couches d'objets : celles qui touchent leur rayon.
     // La carte du sol et les cotes d'eau gardent toute la bulle.
-    const near = this._tilesWithin(wanted, lng, lat, this.bubble.sowingReachMeters);
+    const near = this._tilesWithin(wanted, lng, lat, this._objectReach());
 
     // La végétation suit les tuiles de la bulle, pas le vectoriel : se resynchronise même sans autre changement.
     this.vegetation.sync();
@@ -1148,7 +1148,17 @@ export class WorldComposer {
       this.bubble.zoom,
       this.vectorTiles.zoom
     );
-    return this._tilesWithin(tiles, lng, lat, this.bubble.reachMeters);
+    return this._tilesWithin(tiles, lng, lat, Math.max(this.bubble.reachMeters, this._objectReach()));
+  }
+
+  /**
+   * Rayon dont on lit les tuiles pour les objets. Un `detail.radius` dit où la
+   * scène finira : une portée plus courte n'est alors qu'une étape du montage,
+   * et lire d'emblée les mêmes tuiles évite de refaire le graphe des routes.
+   */
+  _objectReach() {
+    const { detailRadiusMeters, reachMeters } = this.bubble;
+    return Number.isFinite(detailRadiusMeters) ? detailRadiusMeters : reachMeters;
   }
 
   /** Carré de la portée du décor autour d'un point local, marge comprise ; `null` sans portée. */

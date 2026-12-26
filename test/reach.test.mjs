@@ -127,6 +127,18 @@ test('une portée courte ne charge que la tuile où se tient la scène', () => {
   assert.ok(near.every((t) => all.some((a) => a.x === t.x && a.y === t.y)), 'jamais une tuile hors du bloc');
 });
 
+test('un rayon des objets fait lire ses tuiles dès une portée plus courte', () => {
+  const lng = tileXToLng(8000 * 2 + 1, 15);
+  const lat = tileYToLat(5000 * 2 + 1, 15);
+  const keys = (reach, detail) => {
+    const composer = composerWith(reach);
+    composer.bubble.detailRadiusMeters = detail;
+    return composer._wantedTiles(lng, lat).map((t) => `${t.x},${t.y}`).sort();
+  };
+  assert.deepEqual(keys(60, 900), keys(900, 900));
+  assert.ok(keys(60, Infinity).length < keys(60, 900).length);
+});
+
 test('au bord d’une tuile, la voisine reste demandée', () => {
   const lng = tileXToLng(8000 * 2 + 0.001, 15);
   const lat = tileYToLat(5000 * 2 + 1, 15);
