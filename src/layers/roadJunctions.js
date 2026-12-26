@@ -46,6 +46,7 @@ import { LEVEL_GROUND } from './roadWorks.js';
 import { denseCells } from './roadGraph.js';
 import { pathFrames } from './ribbonGeometry.js';
 import { unionRings, triangulateRings, windingAt } from './junctionPolygons.js';
+import { JunctionMemo } from './junctionMemo.js';
 
 /**
  * Rayon de raccordement d'un coin, en part de la plus étroite des deux
@@ -380,7 +381,8 @@ function armEdge(arm, side) {
   const end = at + sign * arm.reach;
   const { path } = segment;
   const rows = [];
-  for (let r = 0; r < path.length; r++) {
+  const far = Math.max(at, end);
+  for (let r = rowAt(path, Math.min(at, end)); r < path.length && path[r].distance < far; r++) {
     const d = path[r].distance;
     if (sign > 0 ? d > at + 1e-6 && d < end - 1e-6 : d < at - 1e-6 && d > end + 1e-6) rows.push(r);
   }
@@ -741,9 +743,10 @@ function strip(segment, head, tail) {
   const within = (x, z, d) =>
     (d - head.distance > 2 * w || (x - head.centre.x) * -head.pz + (z - head.centre.z) * head.px >= 0) &&
     (tail.distance - d > 2 * w || (x - tail.centre.x) * -tail.pz + (z - tail.centre.z) * tail.px <= 0);
-  for (let r = 0; r < path.length; r++) {
+  for (let r = rowAt(path, head.distance); r < path.length; r++) {
     const d = path[r].distance;
-    if (d <= head.distance + 1e-6 || d >= tail.distance - 1e-6) continue;
+    if (d >= tail.distance - 1e-6) break;
+    if (d <= head.distance + 1e-6) continue;
     const refs = [[segment, d, 1]];
     const lx = path[r].x + frames[r * 4 + 2] * w;
     const lz = path[r].z + frames[r * 4 + 3] * w;
@@ -886,7 +889,9 @@ export class JunctionAreas {
     if (!defer) finishGeneration(this.buildSteps(junctions, segments));
   }
 
-  *buildSteps(junctions, segments) {
+  /** `memo` garde les surfaces d'une construction à la suivante (`JunctionMemo`). */
+  *buildSteps(junctions, segments, memo = new JunctionMemo()) {
+    memo.begin();
     const cell = this.cell;
     for (const segment of segments) {
       segment.junction = new Int32Array(segment.path?.length ?? 0).fill(-1);
@@ -1013,7 +1018,7 @@ export class JunctionAreas {
     const tags = new Map();
     for (let pass = 0; pass <= MOUTH_PASSES; pass++) {
       spans = mergeSpans(spans);
-      surfaces = yield* this._surfacesSteps(spans, fillets, joints, order, { grid, file, eachNear, unions, tags });
+      surfaces = yield* this._surfacesSteps(spans, fillets, joints, order, { grid, file, eachNear, unions, tags, memo });
       const buried = [];
       for (const { outline, holes, spans: mine, outer } of surfaces) {
         // Une union reprise telle quelle a déjà toutes ses bouches au contour.
@@ -1032,11 +1037,12 @@ export class JunctionAreas {
         else span.to = Math.min(path[path.length - 1].distance, span.to + MOUTH_STEP_M);
       }
     }
-    for (const { outline, holes, spans: mine, members } of surfaces) { this._addArea(outline, holes, mine, members); yield; }
+    for (const { outer, spans: mine, members } of surfaces) { this._addArea(outer, mine, members); yield; }
+    memo.end();
   }
 
   /** Les surfaces d'un jeu de plages : bandes, arrondis et joints réunis par groupe. */
-  *_surfacesSteps(spans, fillets, joints, order, { grid, file, eachNear, unions, tags }) {
+  *_surfacesSteps(spans, fillets, joints, order, { grid, file, eachNear, unions, tags, memo }) {
     const tag = (item) => {
       if (!tags.has(item)) tags.set(item, tags.size);
       return tags.get(item);
@@ -1129,12 +1135,14 @@ export class JunctionAreas {
       const key = group.map((piece) => piece.key ?? tag(piece)).join('|');
       let outers = unions.get(key);
       if (!outers) {
-        // Une union qui n'aboutit pas retombe sur les seules bandes : mieux
-        // vaut un coin franc qu'un carrefour sans surface.
-        outers = unionRings(group.map((piece) => piece.ring), blend, { minHole: JUNCTION_ISLAND_MIN_M2 });
-        if (owned.some((piece) => !outers.some(({ outline }) => covering(outline).includes(piece.span)))) {
-          outers = unionRings(owned.map((piece) => piece.ring), blend, { minHole: JUNCTION_ISLAND_MIN_M2 });
-        }
+        outers = memo.outers(group, () => {
+          // Une union qui n'aboutit pas retombe sur les seules bandes : mieux
+          // vaut un coin franc qu'un carrefour sans surface.
+          const whole = unionRings(group.map((piece) => piece.ring), blend, { minHole: JUNCTION_ISLAND_MIN_M2 });
+          return owned.some((piece) => !whole.some(({ outline }) => covering(outline).includes(piece.span)))
+            ? unionRings(owned.map((piece) => piece.ring), blend, { minHole: JUNCTION_ISLAND_MIN_M2 })
+            : whole;
+        });
         unions.set(key, outers);
       }
       const members = [...new Set(group.flatMap((piece) => [...(piece.junctions ?? [piece.junction])]))]
@@ -1147,7 +1155,8 @@ export class JunctionAreas {
     return surfaces;
   }
 
-  _addArea(outline, holes, spans, members) {
+  _addArea(outer, spans, members) {
+    const { outline, holes } = outer;
     const index = this.areas.length;
     const rings = [outline, ...holes];
     const nodes = members.filter((junction) => spans.some((span) => span.arms.some((arm) => arm.junction === junction)));
@@ -1206,11 +1215,10 @@ export class JunctionAreas {
     };
     // Le maillage n'est fait qu'à la première lecture : qui ne demande que
     // l'emprise (`covers`) ne le paie pas.
-    let mesh = null;
     for (const name of ['vertices', 'triangles', 'valid']) {
       Object.defineProperty(area, name, {
         enumerable: true,
-        get: () => (mesh ??= meshOf(outline, holes, spans))[name],
+        get: () => (outer.mesh ??= meshOf(outline, holes, spans))[name],
       });
     }
     this.areas.push(area);

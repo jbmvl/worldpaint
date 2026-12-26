@@ -2,6 +2,7 @@ import { LOT_MARGIN_M, WHOLE_LOT, lotOf } from '../core/decorLot.js';
 import { visitFeatures } from '../core/featureSteps.js';
 import { coloredProfileGeometrySteps, ribbonProfileGeometrySteps } from './profileGeometry.js';
 import { RoadGraphMemo } from './roadGraphMemo.js';
+import { JunctionMemo } from './junctionMemo.js';
 import { collectTunnelBuildingsSteps, resolveTunnelProfiles } from './transportTunnels.js';
 import { passageMiddle } from './buildingInterpretation.js';
 import { finishGeneration } from '../core/generationSteps.js';
@@ -1239,7 +1240,7 @@ export function* collectRoadSegmentsSteps(
   sampleElevation,
   radius = ROAD_RADIUS_M,
   roads = defaultTheme.roads,
-  { floorAt = null, waterAt = null, urban = null, roadUrban = null, railwaySegments = [], railwayBridges = [], bench = 0, tunnelTheme = defaultTheme, memo = new RoadGraphMemo(), lot = WHOLE_LOT } = {}
+  { floorAt = null, waterAt = null, urban = null, roadUrban = null, railwaySegments = [], railwayBridges = [], bench = 0, tunnelTheme = defaultTheme, memo = new RoadGraphMemo(), junctionMemo, lot = WHOLE_LOT } = {}
 ) {
   const out = [];
   const bands = new Map();
@@ -1366,7 +1367,7 @@ export function* collectRoadSegmentsSteps(
   // déblai, couture, mobilier, trottoirs) continue de lire une route entière.
   yield;
   const areas = new JunctionAreas([], [], { defer: true });
-  yield* areas.buildSteps(junctions, out);
+  yield* areas.buildSteps(junctions, out, junctionMemo);
 
   // La couture précède les franchissements : elle ne peut annuler leur déblai.
   const paved = out.filter((segment) => segment.paved);
@@ -1485,6 +1486,7 @@ export class RoadNetwork {
     this.transportCrossings = [];
     this.earthworks = null;
     this._graphMemo = new RoadGraphMemo();
+    this._junctionMemo = new JunctionMemo();
     this._network = null;
     /** Carrefours de la dernière reconstruction (un feu n'a de sens qu'à un carrefour). @type {Array<Object>} */
     this.junctions = [];
@@ -1677,7 +1679,7 @@ export class RoadNetwork {
       sampleElevation,
       reach.radius,
       this.theme.roads,
-      { waterAt, urban, roadUrban, railwaySegments, railwayBridges, bench: bubble.cutBenchM, tunnelTheme: this.theme, memo: this._graphMemo }
+      { waterAt, urban, roadUrban, railwaySegments, railwayBridges, bench: bubble.cutBenchM, tunnelTheme: this.theme, memo: this._graphMemo, junctionMemo: this._junctionMemo }
     );
     // La marge doit couvrir toute la portée du déblai, raccord compris ;
     // laissée à sa valeur par défaut, l'entaille finirait en marche verticale.

@@ -16,6 +16,7 @@ son état.
 | `roadNetwork.js` | les rubans de chaussée, leur plate-forme, l'index publié |
 | `roadStyle.js` | ce qu'une entité `transportation` dit de sa chaussée (profil, largeur, sens, retranchée en ville ou non) : lecture pure, partagée avec la carte du sol, le bâti et `townRoads.js` |
 | `roadJunctions.js` | la surface d'un carrefour : les bandes de ses bras, leurs arrondis et joints, réunis ; ses bouches, la découpe des rubans, ses cotes, qui cède le passage |
+| `junctionMemo.js` | les surfaces de carrefour gardées d'une construction à la suivante, reconnues à leurs morceaux posés au sol |
 | `junctionPolygons.js` | géométrie plane des surfaces : union d'anneaux (îlots compris) et triangulation de Delaunay |
 | `roadRoundabouts.js` | reconnaît un giratoire (une face du graphe petite et ronde) : il est publié comme **un** carrefour, dont l'anneau entier entre dans la surface |
 | `roadEdges.js`, `roadCorridor.js` | la rive de la chaussée, et l'emprise que le décor ne franchit pas |
