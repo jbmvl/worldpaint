@@ -35,20 +35,40 @@ function printOf(ring) {
   return `${a}:${b}`;
 }
 
+/**
+ * D'où viennent les sommets des morceaux, à plat : pour chacun, son nombre de
+ * références, puis le rang du tronçon et la distance de chacune.
+ */
+function traceOf(pieces) {
+  const segments = [];
+  const trace = [];
+  for (const { ring } of pieces) {
+    for (const { refs } of ring) {
+      trace.push(refs.length);
+      for (const [segment, distance] of refs) {
+        let rank = segments.indexOf(segment);
+        if (rank < 0) rank = segments.push(segment) - 1;
+        trace.push(rank, distance);
+      }
+    }
+  }
+  // Copie à la taille juste : la liste a grandi avec de l'avance.
+  return { segments, trace: trace.slice() };
+}
+
 /** Où sont passés les tronçons d'une surface, ou `null` si elle n'est pas la même. */
-function movesOf(before, pieces) {
+function movesOf({ segments, trace }, pieces) {
   const moves = new Map();
-  for (let i = 0; i < pieces.length; i++) {
-    const { ring } = pieces[i];
-    for (let j = 0; j < ring.length; j++) {
-      const from = before[i][j].refs;
-      const to = ring[j].refs;
-      if (from.length !== to.length) return null;
-      for (let k = 0; k < to.length; k++) {
-        const shift = to[k][1] - from[k][1];
-        const known = moves.get(from[k][0]);
-        if (!known) moves.set(from[k][0], { segment: to[k][0], shift });
-        else if (known.segment !== to[k][0] || Math.abs(known.shift - shift) > SAME_SHIFT_M) return null;
+  let at = 0;
+  for (const { ring } of pieces) {
+    for (const { refs } of ring) {
+      if (trace[at++] !== refs.length) return null;
+      for (const [segment, distance] of refs) {
+        const from = segments[trace[at++]];
+        const shift = distance - trace[at++];
+        const known = moves.get(from);
+        if (!known) moves.set(from, { segment, shift });
+        else if (known.segment !== segment || Math.abs(known.shift - shift) > SAME_SHIFT_M) return null;
       }
     }
   }
@@ -92,9 +112,9 @@ export class JunctionMemo {
   outers(pieces, build) {
     const key = pieces.map((piece) => (piece.print ??= printOf(piece.ring))).join('|');
     const kept = this._kept.get(key);
-    const moves = kept && movesOf(kept.rings, pieces);
+    const moves = kept && movesOf(kept.from, pieces);
     const outers = moves ? kept.outers.map((outer) => copyOf(outer, moves)) : build();
-    this._next.set(key, { rings: pieces.map((piece) => piece.ring), outers });
+    this._next.set(key, { from: traceOf(pieces), outers });
     return outers;
   }
 

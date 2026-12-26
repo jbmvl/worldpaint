@@ -22,6 +22,8 @@ import { randomAt } from '../../core/groundSeed.js';
 
 /** Recul d'un feu tricolore en amont du nœud de carrefour, en mètres. */
 const TRAFFIC_LIGHT_SETBACK_M = 10;
+/** Place laissée entre le pied du feu et toute chaussée, en mètres. */
+const TRAFFIC_LIGHT_CLEAR_M = 0.5;
 /** Durée d'un cycle de feu tricolore, en secondes. */
 export const TRAFFIC_CYCLE_S = 14;
 
@@ -39,6 +41,30 @@ export function trafficPhaseAt(time, phase = 0) {
   if (t < TRAFFIC_CYCLE_S * 0.52) return 2; // vert
   if (t < TRAFFIC_CYCLE_S * 0.6) return 1; // orange
   return 0; // rouge
+}
+
+/**
+ * Où se plante le feu d'un carrefour : une dizaine de mètres en amont, à
+ * droite de la marche — la position française.
+ *
+ * La branche la plus large d'abord, celle dont le feu règle l'accès. À largeur
+ * égale la direction tranche, jamais le rang : l'ordre des branches suit celui
+ * des tuiles. Une branche dont le pied toucherait une chaussée — elle tourne,
+ * ou une voisine la serre — cède son tour à la suivante.
+ */
+function trafficLightSpot(junction, roadIndex, commune) {
+  const branches = [...junction.branches].sort((a, b) =>
+    b.halfWidth - a.halfWidth || Math.atan2(a.z, a.x) - Math.atan2(b.z, b.x));
+  const offset = -(junction.halfWidth + 1.2);
+  for (const branch of branches) {
+    // `branch` sort du carrefour : avancer dans son sens, c'est reculer.
+    const px = (commune ? branch.centre.x : junction.x) + branch.x * TRAFFIC_LIGHT_SETBACK_M;
+    const pz = (commune ? branch.centre.z : junction.z) + branch.z * TRAFFIC_LIGHT_SETBACK_M;
+    const tx = -branch.x;
+    const tz = -branch.z;
+    if (!roadIndex.covers(px + tz * offset, pz - tx * offset, TRAFFIC_LIGHT_CLEAR_M)) return { px, pz, tx, tz, offset };
+  }
+  return null;
 }
 
 /**
@@ -78,25 +104,9 @@ export function buildCrossings(layer, context, junctions, roadIndex, builtUp) {
     if (junction.roundabout || isForkJunction(junction)) continue;
     if (!roadsideFurnitureFor(junction.profile, { builtUp: true }).trafficLight) continue;
 
-    // La branche la plus large : c'est celle dont le feu règle l'accès, et
-    // c'est sur elle que l'automobiliste le cherche.
-    let branch = null;
-    for (const candidate of junction.branches) {
-      if (!branch || candidate.halfWidth > branch.halfWidth) branch = candidate;
-    }
-    if (!branch) continue;
-
-    // Une dizaine de mètres en amont du nœud, sur la branche, et à droite —
-    // c'est la position française. `branch` sort du carrefour, donc reculer
-    // le long de la branche veut dire avancer dans son sens.
-    const back = TRAFFIC_LIGHT_SETBACK_M;
-    const px = (commune ? branch.centre.x : junction.x) + branch.x * back;
-    const pz = (commune ? branch.centre.z : junction.z) + branch.z * back;
-    // Sens de la marche : celui du trafic qui arrive au feu, donc l'inverse
-    // de la direction sortante de la branche.
-    const tx = -branch.x;
-    const tz = -branch.z;
-    const offset = -(junction.halfWidth + 1.2);
+    const spot = trafficLightSpot(junction, roadIndex, Boolean(commune));
+    if (!spot) continue;
+    const { px, pz, tx, tz, offset } = spot;
     const yaw = roadsideYaw(tx, tz, offset, 'traffic');
 
     // Altitude prise sur la plate-forme de la branche, pas sur le terrain :

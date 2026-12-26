@@ -297,6 +297,7 @@ test('une fourche puis un T : une surface, quatre bouches extérieures, un seul 
       assert.equal(areaCovers(areas.areas[0], x, z), false, 'le feu se trouve en amont d’une bouche extérieure');
       return { x, z };
     },
+    covers: () => false,
     deckAt: () => 30,
   };
   const bati = [[[-100, -100], [100, -100], [100, 100], [-100, 100]].map(([x, z]) => ({ x, z }))];

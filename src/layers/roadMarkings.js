@@ -891,6 +891,9 @@ function onewayAt(path, oneway, target) {
  * @param {number} [options.spacing]
  * @param {number} [options.lift]
  * @param {number} [options.startDistance]
+ * @param {number} [options.headClear] Longueur sans flèche en tête de plage :
+ *        la traversée et la ligne d'effet d'une bouche.
+ * @param {number} [options.tailClear] De même en queue.
  * @returns {number} flèches posées.
  */
 export function appendMarkingArrows(
@@ -907,6 +910,8 @@ export function appendMarkingArrows(
     spacing = MARKING_SYMBOL_SPACING_M,
     lift = 0,
     startDistance = 0,
+    headClear = 0,
+    tailClear = 0,
   }
 ) {
   const rows = path?.length ?? 0;
@@ -919,6 +924,7 @@ export function appendMarkingArrows(
 
   for (let k = Math.ceil(first / spacing); k * spacing <= last; k++) {
     const at = k * spacing - startDistance;
+    if (at < path[0].distance + headClear || at > path[rows - 1].distance - tailClear) continue;
     const sign = onewayAt(onewayPath, oneway, at);
     if (!sign) continue;
     laid += appendMarkingGlyph(buffer, {

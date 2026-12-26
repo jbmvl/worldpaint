@@ -189,6 +189,9 @@ const CYCLE_GLYPH = cycleGlyph();
  */
 const DIRECTION_GLYPH = directionGlyph();
 const DIRECTION_GLYPH_BACK = mirrorDirection(DIRECTION_GLYPH);
+/** Ce qu'une bouche garde libre de flèche : traversée, ligne d'effet, et la demi-longueur du pictogramme. */
+const MOUTH_ARROW_CLEAR_M = MOUTH_CROSSING_M + MARKING_BAR_M +
+  Math.max(...DIRECTION_GLYPH.flat().map((point) => Math.abs(point.along)));
 
 /**
  * Ronge aussi le bout d'un chemin : le masque du bord y est relu en travers, à
@@ -1866,6 +1869,8 @@ export class RoadNetwork {
         color: paint,
         lift,
         startDistance: segment.startDistance || 0,
+        headClear: run.head >= 0 ? MOUTH_ARROW_CLEAR_M : 0,
+        tailClear: run.tail >= 0 ? MOUTH_ARROW_CLEAR_M : 0,
       });
     }
 

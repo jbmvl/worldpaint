@@ -14874,6 +14874,14 @@ test('les flèches de sens unique : posées seulement là où un sens est affirm
   });
   assert.deepEqual([...sliced.positions], [...buffer.positions], 'les mêmes flèches, aux mêmes endroits');
 
+  // Une bouche garde sa traversée libre : la flèche qui y tomberait n’est pas posée.
+  const cleared = createProfileBuffer();
+  const kept = appendMarkingArrows(cleared, {
+    path: path.slice(10), decks: decks.subarray(10), oneway, onewayPath: path, forward, backward, color: [1, 1, 1],
+    headClear: 30,
+  });
+  assert.equal(kept, laid - 1, 'pas de flèche sur la traversée');
+
   // Un sens partout ambigu (0) n'en pose aucune.
   const nothing = createProfileBuffer();
   const none = appendMarkingArrows(nothing, {

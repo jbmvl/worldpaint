@@ -1568,16 +1568,19 @@ export class RoadIndex {
     this.cell = cell;
     this.margin = margin;
 
+    // Une arête écartée n'occupe rien : un index de tabliers reste à la taille de ses ponts.
+    const listed = (segment, r) => (keep ? keep(segment, r) : includeWorks || !(segment.works?.[r] && segment.works[r + 1]));
     let edges = 0;
     for (const segment of this.segments) {
-      if (Array.isArray(segment?.path)) edges += Math.max(0, segment.path.length - 1);
+      if (!Array.isArray(segment?.path)) continue;
+      for (let r = 0; r < segment.path.length - 1; r++) if (listed(segment, r)) edges++;
     }
     // Boîte de chaque arête élargie de sa demi-largeur, à plat : une cellule
     // écarte ses arêtes trop lointaines sans relire leur tracé.
     const boxes = (this._boxes = new Float32Array(edges * 4));
     // Tronçon et ligne de chaque arête.
     const refs = (this._refs = new Int32Array(edges * 2));
-    // Plage de cellules de chaque arête ; vide (`min > max`) si elle n'est pas inscrite.
+    // Plage de cellules de chaque arête.
     const spans = new Int32Array(edges * 4);
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
     let e = 0;
@@ -1587,13 +1590,11 @@ export class RoadIndex {
       const path = segment?.path;
       if (!Array.isArray(path) || path.length < 2) continue;
       const reach = segment.halfWidth + margin;
-      const works = segment.works;
 
-      for (let r = 0; r < path.length - 1; r++, e++) {
+      for (let r = 0; r < path.length - 1; r++) {
+        if (!listed(segment, r)) continue;
         refs[e * 2] = s;
         refs[e * 2 + 1] = r;
-        spans[e * 4] = 1;
-        if (keep ? !keep(segment, r) : !includeWorks && works?.[r] && works[r + 1]) continue;
         const a = path[r];
         const b = path[r + 1];
         const slack = segment.halfWidth + BOX_SLACK_M;
@@ -1609,6 +1610,7 @@ export class RoadIndex {
         if (x1 > maxX) maxX = x1;
         if (z0 < minZ) minZ = z0;
         if (z1 > maxZ) maxZ = z1;
+        e++;
       }
     }
 
